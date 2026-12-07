@@ -131,11 +131,11 @@
     .desc {
       margin: 0;
       font-size: 14px;
-      line-height: 1.45;
+      line-height: 1.5;
       font-weight: 600;
-      background: var(--card);
-      border: 2.5px solid var(--ink);
-      padding: 10px 12px;
+      color: var(--ink);
+      padding-top: 10px;
+      border-top: 2px solid rgba(36, 31, 58, 0.22);
     }
 
     .tags {
@@ -145,12 +145,13 @@
     }
 
     .tag {
-      background: var(--surface);
-      border: 2px solid var(--ink);
-      padding: 2px 8px;
+      background: rgba(36, 31, 58, 0.08);
+      border: 0;
+      padding: 3px 8px;
       font-family: var(--mono);
       font-size: 11.5px;
       font-weight: 800;
+      color: var(--mid);
     }
 
     .actions {
@@ -217,9 +218,8 @@
   <div class="wrap">
     <header>
       <div>
-        <span class="kicker">КАТАЛОГ · HTML5</span>
         <h1>Мои браузерные игры</h1>
-        <p class="lead">Небольшие оригинальные игры прямо в браузере — работают на десктопе и телефоне.</p>
+        <p class="lead">Небольшие оригинальные игры — открываются сразу, без установки.</p>
       </div>
     </header>
 
@@ -238,7 +238,7 @@
         subtitle: 'Карточный рогалик-спринт по скиллам Мэтта Покока (mattpocock/skills)',
         description: '10 уровней с нарастающей сложностью: держи контекст внутри Smart Zone (≤150k), выбирай нужные user-invoked скиллы и решения на границе фазы, снимай преграды и доводи задачи до готового PR.',
         genre: 'Карточный рогалик',
-        tags: ['10 уровней', 'Smart Zone ≤150k', 'Десктоп + Телефон', 'Звук + Музыка'],
+        tags: ['10 уровней', 'Smart Zone ≤150k', 'mattpocock/skills'],
         url: './smart-zone-sprint/',
         quickLinks: [
           { label: 'Играть с 1-го уровня', url: './smart-zone-sprint/', primary: true },

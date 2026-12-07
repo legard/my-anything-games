@@ -230,23 +230,18 @@ function getStageObstacles(S) {
     { id: 'obs-wayfinder', flag: m.epicScale, done: m.wayfound, symptom: 'Мега-эпик', shortSymptom: 'Эпик', doneLabel: '/wayfinder', shortDone: '/wayfinder' },
     { id: 'obs-wizard', flag: m.humanWall, done: m.wizardDone, symptom: 'Ручной шаг', shortSymptom: 'Ручн. шаг', doneLabel: '/wizard', shortDone: '/wizard' },
   ];
-  const present = all.filter((o) => o.flag);
-  if (present.length > 0) return present;
-  return [
-    { id: 'obs-triage', flag: false, done: false, symptom: 'Завал входящих', shortSymptom: 'Завал', doneLabel: 'Завал входящих', shortDone: 'Завал' },
-    { id: 'obs-bug', flag: false, done: false, symptom: 'Плавающий баг', shortSymptom: 'Баг', doneLabel: 'Плавающий баг', shortDone: 'Баг' },
-    { id: 'obs-arch', flag: false, done: false, symptom: 'Ком грязи (долг)', shortSymptom: 'Грязь', doneLabel: 'Ком грязи', shortDone: 'Грязь' },
-  ];
+  return all.filter((o) => o.flag);
 }
 
 function getObstacleSlots(S) {
   if (!layout) computeLayout();
   const list = getStageObstacles(S);
+  const count = list.length;
+  if (count === 0) return { slots: [], map: {} };
   const { stageBox, phone } = layout;
   const padX = phone ? 8 : 16;
   const gap = phone ? 6 : 10;
   const availW = stageBox.w - padX * 2;
-  const count = list.length;
   const y = stageBox.y + stageBox.h * (phone ? 0.905 : 0.885);
   const h = phone ? 26 : 32;
   const maxW = phone ? Math.floor((availW - gap * (count - 1)) / count) : Math.min(220, Math.floor((availW - gap * (count - 1)) / count));
@@ -410,9 +405,10 @@ function computeLayout() {
   const sh = stageBox.h;
   const nodes = {};
 
+  const hasObs = kernel.S && kernel.S.mission ? getStageObstacles(kernel.S).length > 0 : false;
   if (phone) {
-    const row1Y = sy + Math.round(sh * 0.23);
-    const row2Y = sy + Math.round(sh * 0.57);
+    const row1Y = sy + Math.round(sh * (hasObs ? 0.23 : 0.28));
+    const row2Y = sy + Math.round(sh * (hasObs ? 0.57 : 0.70));
     const nw = Math.min(116, Math.round(sw * 0.295));
     const nh = compactPhone ? 40 : 46;
     nodes.setup = { x: sx + sw * 0.18, y: row1Y, w: nw, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
@@ -729,13 +725,7 @@ function cardFooterInfo(S, actId, recId) {
   if (actId === 'wayfinder') {
     return { text: 'Карта эпика', tone: 'neutral' };
   }
-  if (actId === 'triage' || actId === 'diagnose' || actId === 'arch') {
-    return { text: 'Онрамп', tone: 'neutral' };
-  }
-  if (actId === 'retro') {
-    return { text: 'Среда', tone: 'neutral' };
-  }
-  return { text: 'Скилл', tone: 'neutral' };
+  return null;
 }
 
 function renderLevelsModal(S) {
@@ -759,7 +749,9 @@ function renderLevelsModal(S) {
 
     const right = setNode(btn, 'div', 'lvl-right');
     setNode(right, 'span', 'lvl-stars', '★'.repeat(lvl.difficulty));
-    setNode(right, 'span', 'lvl-badge', isCurrent ? 'ТЕКУЩИЙ' : isCleared ? '✓ ПРОЙДЕН' : 'ИГРАТЬ');
+    if (isCurrent || isCleared) {
+      setNode(right, 'span', 'lvl-badge', isCurrent ? 'ТЕКУЩИЙ' : '✓ ПРОЙДЕН');
+    }
 
     btn.addEventListener('click', () => {
       soundEngine.playClick();
@@ -803,8 +795,10 @@ function syncDOM() {
 
   buildMeters(S);
 
+  const isOpeningNotice = S.lastNotice === 'opening' || S.lastNotice === 'levelJumped';
+  const showNews = st === 'playing' && (hintActive || Boolean(S.lastAction) || !S.ok || (S.lastNotice && !isOpeningNotice));
   ui.missionBox.hidden = st !== 'playing';
-  ui.news.hidden = st !== 'playing';
+  ui.news.hidden = !showNews;
   ui.missionBox.classList.toggle('retro-mode', Boolean(m.retroWindow));
   if (m.retroWindow) {
     ui.missionKicker.textContent = t('mission_retro_title');
@@ -889,11 +883,15 @@ function syncDOM() {
       setNode(outRow, 'span', 'io-badge out', 'ВЫХ');
       setNode(outRow, 'span', '', t(`act_${act.id}_out`));
 
-      const foot = setNode(btn, 'div', 'c-foot');
-      const statusCls = hint.tone === 'go' ? 'foot-go' : hint.tone === 'warn' ? 'foot-warn' : 'foot-neutral';
-      const footEl = setNode(foot, 'span', statusCls, hint.text);
-      if (isRec) footEl.setAttribute('data-ga-prompt', act.id);
-      if (!layout.phone) setNode(foot, 'span', 'hk-pill', String(idx + 1));
+      if (hint || !layout.phone) {
+        const foot = setNode(btn, 'div', 'c-foot' + (!hint ? ' hk-only' : ''));
+        if (hint) {
+          const statusCls = hint.tone === 'go' ? 'foot-go' : hint.tone === 'warn' ? 'foot-warn' : 'foot-neutral';
+          const footEl = setNode(foot, 'span', statusCls, hint.text);
+          if (isRec) footEl.setAttribute('data-ga-prompt', act.id);
+        }
+        if (!layout.phone) setNode(foot, 'span', 'hk-pill', String(idx + 1));
+      }
 
       btn.addEventListener('click', () => stepAction(act.id, btn));
       ui.objects.append(btn);
@@ -1801,14 +1799,14 @@ function renderCanvas(now) {
 
   ctx.restore(); // end stage clip
 
-  // 13. Paint bottom comic trays & card bodies ON the canvas
-  drawComicBox(cardsBox.x, cardsBox.y, cardsBox.w, cardsBox.h, palette.surface, palette.ink, 5, 3);
+  // 13. Paint bottom comic trays (lighter containers so interactive cards pop forward)
+  drawComicBox(cardsBox.x, cardsBox.y, cardsBox.w, cardsBox.h, palette.surface, palette.ink, 3, 2);
   ctx.font = `900 ${phone ? 10 : 12}px system-ui, sans-serif`;
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.ink;
   ctx.fillText(t('handHeading').toUpperCase(), cardsBox.x + 10, cardsBox.y + (phone ? 16 : 20));
 
-  drawComicBox(phaseBox.x, phaseBox.y, phaseBox.w, phaseBox.h, palette.surface, palette.ink, 5, 3);
+  drawComicBox(phaseBox.x, phaseBox.y, phaseBox.w, phaseBox.h, palette.surface, palette.ink, 3, 2);
   ctx.fillStyle = palette.ink;
   ctx.fillText(t('phaseHeading').toUpperCase(), phaseBox.x + 10, phaseBox.y + (phone ? 16 : 20));
 
