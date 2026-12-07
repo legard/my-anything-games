@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мои браузерные игры</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg: #e3a94b;
+      --surface: #ffe174;
+      --cream: #fff5cc;
+      --card: #ffffff;
+      --ink: #241f3a;
+      --mid: #553061;
+      --accent: #842950;
+      --success: #20584d;
+      --mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+      --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image: radial-gradient(rgba(36, 31, 58, 0.16) 1.5px, transparent 1.5px);
+      background-size: 14px 14px;
+      color: var(--ink);
+      font-family: var(--ui);
+      padding: 24px 16px 48px;
+    }
+
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    header {
+      background: var(--surface);
+      border: 4px solid var(--ink);
+      box-shadow: 7px 7px 0 var(--ink);
+      padding: 20px 24px;
+      margin-bottom: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .kicker {
+      display: inline-block;
+      background: var(--accent);
+      color: #fff;
+      border: 2.5px solid var(--ink);
+      box-shadow: 3px 3px 0 var(--ink);
+      padding: 3px 9px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.05em;
+      transform: rotate(-1.5deg);
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: clamp(26px, 4vw, 38px);
+      line-height: 1.05;
+      letter-spacing: -0.01em;
+    }
+
+    .lead {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--mid);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--cream);
+      border: 4px solid var(--ink);
+      box-shadow: 7px 7px 0 var(--ink);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .card h2 {
+      margin: 0 0 4px;
+      font-size: 24px;
+      line-height: 1.1;
+    }
+
+    .sub {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--mid);
+    }
+
+    .genre {
+      flex-shrink: 0;
+      background: var(--success);
+      color: #fff;
+      border: 2px solid var(--ink);
+      padding: 3px 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .desc {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.45;
+      font-weight: 600;
+      background: var(--card);
+      border: 2.5px solid var(--ink);
+      padding: 10px 12px;
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tag {
+      background: var(--surface);
+      border: 2px solid var(--ink);
+      padding: 2px 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 800;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: auto;
+      padding-top: 4px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 8px 14px;
+      border: 3px solid var(--ink);
+      box-shadow: 4px 4px 0 var(--ink);
+      background: var(--card);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 900;
+      transition: transform 0.1s ease;
+    }
+
+    .btn:hover, .btn:focus-visible {
+      transform: translate(-1px, -2px);
+      outline: 3px solid var(--ink);
+      outline-offset: 2px;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .meta-link {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--mid);
+    }
+
+    .meta-link a {
+      color: var(--accent);
+      font-weight: 900;
+    }
+
+    footer {
+      margin-top: 28px;
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    footer a {
+      color: var(--ink);
+      font-weight: 900;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <span class="kicker">КАТАЛОГ · HTML5</span>
+        <h1>Мои браузерные игры</h1>
+        <p class="lead">Небольшие оригинальные игры прямо в браузере — работают на десктопе и телефоне.</p>
+      </div>
+    </header>
+
+    <main id="games" class="grid" aria-live="polite"></main>
+
+    <footer>
+      Исходники коллекции: <a href="https://github.com/legard/my-anything-games">github.com/legard/my-anything-games</a>
+    </footer>
+  </div>
+
+  <script>
+    const FALLBACK = [
+      {
+        id: 'smart-zone-sprint',
+        title: 'Спринт скиллов',
+        subtitle: 'Карточный рогалик-спринт по скиллам Мэтта Покока (mattpocock/skills)',
+        description: '10 уровней с нарастающей сложностью: держи контекст внутри Smart Zone (≤150k), выбирай нужные user-invoked скиллы и решения на границе фазы, снимай преграды и доводи задачи до готового PR.',
+        genre: 'Карточный рогалик',
+        tags: ['10 уровней', 'Smart Zone ≤150k', 'Десктоп + Телефон', 'Звук + Музыка'],
+        url: './smart-zone-sprint/',
+        quickLinks: [
+          { label: 'Играть с 1-го уровня', url: './smart-zone-sprint/', primary: true },
+          { label: 'Ур. 8 · Перегрев', url: './smart-zone-sprint/?level=8' },
+          { label: 'Ур. 10 · Босс', url: './smart-zone-sprint/?level=10' }
+        ],
+        source: { label: 'mattpocock/skills', url: 'https://github.com/mattpocock/skills' }
+      }
+    ];
+
+    function render(list) {
+      const root = document.getElementById('games');
+      root.replaceChildren();
+      for (const g of list) {
+        const card = document.createElement('article');
+        card.className = 'card';
+
+        const top = document.createElement('div');
+        top.className = 'card-top';
+        const titles = document.createElement('div');
+        const h2 = document.createElement('h2');
+        h2.textContent = g.title;
+        const sub = document.createElement('p');
+        sub.className = 'sub';
+        sub.textContent = g.subtitle || '';
+        titles.append(h2, sub);
+        const genre = document.createElement('span');
+        genre.className = 'genre';
+        genre.textContent = g.genre || 'HTML5';
+        top.append(titles, genre);
+
+        const desc = document.createElement('p');
+        desc.className = 'desc';
+        desc.textContent = g.description || '';
+
+        const tags = document.createElement('div');
+        tags.className = 'tags';
+        for (const tagText of (g.tags || [])) {
+          const el = document.createElement('span');
+          el.className = 'tag';
+          el.textContent = tagText;
+          tags.append(el);
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const links = g.quickLinks && g.quickLinks.length
+          ? g.quickLinks
+          : [{ label: 'Играть', url: g.url, primary: true }];
+        for (const link of links) {
+          const a = document.createElement('a');
+          a.className = 'btn' + (link.primary ? ' primary' : '');
+          a.href = link.url;
+          a.textContent = link.label;
+          actions.append(a);
+        }
+
+        card.append(top, desc, tags, actions);
+
+        if (g.source) {
+          const meta = document.createElement('div');
+          meta.className = 'meta-link';
+          meta.textContent = 'Первоисточник правил: ';
+          const sa = document.createElement('a');
+          sa.href = g.source.url;
+          sa.target = '_blank';
+          sa.rel = 'noopener noreferrer';
+          sa.textContent = g.source.label;
+          meta.append(sa);
+          card.append(meta);
+        }
+
+        root.append(card);
+      }
+    }
+
+    fetch('./games.json')
+      .then((r) => (r.ok ? r.json() : FALLBACK))
+      .then(render)
+      .catch(() => render(FALLBACK));
+  </script>
+</body>
+</html>

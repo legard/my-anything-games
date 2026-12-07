@@ -1,0 +1,20 @@
+[
+  {
+    "id": "smart-zone-sprint",
+    "title": "Спринт скиллов",
+    "subtitle": "Карточный рогалик-спринт по скиллам Мэтта Покока (mattpocock/skills)",
+    "description": "10 уровней с нарастающей сложностью: держи контекст внутри Smart Zone (≤150k), выбирай нужные user-invoked скиллы и решения на границе фазы, снимай преграды и доводи задачи до готового PR.",
+    "genre": "Карточный рогалик",
+    "tags": ["10 уровней", "Smart Zone ≤150k", "Десктоп + Телефон", "Звук + Музыка"],
+    "url": "./smart-zone-sprint/",
+    "quickLinks": [
+      { "label": "Играть с 1-го уровня", "url": "./smart-zone-sprint/", "primary": true },
+      { "label": "Ур. 8 · Перегрев", "url": "./smart-zone-sprint/?level=8" },
+      { "label": "Ур. 10 · Босс", "url": "./smart-zone-sprint/?level=10" }
+    ],
+    "source": {
+      "label": "mattpocock/skills",
+      "url": "https://github.com/mattpocock/skills"
+    }
+  }
+]

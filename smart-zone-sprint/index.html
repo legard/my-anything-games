@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ru" data-pack="bold-comic">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Спринт скиллов</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style-pack/entry.css" data-ga-style>
+  <link rel="stylesheet" href="scene.css">
+</head>
+<body>
+  <main data-ga-world data-ga-art-stage id="stage">
+    <canvas id="world-canvas" aria-hidden="true"></canvas>
+
+    <header id="mast" data-ga-hud="critical">
+      <div class="brand-cluster">
+        <button type="button" class="ga-button issue-tag" id="stage-badge" title="Выбрать уровень (1–10)">УР. 1/10 ▾</button>
+        <div class="brand-copy">
+          <h1 data-ga-copy="title">Спринт скиллов</h1>
+          <p class="goal" data-ga-goal data-ga-copy="subtitle">10 уровней без перегрева &gt;150k.</p>
+        </div>
+      </div>
+
+      <div id="stats" class="gauges" data-ga-hud="critical"></div>
+
+      <div id="settings" class="tools" data-ga-hud>
+        <button type="button" class="ga-button tool-btn" id="hint-btn">Подсказка</button>
+        <button type="button" class="ga-button tool-btn" id="guide-btn">Правила ?</button>
+        <button type="button" class="ga-button tool-btn" id="music">Музыка: ВКЛ</button>
+        <button type="button" class="ga-button tool-btn" id="sound">Звук: ВКЛ</button>
+        <button type="button" class="ga-button tool-btn" id="pause">Пауза</button>
+      </div>
+    </header>
+
+    <div id="mission-callout" class="mission-bubble" aria-live="polite">
+      <span class="mission-kicker" id="mission-kicker"></span>
+      <p class="mission-text" id="mission-text"></p>
+    </div>
+
+    <div id="news" class="ga-toast" data-ga-feedback aria-live="polite"></div>
+
+    <div id="objects" class="world-controls" aria-label="Скиллы и границы фазы"></div>
+
+    <section id="levels-modal" class="ga-menu modal-card levels-modal" hidden role="dialog" aria-modal="true" aria-label="Выбор уровня">
+      <div class="guide-header">
+        <h2>Кампания · 10 уровней</h2>
+        <button type="button" class="ga-button tab-btn" id="levels-close">Закрыть</button>
+      </div>
+      <p class="levels-sub">Сложность растёт от свежего репо (Ур. 1) до финального босса с 6 преградами (Ур. 10). Выбор уровня запускает его тренировку; полная победа 10/10 даётся за прохождение всей кампании.</p>
+      <div id="levels-grid" class="levels-grid"></div>
+    </section>
+
+    <section id="guide" class="ga-menu modal-card" hidden role="dialog" aria-modal="true" aria-label="Правила игры и шпаргалка">
+      <div class="guide-header">
+        <h2>Правила игры · Спринт скиллов</h2>
+        <div class="guide-tabs" role="tablist">
+          <button type="button" class="ga-button tab-btn" data-primary id="tab-rules" role="tab" aria-selected="true">Как играть</button>
+          <button type="button" class="ga-button tab-btn" id="tab-skills" role="tab" aria-selected="false">Скиллы Мэтта</button>
+        </div>
+      </div>
+
+      <div id="panel-rules" class="guide-grid" role="tabpanel">
+        <div class="guide-col">
+          <h3>Цель и 10 уровней</h3>
+          <ul>
+            <li><b>Победа:</b> пройди все <b>10 уровней</b> от свежего репо до финального босса (у каждого уровня свой бюджет ходов и преграды).</li>
+            <li><b>Поражение:</b> <b>Глубина модулей</b> упала до <code>0%</code> или закончились <b>Ходы</b> уровня. Можно переиграть текущий уровень с тем же состоянием кампании!</li>
+            <li><b>Выбор уровня:</b> нажми <b>УР. N/10 ▾</b> (или <code>L</code>) для тренировки любого уровня.</li>
+            <li><b>Ход и Подсказка:</b> карты (<code>1–4</code>) тасуются каждый ход. Кнопка <b>Подсказка (<code>P</code>)</b> покажет совет Мэтта на один ход.</li>
+          </ul>
+          <h3>Карты и артефакты</h3>
+          <ul>
+            <li>Читай порты <code>ВХ → ВЫХ</code> и красные преграды <code>⚠</code> внизу платы: снимай блокеры до спеки и сборки.</li>
+            <li><code>GLOSSARY.md</code> (из <code>/grill-with-docs</code>) навсегда снижает расход токенов на <b>−25%</b>.</li>
+          </ul>
+        </div>
+        <div class="guide-col">
+          <h3>Три главные шкалы</h3>
+          <ul>
+            <li><b>Smart Zone (0–150k):</b> окно контекста агента. Выше <code>150k</code> — <b>ПЕРЕГРЕВ!</b> Ход срывается и бьёт по Глубине.</li>
+            <li><b>Глубина модулей (0–100%):</b> здоровье архитектуры. Растёт от релизов, <code>/improve-codebase-architecture</code> и <code>/retro</code>.</li>
+            <li><b>Чипы <code>/retro</code> (до 5 шт.):</b> постоянные апгрейды среды до конца кампании (до <b>−36%</b> токенов и броня; сам <code>/retro</code> не тратит ход и доступен даже на последнем ходе!).</li>
+          </ul>
+          <h3>Граница фазы (справа)</h3>
+          <ul>
+            <li><b>Continue:</b> по Мэтту это просто выбор следующей карты скилла в том же окне — без затрат и потерь. Кнопка <b>Пропуск</b> (<code>.</code>) тратит ход без действия.</li>
+            <li><code>/clear</code> — сброс окна в <code>0k</code> (нужен после тикетов и между одиночными <code>/implement</code>; рано до тикетов — сотрёт интервью!).</li>
+            <li><code>/compact</code> — сжать окно на <code>−58%</code> при нехватке места в планировании (не заменяет <code>/clear</code> перед сборкой!).</li>
+            <li><code>/handoff</code> — переносимый файл в <code>$TMPDIR</code> для выхода в <code>/prototype</code> и возврата выводов обратно.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="panel-skills" class="guide-grid" role="tabpanel" hidden>
+        <div class="guide-col">
+          <h3>Главный поток (idea → ship)</h3>
+          <ol>
+            <li><code>/setup-matt-pocock-skills</code> — разовая настройка трекера и доков (<code>docs/agents</code>).</li>
+            <li><code>/grill-with-docs</code> — интервью + <code>GLOSSARY.md</code> и ADR (лучше stateless <code>/grill-me</code>).</li>
+            <li>Если туман UI: <code>/handoff</code> → <code>/prototype</code> (ветка <code>prototype/</code>) → обратный <code>/handoff</code> в основной тред.</li>
+            <li>В одном окне (Continue, ≤150k): <code>/to-spec</code> (швы) → <code>/to-tickets</code> (граф срезов).</li>
+            <li><code>/clear</code> → <code>/implement-spec</code> (весь фронт сразу, 3 субагента) или <code>/implement</code> (по 1 тикету с <code>/clear</code> между ними): каскад <code>/tdd</code> → <code>/code-review</code> → готовый PR.</li>
+            <li>До следующего <code>/clear</code>: <code>/retro</code> — чип улучшения среды!</li>
+          </ol>
+          <h3>Базовые онрампы (Ур. 2–6)</h3>
+          <ul>
+            <li><b>Завал задач</b> → <code>/triage</code> (метка готовности <code>ready-for-agent</code>).</li>
+            <li><b>Плавающий баг</b> → <code>/diagnosing-bugs</code> (Red-цикл).</li>
+            <li><b>Ком грязи</b> → <code>/improve-codebase-architecture</code> (HTML-отчёт кандидатов → углубление модулей).</li>
+          </ul>
+        </div>
+        <div class="guide-col">
+          <h3>Продвинутые скиллы (Ур. 5–10)</h3>
+          <ul>
+            <li><b>Незнакомый API</b> → <code>/research</code>: фоновый субагент пишет цитируемый Markdown-файл (~<b>8k</b>).</li>
+            <li><b>Ждёт стейкхолдер</b> → <code>/to-questionnaire</code>: создаёт <code>to-questionnaire.md</code> для коллеги вместо догадок.</li>
+            <li><b>Ручные шаги (OAuth, CI)</b> → <code>/wizard</code>: интерактивный bash-мастер <code>wizard.sh</code>.</li>
+            <li><b>Жаргонный ступор</b> → <code>/wait-what</code>: выравнивает термины и срезает <b>−18k</b> шума!</li>
+            <li><b>Мега-эпик</b> → <code>/wayfinder</code>: карта решений, которая сразу вливается в <code>/to-spec</code> (без повторного гриля).</li>
+          </ul>
+          <h3>Дерево 5 решений на границе фазы</h3>
+          <ol>
+            <li><b>Continue</b> — просто играй следующий скилл, если хватает Smart Zone.</li>
+            <li><b>/clear</b> — когда контекст одноразовый (после тикетов).</li>
+            <li><b>/handoff</b> — перенос (другая ветка/каталог/коллега).</li>
+            <li><b>Subagent</b> — узкая работа в фоне (<code>/research</code>, <code>/implement-spec</code>).</li>
+            <li><b>/compact</b> — сжатие, когда не хватает окна до 150k.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="guide-keys">Клавиши: <code>1–4</code> карты · <code>P</code> подсказка · <code>L</code> уровни · <code>?</code> правила · <code>H</code> /handoff · <code>K</code> /compact · <code>C</code> /clear · <code>.</code> пропуск · <code>M</code> музыка · <code>R</code> рестарт</div>
+      <button type="button" class="ga-button" data-primary id="guide-close">Понятно, в игру!</button>
+    </section>
+
+    <section id="end" class="ga-menu modal-card end-card" hidden role="dialog" aria-modal="true" aria-label="Итог забега">
+      <div class="end-seal" id="end-seal"></div>
+      <h2 id="end-title"></h2>
+      <p data-ga-cause id="end-cause"></p>
+      <div id="tally" class="end-tally"></div>
+      <div class="end-actions">
+        <button type="button" class="ga-button" id="next-level" hidden>Дальше</button>
+        <button type="button" class="ga-button" id="retry-level" hidden>Переиграть уровень</button>
+        <button type="button" class="ga-button" data-primary data-ga-ui="restart" id="restart">С начала (Ур. 1)</button>
+      </div>
+    </section>
+
+    <section id="menu" class="ga-menu modal-card" hidden role="dialog" aria-modal="true" aria-label="Меню паузы">
+      <h2 id="menu-title">Пауза</h2>
+      <div class="menu-actions">
+        <button type="button" class="ga-button" data-primary id="resume">Продолжить</button>
+        <button type="button" class="ga-button" id="menu-levels">Выбор уровня (1–10)</button>
+        <button type="button" class="ga-button" id="reset">С начала (Ур. 1)</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="ga-kernel.js"></script>
+  <script src="rules.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
