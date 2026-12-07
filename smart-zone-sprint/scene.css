@@ -18,9 +18,14 @@ html, body {
 #stage {
   position: relative;
   width: 100vw;
-  height: 100vh;
+  height: var(--tg-vh, 100dvh);
   overflow: hidden;
   user-select: none;
+}
+
+.tg-mini-app #stage {
+  height: var(--tg-vh, 100dvh);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 #world-canvas {

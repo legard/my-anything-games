@@ -1,0 +1,82 @@
+// Lightweight Telegram Mini App bridge for my-anything-games (safe no-op in regular browsers).
+(() => {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const inTelegram = Boolean(tg && (tg.initData || (tg.platform && tg.platform !== 'unknown')));
+  if (!inTelegram) return;
+
+  document.documentElement.classList.add('tg-mini-app');
+  document.body.classList.add('tg-mini-app');
+
+  try {
+    tg.ready();
+    tg.expand();
+    if (typeof tg.disableVerticalSwipes === 'function') tg.disableVerticalSwipes();
+    if (typeof tg.setHeaderColor === 'function') tg.setHeaderColor('#e3a94b');
+    if (typeof tg.setBackgroundColor === 'function') tg.setBackgroundColor('#e3a94b');
+  } catch (_) { /* ignore unsupported client versions */ }
+
+  const syncViewport = () => {
+    const h = tg.viewportStableHeight || tg.viewportHeight || window.innerHeight;
+    if (h) document.documentElement.style.setProperty('--tg-vh', `${Math.round(h)}px`);
+    window.dispatchEvent(new Event('resize'));
+  };
+  syncViewport();
+  if (typeof tg.onEvent === 'function') {
+    tg.onEvent('viewportChanged', syncViewport);
+  }
+
+  // Deep-link routing from ?startapp=<param> on the hub page
+  const isGamePage = /\/smart-zone-sprint\/?/.test(location.pathname);
+  const startParam = (tg.initDataUnsafe && tg.initDataUnsafe.start_param)
+    || new URLSearchParams(location.search).get('tgWebAppStartParam')
+    || '';
+
+  if (!isGamePage && startParam) {
+    const lvlMatch = startParam.match(/^level[-_]?(\d{1,2})$/i);
+    if (lvlMatch) {
+      location.replace(`./smart-zone-sprint/?level=${lvlMatch[1]}`);
+      return;
+    }
+    if (startParam === 'smart-zone-sprint') {
+      location.replace('./smart-zone-sprint/');
+      return;
+    }
+  }
+
+  // Native Telegram BackButton: return from game to hub
+  if (tg.BackButton) {
+    if (isGamePage) {
+      tg.BackButton.show();
+      tg.BackButton.onClick(() => {
+        location.href = '../';
+      });
+    } else {
+      tg.BackButton.hide();
+    }
+  }
+
+  // Subtle haptic feedback on button presses and move outcomes
+  const haptic = tg.HapticFeedback;
+  if (haptic) {
+    document.addEventListener('click', (e) => {
+      if (e.target && e.target.closest('button, a.btn')) {
+        try { haptic.impactOccurred('light'); } catch (_) {}
+      }
+    }, { passive: true });
+
+    const newsEl = document.getElementById('news');
+    if (newsEl && typeof MutationObserver !== 'undefined') {
+      let lastText = '';
+      new MutationObserver(() => {
+        const text = newsEl.textContent || '';
+        if (!text || text === lastText) return;
+        lastText = text;
+        const tone = newsEl.getAttribute('data-tone');
+        try {
+          if (tone === 'danger') haptic.notificationOccurred('error');
+          else if (tone === 'success') haptic.notificationOccurred('success');
+        } catch (_) {}
+      }).observe(newsEl, { childList: true, subtree: true, characterData: true, attributes: true });
+    }
+  }
+})();

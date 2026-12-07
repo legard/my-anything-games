@@ -316,8 +316,8 @@ function targetNodeForAction(actId) {
 }
 
 function computeLayout() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const w = Math.round(ui.stage.clientWidth || window.innerWidth);
+  const h = Math.round(ui.stage.clientHeight || window.innerHeight);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const phone = w <= 720;
   const compactPhone = phone && h <= 640; // F15: fit all controls inside short portrait viewports (e.g. 375x568)
