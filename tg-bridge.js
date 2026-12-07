@@ -18,11 +18,17 @@
   const syncViewport = () => {
     const h = tg.viewportStableHeight || tg.viewportHeight || window.innerHeight;
     if (h) document.documentElement.style.setProperty('--tg-vh', `${Math.round(h)}px`);
+    const safeBottom = (tg.contentSafeAreaInset && tg.contentSafeAreaInset.bottom)
+      || (tg.safeAreaInset && tg.safeAreaInset.bottom)
+      || 0;
+    document.documentElement.style.setProperty('--tg-safe-bottom', `${Math.round(safeBottom)}px`);
     window.dispatchEvent(new Event('resize'));
   };
   syncViewport();
   if (typeof tg.onEvent === 'function') {
     tg.onEvent('viewportChanged', syncViewport);
+    tg.onEvent('safeAreaChanged', syncViewport);
+    tg.onEvent('contentSafeAreaChanged', syncViewport);
   }
 
   // Deep-link routing from ?startapp=<param> on the hub page
@@ -55,7 +61,7 @@
     }
   }
 
-  // Subtle haptic feedback on button presses and move outcomes
+  // Subtle haptic feedback on button presses and real move outcomes (ignores initial render and hints)
   const haptic = tg.HapticFeedback;
   if (haptic) {
     document.addEventListener('click', (e) => {
@@ -66,12 +72,15 @@
 
     const newsEl = document.getElementById('news');
     if (newsEl && typeof MutationObserver !== 'undefined') {
-      let lastText = '';
+      let lastKey = '';
       new MutationObserver(() => {
+        const confirmed = newsEl.getAttribute('data-ga-confirmed') || '';
+        const tone = newsEl.getAttribute('data-tone') || '';
         const text = newsEl.textContent || '';
-        if (!text || text === lastText) return;
-        lastText = text;
-        const tone = newsEl.getAttribute('data-tone');
+        if (!confirmed || tone === 'hint' || !text) return;
+        const key = `${confirmed}|${tone}|${text}`;
+        if (key === lastKey) return;
+        lastKey = key;
         try {
           if (tone === 'danger') haptic.notificationOccurred('error');
           else if (tone === 'success') haptic.notificationOccurred('success');

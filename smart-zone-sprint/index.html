@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Спринт скиллов</title>
   <link rel="icon" href="data:,">
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="style-pack/entry.css" data-ga-style>
   <link rel="stylesheet" href="scene.css">
 </head>
@@ -42,12 +41,38 @@
 
     <div id="objects" class="world-controls" aria-label="Скиллы и границы фазы"></div>
 
+    <section id="end" class="ga-menu modal-card end-card" hidden role="dialog" aria-modal="true" aria-label="Итог забега">
+      <div class="end-seal" id="end-seal"></div>
+      <h2 id="end-title"></h2>
+      <p data-ga-cause id="end-cause"></p>
+      <div id="tally" class="end-tally"></div>
+      <div class="end-actions">
+        <button type="button" class="ga-button" id="next-level" hidden>Дальше</button>
+        <button type="button" class="ga-button" id="retry-level" hidden>Переиграть уровень</button>
+        <button type="button" class="ga-button" id="end-resume-campaign" hidden>Вернуться в кампанию</button>
+        <button type="button" class="ga-button" data-primary data-ga-ui="restart" id="restart">С начала (Ур. 1)</button>
+      </div>
+    </section>
+
+    <section id="menu" class="ga-menu modal-card" hidden role="dialog" aria-modal="true" aria-label="Меню паузы">
+      <h2 id="menu-title">Пауза</h2>
+      <div class="menu-actions">
+        <button type="button" class="ga-button" data-primary id="resume">Продолжить</button>
+        <button type="button" class="ga-button" id="menu-levels">Кампания и уровни (1–10)</button>
+        <button type="button" class="ga-button" id="reset">Новая кампания (Ур. 1)</button>
+      </div>
+    </section>
+
     <section id="levels-modal" class="ga-menu modal-card levels-modal" hidden role="dialog" aria-modal="true" aria-label="Выбор уровня">
       <div class="guide-header">
         <h2>Кампания · 10 уровней</h2>
         <button type="button" class="ga-button tab-btn" id="levels-close">Закрыть</button>
       </div>
-      <p class="levels-sub">Сложность растёт от свежего репо (Ур. 1) до финального босса с 6 преградами (Ур. 10). Выбор уровня запускает его тренировку; полная победа 10/10 даётся за прохождение всей кампании.</p>
+      <div id="levels-campaign-bar" class="campaign-bar">
+        <button type="button" class="ga-button tab-btn" data-primary id="resume-campaign-btn" hidden>Вернуться в кампанию</button>
+        <button type="button" class="ga-button tab-btn" id="start-campaign-btn">Новая кампания (Ур. 1)</button>
+      </div>
+      <p class="levels-sub">Кампания автоматически сохраняется. Клик по карточке ниже запускает безопасную тренировку отдельного уровня (с окном <code>/retro</code>) — прогресс кампании не пропадёт.</p>
       <div id="levels-grid" class="levels-grid"></div>
     </section>
 
@@ -64,9 +89,9 @@
         <div class="guide-col">
           <h3>Цель и 10 уровней</h3>
           <ul>
-            <li><b>Победа:</b> пройди все <b>10 уровней</b> от свежего репо до финального босса (у каждого уровня свой бюджет ходов и преграды).</li>
-            <li><b>Поражение:</b> <b>Глубина модулей</b> упала до <code>0%</code> или закончились <b>Ходы</b> уровня. Можно переиграть текущий уровень с тем же состоянием кампании!</li>
-            <li><b>Выбор уровня:</b> нажми <b>УР. N/10 ▾</b> (или <code>L</code>) для тренировки любого уровня.</li>
+            <li><b>Победа:</b> пройди все <b>10 уровней</b> от свежего репо до финального босса (прогресс кампании сохраняется автоматически).</li>
+            <li><b>Поражение:</b> <b>Глубина модулей</b> упала до <code>0%</code> или закончились <b>Ходы</b> уровня. Уровень кампании можно переиграть с тем же билдом!</li>
+            <li><b>Свободный порядок преград:</b> независимые блокеры (например, анкета и bash-мастер на Ур. 7, или ком грязи, баг и мега-эпик на Ур. 9) можно снимать в любом выгодном порядке.</li>
             <li><b>Ход и Подсказка:</b> карты (<code>1–4</code>) тасуются каждый ход. Кнопка <b>Подсказка (<code>P</code>)</b> покажет совет Мэтта на один ход.</li>
           </ul>
           <h3>Карты и артефакты</h3>
@@ -80,13 +105,13 @@
           <ul>
             <li><b>Smart Zone (0–150k):</b> окно контекста агента. Выше <code>150k</code> — <b>ПЕРЕГРЕВ!</b> Ход срывается и бьёт по Глубине.</li>
             <li><b>Глубина модулей (0–100%):</b> здоровье архитектуры. Растёт от релизов, <code>/improve-codebase-architecture</code> и <code>/retro</code>.</li>
-            <li><b>Чипы <code>/retro</code> (до 5 шт.):</b> постоянные апгрейды среды до конца кампании (до <b>−36%</b> токенов и броня; сам <code>/retro</code> не тратит ход и доступен даже на последнем ходе!).</li>
+            <li><b>Чипы <code>/retro</code> (выбор 1 из 2):</b> после PR выбирай постоянное улучшение среды (из 10 уникальных перков: скидки токенов, усиление <code>/compact</code>, <code>+2</code> хода и др.; сам <code>/retro</code> бесплатен по ходам!).</li>
           </ul>
           <h3>Граница фазы (справа)</h3>
           <ul>
-            <li><b>Continue:</b> по Мэтту это просто выбор следующей карты скилла в том же окне — без затрат и потерь. Кнопка <b>Пропуск</b> (<code>.</code>) тратит ход без действия.</li>
-            <li><code>/clear</code> — сброс окна в <code>0k</code> (нужен после тикетов и между одиночными <code>/implement</code>; рано до тикетов — сотрёт интервью!).</li>
-            <li><code>/compact</code> — сжать окно на <code>−58%</code> при нехватке места в планировании (не заменяет <code>/clear</code> перед сборкой!).</li>
+            <li><b>Continue:</b> по Мэтту это просто выбор следующей карты скилла в том же окне — без затрат и потерь.</li>
+            <li><code>/clear</code> — сброс окна в <code>0k</code> (нужен после тикетов и между одиночными <code>/implement</code>; рано до спеки — сотрёт интервью!).</li>
+            <li><code>/compact</code> — сжать окно при ≥90k в активной фазе (не заменяет <code>/clear</code> перед сборкой!).</li>
             <li><code>/handoff</code> — переносимый файл в <code>$TMPDIR</code> для выхода в <code>/prototype</code> и возврата выводов обратно.</li>
           </ul>
         </div>
@@ -101,7 +126,7 @@
             <li>Если туман UI: <code>/handoff</code> → <code>/prototype</code> (ветка <code>prototype/</code>) → обратный <code>/handoff</code> в основной тред.</li>
             <li>В одном окне (Continue, ≤150k): <code>/to-spec</code> (швы) → <code>/to-tickets</code> (граф срезов).</li>
             <li><code>/clear</code> → <code>/implement-spec</code> (весь фронт сразу, 3 субагента) или <code>/implement</code> (по 1 тикету с <code>/clear</code> между ними): каскад <code>/tdd</code> → <code>/code-review</code> → готовый PR.</li>
-            <li>До следующего <code>/clear</code>: <code>/retro</code> — чип улучшения среды!</li>
+            <li>До следующего <code>/clear</code>: <code>/retro</code> — выбери 1 из 2 чипов улучшения среды!</li>
           </ol>
           <h3>Базовые онрампы (Ур. 2–6)</h3>
           <ul>
@@ -130,35 +155,15 @@
         </div>
       </div>
 
-      <div class="guide-keys">Клавиши: <code>1–4</code> карты · <code>P</code> подсказка · <code>L</code> уровни · <code>?</code> правила · <code>H</code> /handoff · <code>K</code> /compact · <code>C</code> /clear · <code>.</code> пропуск · <code>M</code> музыка · <code>R</code> рестарт</div>
+      <div class="guide-keys">Клавиши: <code>1–4</code> карты · <code>P</code> подсказка · <code>L</code> уровни · <code>?</code> правила · <code>H</code> /handoff · <code>K</code> /compact · <code>C</code> /clear · <code>M</code> музыка · <code>R</code> рестарт</div>
       <button type="button" class="ga-button" data-primary id="guide-close">Понятно, в игру!</button>
-    </section>
-
-    <section id="end" class="ga-menu modal-card end-card" hidden role="dialog" aria-modal="true" aria-label="Итог забега">
-      <div class="end-seal" id="end-seal"></div>
-      <h2 id="end-title"></h2>
-      <p data-ga-cause id="end-cause"></p>
-      <div id="tally" class="end-tally"></div>
-      <div class="end-actions">
-        <button type="button" class="ga-button" id="next-level" hidden>Дальше</button>
-        <button type="button" class="ga-button" id="retry-level" hidden>Переиграть уровень</button>
-        <button type="button" class="ga-button" data-primary data-ga-ui="restart" id="restart">С начала (Ур. 1)</button>
-      </div>
-    </section>
-
-    <section id="menu" class="ga-menu modal-card" hidden role="dialog" aria-modal="true" aria-label="Меню паузы">
-      <h2 id="menu-title">Пауза</h2>
-      <div class="menu-actions">
-        <button type="button" class="ga-button" data-primary id="resume">Продолжить</button>
-        <button type="button" class="ga-button" id="menu-levels">Выбор уровня (1–10)</button>
-        <button type="button" class="ga-button" id="reset">С начала (Ур. 1)</button>
-      </div>
     </section>
   </main>
 
   <script src="ga-kernel.js"></script>
   <script src="rules.js"></script>
-  <script src="../tg-bridge.js"></script>
+  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="../tg-bridge.js"></script>
   <script type="module" src="main.js"></script>
 </body>
 </html>

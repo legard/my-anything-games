@@ -1,5 +1,6 @@
 :root {
   --comic-cream: #fff5cc;
+  --comic-card-paper: #fffdf4;
   --comic-ui-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --comic-mono: "IBM Plex Mono", "JetBrains Mono", "Menlo", ui-monospace, monospace;
 }
@@ -25,7 +26,6 @@ html, body {
 
 .tg-mini-app #stage {
   height: var(--tg-vh, 100dvh);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 #world-canvas {
@@ -65,7 +65,7 @@ html, body {
   background: var(--ga-accent);
   color: var(--ga-on-accent);
   border: 2.5px solid var(--ga-ink);
-  box-shadow: 3px 3px 0 var(--ga-ink);
+  box-shadow: 2.5px 2.5px 0 var(--ga-ink);
   min-height: 44px;
   min-width: 44px;
   padding: 4px 8px;
@@ -79,6 +79,10 @@ html, body {
   transition: transform var(--ga-fast) var(--ga-ease);
 }
 
+.ga-button.issue-tag.practice-badge {
+  background: var(--ga-success);
+}
+
 .issue-tag:is(:hover, :focus-visible),
 .ga-button.issue-tag:is(:hover, :focus-visible) {
   background: var(--ga-accent);
@@ -86,6 +90,10 @@ html, body {
   transform: rotate(0deg) translateY(-1px);
   outline: 3px solid var(--ga-ink);
   outline-offset: 2px;
+}
+
+.ga-button.issue-tag.practice-badge:is(:hover, :focus-visible) {
+  background: var(--ga-success);
 }
 
 .brand-copy {
@@ -203,6 +211,7 @@ html, body {
   padding: 6px 7px;
   justify-content: center;
   white-space: nowrap;
+  cursor: help;
 }
 
 .tools {
@@ -286,13 +295,19 @@ html, body {
   color: var(--ga-ink);
 }
 
+#news[data-tone="hint"] {
+  background: #fff4cf;
+  border-color: var(--ga-accent);
+  color: var(--ga-ink);
+}
+
 #news[data-tone="danger"] {
   background: #ffe6e2;
   border-color: var(--ga-danger);
   color: var(--ga-danger);
 }
 
-/* World controls positioned directly over the canvas card & phase deck */
+/* World controls container */
 .world-controls {
   position: absolute;
   inset: 0;
@@ -300,7 +315,10 @@ html, body {
   pointer-events: none;
 }
 
-.card-btn {
+/* =========================================================
+   COLLECTIBLE COMIC PLAYING CARDS
+   ========================================================= */
+.ga-button.playing-card {
   position: absolute;
   pointer-events: auto;
   display: flex;
@@ -308,72 +326,150 @@ html, body {
   justify-content: flex-start;
   align-items: stretch;
   text-align: left;
-  padding: 8px 9px;
-  background: transparent;
+  padding: 0;
+  overflow: hidden;
+  background: var(--comic-card-paper);
+  background-image: radial-gradient(rgba(36, 31, 58, 0.055) 1px, transparent 1px);
+  background-size: 9px 9px;
   color: var(--ga-ink);
-  border: 0;
-  box-shadow: none;
+  border: 3px solid var(--ga-ink);
+  border-radius: 11px;
+  box-shadow: 4px 5px 0 var(--ga-ink), inset 0 0 0 2px rgba(255, 225, 116, 0.55);
   cursor: pointer;
-  min-width: 44px;
-  min-height: 44px;
-  transition: transform var(--ga-fast) var(--ga-ease);
+  transform: translateY(var(--card-y, 0px)) rotate(var(--card-rot, 0deg));
+  transform-origin: 50% 85%;
+  transition: transform 150ms cubic-bezier(.22, 1.15, .36, 1), box-shadow 150ms ease, border-color 150ms ease;
+  z-index: 1;
 }
 
-.card-btn:is(:hover, :focus-visible):not(:disabled) {
-  transform: translateY(-2px);
+.ga-button.playing-card:is(:hover, :focus-visible):not(:disabled) {
+  background: #ffffff;
   color: var(--ga-ink);
-  background: transparent;
+  transform: translateY(-10px) rotate(0deg) scale(1.03);
+  box-shadow: 6px 12px 0 var(--ga-ink), inset 0 0 0 2px var(--ga-surface);
   outline: 3px solid var(--ga-ink);
   outline-offset: 2px;
+  z-index: 12;
 }
 
-.card-btn[data-primary] {
-  background: transparent;
+.ga-button.playing-card:active:not(:disabled) {
+  transform: translateY(-2px) rotate(0deg) scale(0.99);
+  box-shadow: 2px 3px 0 var(--ga-ink);
+}
+
+.ga-button.playing-card.risk {
+  border-color: var(--ga-danger);
+  background-color: #fff3f1;
+}
+
+.ga-button.playing-card.hinted,
+.ga-button.playing-card[data-primary] {
+  background: #fffef5;
   color: var(--ga-ink);
-  border: 0;
-  box-shadow: none;
+  border-color: var(--ga-accent);
+  box-shadow: 4px 6px 0 var(--ga-accent), inset 0 0 0 2px var(--ga-surface);
 }
 
-.card-btn[data-primary]:hover:not(:disabled) {
-  background: transparent;
-  color: var(--ga-ink);
-}
-
-.card-btn.risk {
-  background: transparent;
-  border: 0;
-}
-
-.card-btn.phase-btn {
-  flex-direction: row;
+/* Suit-colored card header ribbon */
+.c-banner {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 9px;
   gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 2.5px solid var(--ga-ink);
+  color: #fff;
+  background: var(--ga-mid);
+  flex-shrink: 0;
 }
 
-.card-btn.phase-btn[data-primary] {
-  background: transparent;
+.playing-card.suit-flow .c-banner { background: #553061; }
+.playing-card.suit-rescue .c-banner { background: #20584d; }
+.playing-card.suit-detour .c-banner { background: #842950; }
+.playing-card.suit-build .c-banner { background: #a7353a; }
+.playing-card.suit-retro .c-banner {
+  background: linear-gradient(90deg, #ffe174, #f4c44e);
   color: var(--ga-ink);
-  box-shadow: none;
 }
 
-.card-btn.phase-btn[data-primary] .c-ru,
-.card-btn.phase-btn[data-primary] .c-cmd {
+.c-suit-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.c-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
   color: var(--ga-ink);
+  border: 2px solid var(--ga-ink);
+  flex-shrink: 0;
 }
 
-.card-btn.phase-btn[data-primary] .hk-pill {
-  background: var(--ga-accent);
+.c-icon-svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.c-suit-tag {
+  font-family: var(--comic-mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Circular corner mana/token gem */
+.c-cost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-family: var(--comic-mono);
+  font-size: 11px;
+  font-weight: 900;
+  background: var(--ga-surface);
+  color: var(--ga-ink);
+  border: 2px solid var(--ga-ink);
+  box-shadow: 1.5px 1.5px 0 var(--ga-ink);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.c-cost.disc {
+  background: #22c55e;
+  color: #092614;
+}
+
+.c-cost.free {
+  background: #fff;
+  color: var(--ga-success);
+}
+
+.c-cost.hot {
+  background: #ff4d4f;
   color: #fff;
 }
 
-.c-top {
+/* Card title plate */
+.c-title-plate {
+  padding: 6px 9px 3px;
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 4px;
-  width: 100%;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .c-cmd {
@@ -381,12 +477,8 @@ html, body {
   font-size: 12px;
   font-weight: 900;
   color: var(--ga-ink);
-  line-height: 1.12;
+  line-height: 1.15;
   overflow-wrap: anywhere;
-}
-
-.card-btn[data-primary] .c-cmd {
-  color: var(--ga-ink);
 }
 
 .c-ru {
@@ -396,72 +488,69 @@ html, body {
   line-height: 1.15;
 }
 
-.c-cost {
-  font-family: var(--comic-mono);
-  font-size: 11px;
-  font-weight: 900;
-  background: var(--ga-ink);
-  color: var(--ga-surface);
-  padding: 2px 5px;
-  white-space: nowrap;
-}
-
-.c-cost.disc {
-  background: var(--ga-success);
-  color: #fff;
-}
-
-.c-cost.hot {
-  background: var(--ga-danger);
-  color: #fff;
-}
-
+/* Inset parchment rule box (ВХ -> ВЫХ or /retro effect) */
 .c-io {
-  border-top: 1.5px solid rgba(36, 31, 58, 0.28);
-  padding: 4px 0 0;
-  margin: 4px 0 2px;
+  margin: 4px 8px 4px;
+  padding: 5px 6px;
+  background: var(--comic-cream);
+  border: 1.8px solid rgba(36, 31, 58, 0.35);
+  border-radius: 6px;
   font-size: 10.5px;
   font-weight: 700;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   line-height: 1.2;
+}
+
+.c-retro-effect {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ga-ink);
+  line-height: 1.3;
 }
 
 .io-line {
   display: flex;
-  gap: 4px;
+  gap: 5px;
   align-items: center;
+  min-width: 0;
+}
+
+.io-val {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .io-badge {
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 900;
   padding: 1px 4px;
-  border: 0;
+  border-radius: 3px;
   background: var(--ga-surface);
   color: var(--ga-ink);
+  border: 1px solid rgba(36, 31, 58, 0.45);
   flex-shrink: 0;
 }
 
 .io-badge.out {
   background: var(--ga-success);
   color: #fff;
+  border-color: var(--ga-ink);
 }
 
+/* Card footer rail */
 .c-foot {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  padding: 3px 8px 6px;
+  font-size: 10.5px;
   font-weight: 900;
   width: 100%;
   margin-top: auto;
-  padding-top: 2px;
 }
 
 .c-foot.hk-only {
@@ -471,27 +560,33 @@ html, body {
 .foot-go {
   background: var(--ga-accent);
   color: #fff;
-  padding: 1px 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
   border: 1.5px solid var(--ga-ink);
 }
 
 .foot-warn {
   background: var(--ga-danger);
   color: #fff;
-  padding: 1px 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
   border: 1.5px solid var(--ga-ink);
 }
 
 .foot-ok {
   background: var(--ga-success);
   color: #fff;
-  padding: 1px 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
   border: 1.5px solid var(--ga-ink);
 }
 
 .foot-neutral {
-  color: var(--ga-ink);
+  color: var(--ga-mid);
   font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hk-pill {
@@ -501,13 +596,106 @@ html, body {
   background: var(--ga-surface);
   color: var(--ga-ink);
   border: 1.5px solid var(--ga-ink);
+  border-radius: 4px;
   padding: 1px 5px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-/* Modals */
-.modal-card {
+/* =========================================================
+   PHASE BOUNDARY SWITCHES (Right panel — distinct from cards)
+   ========================================================= */
+.ga-button.phase-switch {
   position: absolute;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  text-align: left;
+  background: #ffffff;
+  color: var(--ga-ink);
+  border: 2.5px solid var(--ga-ink);
+  border-radius: 7px;
+  box-shadow: 3px 3px 0 var(--ga-ink);
+  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  transition: transform var(--ga-fast) var(--ga-ease), box-shadow var(--ga-fast) var(--ga-ease), background-color var(--ga-fast) var(--ga-ease);
+}
+
+.ga-button.phase-switch:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--comic-cream);
+  color: var(--ga-ink);
+  transform: translate(-1px, -2px);
+  box-shadow: 4px 5px 0 var(--ga-ink);
+  outline: 3px solid var(--ga-ink);
+  outline-offset: 2px;
+}
+
+.ga-button.phase-switch:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 1px 1px 0 var(--ga-ink);
+}
+
+.ga-button.phase-switch.hinted,
+.ga-button.phase-switch[data-primary] {
+  background: var(--ga-surface);
+  color: var(--ga-ink);
+  border-color: var(--ga-accent);
+  box-shadow: 3px 4px 0 var(--ga-accent);
+}
+
+.ga-button.phase-switch.hinted .hk-pill,
+.ga-button.phase-switch[data-primary] .hk-pill {
+  background: var(--ga-accent);
+  color: #fff;
+}
+
+.p-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.p-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  background: var(--ga-surface);
+  border: 1.5px solid var(--ga-ink);
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--ga-ink);
+  flex-shrink: 0;
+}
+
+.p-labels {
+  min-width: 0;
+}
+
+.phase-switch .c-cmd {
+  font-size: 12px;
+}
+
+.phase-switch .c-ru {
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* =========================================================
+   MODALS (Strict z-index stack so dialogs never clash!)
+   ========================================================= */
+.modal-card {
+  position: fixed;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
@@ -520,6 +708,10 @@ html, body {
   box-shadow: 8px 8px 0 var(--ga-ink);
   padding: 18px 20px;
 }
+
+#end { z-index: 18; }
+#menu { z-index: 20; }
+#levels-modal, #guide { z-index: 22; }
 
 .modal-card h2 {
   margin: 0 0 10px;
@@ -547,13 +739,21 @@ html, body {
 }
 
 .tab-btn,
-.ga-menu .guide-header .tab-btn {
+.ga-menu .guide-header .tab-btn,
+.ga-menu .campaign-bar .tab-btn {
   width: auto;
   min-height: 44px;
   padding: 6px 12px;
   font-size: 13px;
   font-weight: 800;
   box-shadow: 3px 3px 0 var(--ga-ink);
+}
+
+.campaign-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .guide-grid {
@@ -580,7 +780,7 @@ html, body {
   margin-bottom: 5px;
 }
 
-.guide-col code, .guide-keys code {
+.guide-col code, .guide-keys code, .levels-sub code {
   font-family: var(--comic-mono);
   font-size: 11.5px;
   font-weight: 800;
@@ -773,19 +973,20 @@ html, body {
   gap: 10px;
 }
 
-/* Phone responsive adjustments */
+/* =========================================================
+   PHONE RESPONSIVE ADJUSTMENTS (<=720px)
+   ========================================================= */
 @media (max-width: 720px) {
   html, body {
-    height: auto;
-    min-height: 100%;
     overflow-x: hidden;
     overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    height: auto;
+    min-height: 100%;
   }
   #stage {
     min-height: var(--tg-vh, 100dvh);
-    height: auto;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: visible;
   }
   #mast {
     top: 6px;
@@ -793,7 +994,7 @@ html, body {
     right: 6px;
     padding: 5px 7px;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 5px;
   }
   .brand-cluster {
     gap: 6px;
@@ -817,7 +1018,7 @@ html, body {
     order: 3;
     display: flex;
     align-items: stretch;
-    gap: 5px;
+    gap: 4px;
   }
   .gauges .measure {
     flex: 1 1 0;
@@ -831,7 +1032,8 @@ html, body {
     padding: 3px 5px;
     font-size: 10px;
   }
-  .measure-pill {
+  .measure-pill,
+  .measure-retro {
     padding: 4px 6px;
     font-size: 10px;
   }
@@ -839,8 +1041,8 @@ html, body {
     gap: 4px;
   }
   .tool-btn {
-    min-height: 38px;
-    min-width: 40px;
+    min-height: 36px;
+    min-width: 36px;
     padding: 2px 6px;
     font-size: 11px;
   }
@@ -857,7 +1059,6 @@ html, body {
   }
   .mission-text {
     font-size: 11px;
-    line-height: 1.25;
   }
   #news {
     display: block;
@@ -874,45 +1075,105 @@ html, body {
   .mission-bubble[hidden] {
     display: none;
   }
-  .card-btn {
-    padding: 5px 6px;
-    overflow: hidden;
+
+  /* Compact collectible cards on phone — always keep ВХ->ВЫХ visible and never clip! */
+  .ga-button.playing-card {
+    border-width: 2.5px;
+    border-radius: 9px;
+    box-shadow: 3px 3.5px 0 var(--ga-ink);
+    transform: none;
+  }
+  .ga-button.playing-card:is(:hover, :focus-visible):not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 3px 5px 0 var(--ga-ink);
+  }
+  .c-banner {
+    padding: 3px 6px;
+    border-bottom-width: 2px;
+  }
+  .c-emblem {
+    width: 17px;
+    height: 17px;
+    border-width: 1.5px;
+  }
+  .c-icon-svg {
+    width: 10px;
+    height: 10px;
+  }
+  .c-suit-tag {
+    font-size: 8.5px;
+  }
+  .c-cost {
+    min-width: 24px;
+    height: 18px;
+    font-size: 9.5px;
+    padding: 0 4px;
+    border-width: 1.5px;
+    box-shadow: 1px 1px 0 var(--ga-ink);
+  }
+  .c-title-plate {
+    padding: 3px 6px 1px;
   }
   .c-cmd {
-    font-size: 10.5px;
+    font-size: 10px;
     line-height: 1.1;
   }
   .c-ru {
-    font-size: 9.5px;
+    font-size: 9px;
     line-height: 1.1;
-  }
-  .c-cost {
-    font-size: 10px;
-    padding: 1px 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .c-io {
+    margin: 2px 5px 2px;
+    padding: 2.5px 4px;
     font-size: 9px;
-    padding: 2px 0;
-    margin: 2px 0;
-    gap: 1px;
+    gap: 1.5px;
+    border-radius: 4px;
+  }
+  .c-retro-effect {
+    font-size: 9.5px;
+    line-height: 1.15;
+  }
+  .io-badge {
+    font-size: 7.5px;
+    padding: 0 3px;
   }
   .c-foot {
-    font-size: 10.5px;
+    padding: 1px 5px 3px;
+    font-size: 9px;
   }
+
+  .ga-button.phase-switch {
+    padding: 3px 5px;
+    gap: 4px;
+    border-width: 2px;
+    box-shadow: 2px 2px 0 var(--ga-ink);
+  }
+  .p-glyph {
+    width: 20px;
+    height: 20px;
+    font-size: 10px;
+  }
+  .phase-switch .c-cmd {
+    font-size: 10px;
+  }
+  .phase-switch .c-ru {
+    font-size: 8.5px;
+  }
+
   .guide-grid,
   .levels-grid {
     grid-template-columns: 1fr;
   }
 }
 
+/* Compact short phones (e.g. 375x568 / collapsed Telegram Mini App): keep ВХ->ВЫХ visible! */
 @media (max-width: 720px) and (max-height: 640px) {
   #mast {
     padding: 3px 6px;
     gap: 3px;
-  }
-  #mast .goal {
-    font-size: 9.5px;
-    line-height: 1.05;
   }
   .mission-bubble {
     padding: 3px 6px;
@@ -924,22 +1185,35 @@ html, body {
     padding: 3px 6px;
     font-size: 9.5px;
   }
-  .c-io {
+  .c-ru {
     display: none;
   }
 }
 
-@media (min-width: 1600px) {
-  #mast h1 { font-size: 28px; }
-  #mast .goal, .issue-tag, .measure, .measure b[data-ga-warning],
-  .tool-btn, .mission-kicker, .mission-text, #news,
-  .c-cmd, .c-ru, .c-cost, .c-io, .io-badge, .c-foot, .hk-pill {
-    font-size: 18px !important;
-  }
+/* Balanced wide-screen scaling (>=1560px, e.g. 1920x1080 / 2560x1440) — proportional, zero overflow! */
+@media (min-width: 1560px) {
+  #mast h1 { font-size: 22px; }
+  #mast .goal { font-size: 12.5px; }
+  .issue-tag, .ga-button.issue-tag { font-size: 13px; }
+  .measure { font-size: 12.5px; min-width: 142px; }
+  .tool-btn { font-size: 13px; padding: 5px 10px; }
+  .mission-text, #news { font-size: 13.5px; }
+  .c-cmd { font-size: 14px; }
+  .c-ru { font-size: 12.5px; }
+  .c-io { font-size: 12px; padding: 6px 8px; }
+  .c-retro-effect { font-size: 13.5px; }
+  .io-badge { font-size: 10px; }
+  .c-foot { font-size: 12px; }
+  .c-cost { font-size: 12px; height: 26px; min-width: 34px; }
+  .phase-switch .c-cmd { font-size: 13.5px; }
+  .phase-switch .c-ru { font-size: 11.5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-btn, .measure-fill {
+  .ga-button.playing-card,
+  .ga-button.phase-switch,
+  .measure-fill {
     transition: none;
+    transform: none !important;
   }
 }

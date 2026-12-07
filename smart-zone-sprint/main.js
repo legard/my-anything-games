@@ -34,9 +34,12 @@ const ui = {
   levelsModal: $('#levels-modal'),
   levelsGrid: $('#levels-grid'),
   levelsClose: $('#levels-close'),
+  resumeCampaignBtn: $('#resume-campaign-btn'),
+  startCampaignBtn: $('#start-campaign-btn'),
   menuLevelsBtn: $('#menu-levels'),
   nextLevelBtn: $('#next-level'),
   retryLevelBtn: $('#retry-level'),
+  endResumeCampaignBtn: $('#end-resume-campaign'),
   restartBtn: $('#restart'),
 };
 
@@ -44,6 +47,7 @@ const ctx = ui.canvas.getContext('2d', { alpha: false });
 const kernel = window.GAKernel(window.GAME_RULES);
 const G = kernel.api;
 const query = new URLSearchParams(location.search);
+const hasSeedParam = query.has('seed');
 const initialSeed = (Number(query.get('seed')) >>> 0) || 1;
 const fastMode = query.has('fast');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -52,18 +56,19 @@ window.__GA__ = G;
 window.__GA_READY__ = false;
 
 let dict = {};
-let activeModal = null; // null | 'pause' | 'guide' | 'levels' (F11: strictly exclusive)
+let activeModal = null; // null | 'pause' | 'guide' | 'levels'
+let endWasVisible = false;
 let lastFocusedEl = null;
-let levelEntrySnapshot = null; // F2: preserves real campaign snapshot on each level entry
+let levelEntrySnapshot = null;
 let hintActive = false;
 let hintsUsed = 0;
 let hintCountedThisTurn = false;
 let dirty = true;
 let layout = null;
 let palette = null;
-let cardRects = [];
 
 const CLEARED_KEY = 'smart-zone-sprint-cleared-v1';
+const CAMPAIGN_SAVE_KEY = 'smart-zone-sprint-campaign-v2';
 let clearedLevels = new Set();
 try {
   const saved = JSON.parse(localStorage.getItem(CLEARED_KEY) || '[]');
@@ -76,6 +81,62 @@ function markLevelCleared(levelNum) {
   try {
     localStorage.setItem(CLEARED_KEY, JSON.stringify([...clearedLevels]));
   } catch (_) { /* ignore storage errors */ }
+}
+
+function loadSavedCampaign() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_SAVE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || data.version !== 2 || !data.state || !data.state.mission || data.state.practiceMode) {
+      return null;
+    }
+    if (window.GAME_RULES.status(data.state) !== 'playing') return null;
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
+function persistCampaign() {
+  if (hasSeedParam || !kernel.S || kernel.S.practiceMode) return;
+  const st = G.status();
+  if (st !== 'playing') {
+    if (st === 'won') clearSavedCampaign();
+    return;
+  }
+  try {
+    localStorage.setItem(CAMPAIGN_SAVE_KEY, JSON.stringify({
+      version: 2,
+      state: G.snapshot(),
+      levelEntrySnapshot: levelEntrySnapshot || G.snapshot(),
+      hintsUsed,
+    }));
+  } catch (_) { /* ignore storage quota errors */ }
+}
+
+function clearSavedCampaign() {
+  try {
+    localStorage.removeItem(CAMPAIGN_SAVE_KEY);
+  } catch (_) { /* ignore */ }
+}
+
+function resumeSavedCampaign() {
+  const saved = loadSavedCampaign();
+  if (!saved) return false;
+  activeModal = null;
+  hintsUsed = Number(saved.hintsUsed) || 0;
+  levelEntrySnapshot = saved.levelEntrySnapshot || saved.state;
+  G.restore(saved.state);
+  return true;
+}
+
+function startFreshCampaign(seed) {
+  clearSavedCampaign();
+  activeModal = null;
+  hintsUsed = 0;
+  G.reset(seed);
+  persistCampaign();
 }
 
 function setModal(next) {
@@ -91,6 +152,9 @@ function setModal(next) {
     const host = activeModal === 'pause' ? ui.menu : activeModal === 'guide' ? ui.guide : ui.levelsModal;
     const target = host.querySelector('button:not([hidden]):not(:disabled)');
     if (target) target.focus();
+  } else if (G.status() !== 'playing') {
+    const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+    if (primary) primary.focus();
   } else if (lastFocusedEl && lastFocusedEl.isConnected) {
     lastFocusedEl.focus();
     lastFocusedEl = null;
@@ -117,9 +181,58 @@ function jumpToLevel(levelIndex, customSeed = null) {
   };
   next._rng = rng;
   activeModal = null;
+  hintsUsed = 0;
   G.restore(next);
   levelEntrySnapshot = G.snapshot();
 }
+
+// Card visual metadata (suit family & inline crisp comic SVG icon — color-coded by skill family, never spoiling answers)
+const CARD_META = {
+  setup: { suit: 'flow', tag: 'ПОТОК', icon: 'gear' },
+  grill: { suit: 'flow', tag: 'ПОТОК', icon: 'chat' },
+  'grill-me': { suit: 'flow', tag: 'ПОТОК', icon: 'chat' },
+  'to-spec': { suit: 'flow', tag: 'ПОТОК', icon: 'doc' },
+  'to-tickets': { suit: 'flow', tag: 'ПОТОК', icon: 'graph' },
+  triage: { suit: 'rescue', tag: 'ОНРАМП', icon: 'inbox' },
+  diagnose: { suit: 'rescue', tag: 'ОНРАМП', icon: 'bug' },
+  arch: { suit: 'rescue', tag: 'ОНРАМП', icon: 'pillars' },
+  research: { suit: 'rescue', tag: 'ФОН · 8k', icon: 'lens' },
+  'wait-what': { suit: 'rescue', tag: 'СПАСЕНИЕ', icon: 'spark' },
+  prototype: { suit: 'detour', tag: 'ОБЪЕЗД', icon: 'branch' },
+  questionnaire: { suit: 'detour', tag: 'КОЛЛЕГА', icon: 'clip' },
+  wizard: { suit: 'detour', tag: 'МАСТЕР', icon: 'term' },
+  wayfinder: { suit: 'detour', tag: 'КАРТА', icon: 'compass' },
+  implement: { suit: 'build', tag: 'СБОРКА', icon: 'bolt' },
+  'implement-spec': { suit: 'build', tag: 'ФРОНТ ×3', icon: 'bots' },
+  'retro-a': { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
+  'retro-b': { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
+  retro: { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
+};
+
+const ICON_SVG = {
+  gear: '<circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>',
+  chat: '<path d="M4 5h16v10H9l-5 4V5z"/><path d="M8 9h8M8 12h5"/>',
+  doc: '<path d="M6 3h9l4 4v14H6V3z"/><path d="M14 3v5h5M9 12h6M9 16h6"/>',
+  graph: '<circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><circle cx="19" cy="12" r="2.2"/><path d="M7 11l3-4M7 13l3 4M14 7l3 4M14 17l3-4"/>',
+  inbox: '<path d="M4 13l2-8h12l2 8v6H4v-6z"/><path d="M4 13h5l1.5 2h3L15 13h5"/>',
+  bug: '<ellipse cx="12" cy="13" rx="4.5" ry="5.5"/><path d="M9 7.5a3 3 0 0 1 6 0M4 10h4M16 10h4M4 15h4M16 15h4M5 19l3-2M19 19l-3-2"/>',
+  pillars: '<path d="M3 6h18M4 19h16M6 6v13M12 6v13M18 6v13"/>',
+  lens: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/>',
+  spark: '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/>',
+  branch: '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="10" r="2.2"/><path d="M6 8.2v7.6M8.2 6h3.8c3 0 6 1.5 6 4"/>',
+  clip: '<rect x="5" y="4" width="14" height="17" rx="1.5"/><path d="M9 4V2h6v2M9 10h6M9 14h6"/>',
+  term: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M7 9l3 3-3 3M12 15h5"/>',
+  compass: '<circle cx="12" cy="12" r="8"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z"/>',
+  bots: '<rect x="3" y="8" width="6" height="6"/><rect x="9" y="5" width="6" height="6"/><rect x="15" y="8" width="6" height="6"/><path d="M6 17h12"/>',
+  star: '<path d="M12 2l2.9 6.2 6.8.9-5 4.7 1.3 6.7L12 17.2 6 20.5l1.3-6.7-5-4.7 6.8-.9L12 2z"/>',
+};
+
+const PHASE_ICON = {
+  handoff: '⇄',
+  compact: '⇥⇤',
+  clear: '✦',
+};
 
 // Rich animation & VFX state (strictly visual — never touches kernel RNG or rules state)
 const anim = {
@@ -147,12 +260,13 @@ const anim = {
   clearWaveElapsed: 9999,
   compactElapsed: 9999,
   handoffElapsed: 9999,
+  handoffDir: 'out',
   retroFlyElapsed: 9999,
   glossaryBurstElapsed: 9999,
-  projectile: null, // { fromX, fromY, toX, toY, elapsed, dur, color, label }
-  shockwaves: [],   // { x, y, elapsed, dur, maxR, color }
-  popups: [],       // { x, y, text, color, bg, elapsed, dur, rot }
-  particles: [],    // { x, y, vx, vy, size, color, life, maxLife, rot, vrot, shape }
+  projectile: null,
+  shockwaves: [],
+  popups: [],
+  particles: [],
   steamTimer: 0,
   confettiTimer: 0,
 };
@@ -176,50 +290,23 @@ function readPalette() {
   return p;
 }
 
-function recommendedAction(S, legal) {
-  const m = S.mission;
-  const has = (id) => legal.some((a) => a.id === id);
-  const cost = (id) => window.GAME_RULES.tokenCost(S, id);
-  const safeOrCompact = (id) => (S.tokens + cost(id) > S.smartZoneLimit && has('compact') ? 'compact' : id);
+function getRetroUpgradeById(id) {
+  const list = window.GAME_RULES.config.retroUpgrades || [];
+  return list.find((u) => u.id === id) || null;
+}
 
-  if (m.retroWindow) return has('retro') ? 'retro' : 'clear';
-  if (!S.repo.configured) {
-    if (S.tokens + cost('setup') > S.smartZoneLimit && has('clear')) return 'clear';
-    return 'setup';
-  }
-  if (m.jargonFog && !m.jargonCleared) return 'wait-what';
-  if (m.backlogChaos && !m.triaged) return safeOrCompact('triage');
-  if (m.mudDebt && !m.archCleaned) return safeOrCompact('arch');
-  if (m.bugActive && !m.redLoopBuilt) return safeOrCompact('diagnose');
-  if (m.externalUnknown && !m.researched) return safeOrCompact('research');
-  if (m.stakeholderBlocked && !m.questionnaireDone) return safeOrCompact('questionnaire');
-  if (m.epicScale && !m.wayfound) return safeOrCompact('wayfinder');
-  if (!m.grilled) return safeOrCompact('grill');
-  if (m.uiFog && !m.prototyped) {
-    if (!m.handoffReady) return 'handoff';
-    return safeOrCompact('prototype');
-  }
-  if (m.uiFog && !m.prototypeReturned) return 'handoff';
-  if (m.multiTicket && !m.specDone) return safeOrCompact('to-spec');
-  if (m.multiTicket && !m.ticketsDone) return safeOrCompact('to-tickets');
-  if (m.humanWall && !m.wizardDone) {
-    if (S.tokens + cost('wizard') > S.smartZoneLimit && has('clear') && (m.ticketsDone || !m.multiTicket)) {
-      return 'clear';
-    }
-    return safeOrCompact('wizard');
-  }
-  if (m.multiTicket) {
-    if (m.planningInWindow && has('clear')) return 'clear';
-    if (S.tokens + cost('implement-spec') > S.smartZoneLimit && has('clear')) return 'clear';
-    return 'implement-spec';
-  }
-  if (S.tokens + cost('implement') > S.smartZoneLimit && has('clear')) return 'clear';
-  return 'implement';
+function retroChoiceUpgrade(S, actId) {
+  if (!S || !S.mission || !S.mission.retroChoices) return null;
+  const idx = actId === 'retro-b' ? 1 : 0;
+  return getRetroUpgradeById(S.mission.retroChoices[idx]);
+}
+
+function recommendedAction(S, legal) {
+  return window.GAME_RULES.recommendAction(S, legal);
 }
 
 function getStageObstacles(S) {
   const m = S.mission;
-  // F5: show symptoms (no command spoilers) on unresolved red obstacles; reveal command only once cleared or when Hint is active
   const all = [
     { id: 'obs-jargon', flag: m.jargonFog, done: m.jargonCleared, symptom: 'Жаргонный ступор', shortSymptom: 'Жаргон', doneLabel: '/wait-what', shortDone: '/wait-what' },
     { id: 'obs-triage', flag: m.backlogChaos, done: m.triaged, symptom: 'Завал входящих', shortSymptom: 'Завал', doneLabel: '/triage', shortDone: '/triage' },
@@ -228,6 +315,7 @@ function getStageObstacles(S) {
     { id: 'obs-research', flag: m.externalUnknown, done: m.researched, symptom: 'Незнакомый API', shortSymptom: 'API ?', doneLabel: '/research', shortDone: '/research' },
     { id: 'obs-questionnaire', flag: m.stakeholderBlocked, done: m.questionnaireDone, symptom: 'Ждёт стейкхолдер', shortSymptom: 'Коллега', doneLabel: '/to-questionnaire', shortDone: '/quest.' },
     { id: 'obs-wayfinder', flag: m.epicScale, done: m.wayfound, symptom: 'Мега-эпик', shortSymptom: 'Эпик', doneLabel: '/wayfinder', shortDone: '/wayfinder' },
+    { id: 'obs-ui', flag: m.uiFog, done: m.prototyped && m.prototypeReturned, symptom: 'Туман UI', shortSymptom: 'Туман UI', doneLabel: '/prototype', shortDone: '/proto' },
     { id: 'obs-wizard', flag: m.humanWall, done: m.wizardDone, symptom: 'Ручной шаг', shortSymptom: 'Ручн. шаг', doneLabel: '/wizard', shortDone: '/wizard' },
   ];
   return all.filter((o) => o.flag);
@@ -240,11 +328,39 @@ function getObstacleSlots(S) {
   if (count === 0) return { slots: [], map: {} };
   const { stageBox, phone } = layout;
   const padX = phone ? 8 : 16;
-  const gap = phone ? 6 : 10;
+  const gap = phone ? 5 : 8;
   const availW = stageBox.w - padX * 2;
-  const y = stageBox.y + stageBox.h * (phone ? 0.905 : 0.885);
-  const h = phone ? 26 : 32;
-  const maxW = phone ? Math.floor((availW - gap * (count - 1)) / count) : Math.min(220, Math.floor((availW - gap * (count - 1)) / count));
+
+  // On phone with >=4 obstacles, split cleanly into 2 rows so labels stay readable!
+  if (phone && count >= 4) {
+    const row1Count = Math.ceil(count / 2);
+    const row2Count = count - row1Count;
+    const h = 22;
+    const y2 = stageBox.y + stageBox.h - 15;
+    const y1 = y2 - h - 5;
+    const map = {};
+    const slots = [];
+    const placeRow = (items, y) => {
+      const n = items.length;
+      const w = Math.floor((availW - gap * (n - 1)) / n);
+      const totalW = n * w + (n - 1) * gap;
+      const startX = stageBox.x + (stageBox.w - totalW) / 2;
+      items.forEach((item, idx) => {
+        const slot = { ...item, x: startX + idx * (w + gap) + w / 2, y, w, h };
+        map[item.id] = slot;
+        slots.push(slot);
+      });
+    };
+    placeRow(list.slice(0, row1Count), y1);
+    placeRow(list.slice(row1Count), y2);
+    return { slots, map };
+  }
+
+  const y = stageBox.y + stageBox.h * (phone ? 0.895 : 0.885);
+  const h = phone ? 25 : 31;
+  const maxW = phone
+    ? Math.floor((availW - gap * (count - 1)) / count)
+    : Math.min(196, Math.floor((availW - gap * (count - 1)) / count));
   const totalW = count * maxW + (count - 1) * gap;
   const startX = stageBox.x + (stageBox.w - totalW) / 2;
   const map = {};
@@ -257,6 +373,18 @@ function getObstacleSlots(S) {
   return { slots, map };
 }
 
+function activePipelineOrder(S, phone) {
+  const m = S.mission;
+  if (!m.multiTicket) {
+    return phone ? ['setup', 'glossary', 'build'] : ['setup', 'glossary', 'build', 'retro'];
+  }
+  const base = m.uiFog
+    ? ['setup', 'glossary', 'prototype', 'spec', 'tickets', 'build']
+    : ['setup', 'glossary', 'spec', 'tickets', 'build'];
+  if (!phone) base.push('retro');
+  return base;
+}
+
 function resolveNode(S, nodeId) {
   if (!layout) computeLayout();
   if (layout.nodes[nodeId]) return layout.nodes[nodeId];
@@ -267,7 +395,7 @@ function resolveNode(S, nodeId) {
 
 function currentRobotNode(S) {
   const m = S.mission;
-  if (m.retroWindow) return 'build';
+  if (m.retroWindow) return layout && layout.phone ? 'build' : 'retro';
   if (!S.repo.configured) return 'setup';
   if (m.jargonFog && !m.jargonCleared) return 'obs-jargon';
   if (m.backlogChaos && !m.triaged) return 'obs-triage';
@@ -276,7 +404,7 @@ function currentRobotNode(S) {
   if (m.externalUnknown && !m.researched) return 'obs-research';
   if (m.stakeholderBlocked && !m.questionnaireDone) return 'obs-questionnaire';
   if (m.epicScale && !m.wayfound) return 'obs-wayfinder';
-  if (!m.grilled) return 'setup';
+  if (!m.grilled) return 'glossary';
   if (m.uiFog && !m.prototyped) return m.handoffReady ? 'prototype' : 'glossary';
   if (m.uiFog && !m.prototypeReturned) return 'prototype';
   if (m.multiTicket && !m.specDone) return m.uiFog ? 'prototype' : 'glossary';
@@ -297,7 +425,9 @@ function targetNodeForAction(actId) {
     case 'to-tickets': return 'tickets';
     case 'implement':
     case 'implement-spec': return 'build';
-    case 'retro': return 'retro';
+    case 'retro':
+    case 'retro-a':
+    case 'retro-b': return 'retro';
     case 'wait-what': return 'obs-jargon';
     case 'triage': return 'obs-triage';
     case 'diagnose': return 'obs-bug';
@@ -312,17 +442,23 @@ function targetNodeForAction(actId) {
 
 function computeLayout() {
   const w = Math.round(document.documentElement.clientWidth || window.innerWidth);
+  const safeBottom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tg-safe-bottom')) || 0;
   const viewH = Math.round(
-    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tg-vh')) || window.innerHeight
+    (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tg-vh')) || window.innerHeight) - safeBottom
   );
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const phone = w <= 720;
   const compactPhone = phone && viewH <= 640;
-  const shortScreen = !phone && viewH <= 520;
+  const shortScreen = !phone && viewH <= 540;
+  const wideScreen = !phone && w >= 1560;
 
   const pad = phone ? 6 : 12;
-  const mastH = Math.max(phone ? 96 : 60, Math.ceil(ui.mast.offsetHeight || 0));
+  const mastH = Math.max(phone ? 86 : 58, Math.ceil(ui.mast.offsetHeight || 0));
   const topBarH = (phone ? 6 : 10) + mastH;
+
+  const S = kernel.S;
+  const m = S && S.mission ? S.mission : { multiTicket: true, uiFog: false };
+  const obsCount = S && S.mission ? getStageObstacles(S).length : 0;
 
   let stageY;
   let stageH;
@@ -331,43 +467,44 @@ function computeLayout() {
   let totalH = viewH;
 
   if (phone) {
-    // Stack #mission-callout and #news cleanly ABOVE the pipeline canvas box so they never cover nodes!
+    // Stack #mission-callout and #news cleanly ABOVE the pipeline canvas box so they never cover nodes
     let cursorY = topBarH + 6;
     if (!ui.missionBox.hidden) {
       ui.missionBox.style.top = `${cursorY}px`;
-      cursorY += Math.ceil(ui.missionBox.offsetHeight || 52) + 5;
+      cursorY += Math.ceil(ui.missionBox.offsetHeight || 50) + 5;
     }
     if (!ui.news.hidden) {
       ui.news.style.top = `${cursorY}px`;
-      cursorY += Math.ceil(ui.news.offsetHeight || 34) + 6;
+      cursorY += Math.ceil(ui.news.offsetHeight || 34) + 5;
     }
     stageY = cursorY;
 
     const legal = G.status() === 'playing' ? G.legalActions() : [];
     const skillCount = Math.max(1, legal.filter((a) => !BOUNDARY_IDS.has(a.id)).length);
-    const phaseCount = Math.max(1, legal.filter((a) => BOUNDARY_IDS.has(a.id)).length);
+    const phaseCount = Math.max(1, legal.filter((a) => BOUNDARY_IDS.has(a.id) && a.id !== 'wait').length);
     const skillRows = Math.ceil(skillCount / 2);
-    const phaseRows = Math.ceil(phaseCount / 2);
 
     const headH = 20;
     const innerPad = 6;
     const gap = 8;
-    const cardH = compactPhone ? 76 : 96;
+    const cardH = compactPhone ? 104 : 114;
     const phaseBtnH = 46;
 
     const cardsH = headH + innerPad * 2 + skillRows * cardH + Math.max(0, skillRows - 1) * gap;
+    // 3 phase buttons in 1 compact row on phone (or 1-2 centered in retro window)
+    const phaseRows = phaseCount > 3 ? 2 : 1;
     const phaseH = headH + innerPad * 2 + phaseRows * phaseBtnH + Math.max(0, phaseRows - 1) * gap;
     const deckGap = 8;
     const deckH = cardsH + phaseH + deckGap;
 
-    const minStageH = compactPhone ? 156 : 178;
+    const minStageH = obsCount >= 4 ? 204 : (compactPhone ? 168 : 186);
     const availStageH = viewH - stageY - deckH - pad * 2;
     stageH = Math.max(minStageH, availStageH);
 
     const deckY = stageY + stageH + pad;
     cardsBox = { x: pad, y: deckY, w: w - pad * 2, h: cardsH };
     phaseBox = { x: pad, y: deckY + cardsH + deckGap, w: w - pad * 2, h: phaseH };
-    totalH = Math.max(viewH, phaseBox.y + phaseBox.h + pad + 4);
+    totalH = Math.max(viewH, phaseBox.y + phaseBox.h + pad + 8 + safeBottom);
 
     ui.stage.style.height = `${totalH}px`;
     ui.canvas.style.height = `${totalH}px`;
@@ -375,64 +512,98 @@ function computeLayout() {
     ui.stage.style.height = '';
     ui.canvas.style.height = '';
     const deckH = shortScreen
-      ? Math.max(150, Math.round(viewH * 0.42))
-      : Math.max(216, Math.min(246, Math.round(viewH * 0.30)));
+      ? Math.max(170, Math.round(viewH * 0.42))
+      : wideScreen
+        ? Math.max(258, Math.min(300, Math.round(viewH * 0.31)))
+        : Math.max(236, Math.min(264, Math.round(viewH * 0.31)));
     stageY = topBarH + 10;
-    stageH = Math.max(170, viewH - stageY - deckH - pad * 2);
+    stageH = Math.max(180, viewH - stageY - deckH - pad * 2);
     ui.missionBox.style.top = `${stageY + 12}px`;
     ui.news.style.top = `${stageY + 12}px`;
 
     const deckY = stageY + stageH + pad;
     const phaseW = shortScreen
-      ? Math.min(310, Math.round(w * 0.34))
-      : Math.min(276, Math.max(228, Math.round(w * 0.22)));
+      ? Math.min(280, Math.round(w * 0.30))
+      : wideScreen
+        ? Math.min(300, Math.max(250, Math.round(w * 0.19)))
+        : Math.min(264, Math.max(216, Math.round(w * 0.21)));
     cardsBox = { x: pad, y: deckY, w: w - pad * 3 - phaseW, h: deckH };
     phaseBox = { x: cardsBox.x + cardsBox.w + pad, y: deckY, w: phaseW, h: deckH };
-    totalH = viewH;
-  }
-
-  const h = totalH;
-  if (!layout || layout.w !== w || layout.h !== h || layout.dpr !== dpr) {
-    ui.canvas.width = Math.round(w * dpr);
-    ui.canvas.height = Math.round(h * dpr);
-    palette = readPalette();
   }
 
   const stageBox = { x: pad, y: stageY, w: w - pad * 2, h: stageH };
+
+  if (!layout || layout.w !== w || layout.h !== totalH || layout.dpr !== dpr) {
+    ui.canvas.width = Math.round(w * dpr);
+    ui.canvas.height = Math.round(totalH * dpr);
+    palette = readPalette();
+    dirty = true;
+  }
+
   const sx = stageBox.x;
   const sy = stageBox.y;
   const sw = stageBox.w;
   const sh = stageBox.h;
   const nodes = {};
 
-  const hasObs = kernel.S && kernel.S.mission ? getStageObstacles(kernel.S).length > 0 : false;
   if (phone) {
-    const row1Y = sy + Math.round(sh * (hasObs ? 0.23 : 0.28));
-    const row2Y = sy + Math.round(sh * (hasObs ? 0.57 : 0.70));
-    const nw = Math.min(116, Math.round(sw * 0.295));
-    const nh = compactPhone ? 40 : 46;
-    nodes.setup = { x: sx + sw * 0.18, y: row1Y, w: nw, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
-    nodes.glossary = { x: sx + sw * 0.50, y: row1Y, w: nw, h: nh, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY' };
-    nodes.prototype = { x: sx + sw * 0.82, y: row1Y, w: nw, h: nh, label: 'ПРОТОТИП', sub: 'prototype/' };
-    nodes.spec = { x: sx + sw * 0.18, y: row2Y, w: nw, h: nh, label: 'СПЕКА+ШВЫ', sub: 'SPEC' };
-    nodes.tickets = { x: sx + sw * 0.50, y: row2Y, w: nw, h: nh, label: 'ТИКЕТЫ', sub: 'граф срезов' };
-    nodes.build = { x: sx + sw * 0.82, y: row2Y, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
-    nodes.retro = { x: sx + sw * 0.82, y: row2Y, w: nw, h: nh, label: '/retro', sub: 'до /clear' };
+    const nh = compactPhone ? 38 : 42;
+    const hasTwoObsRows = obsCount >= 4;
+    if (!m.multiTicket) {
+      // Clean single-row 3-node layout on single-ticket levels (plenty of room for robot below!)
+      const midY = sy + Math.round(sh * (obsCount > 0 ? 0.36 : 0.44));
+      const nw = Math.min(112, Math.round(sw * 0.29));
+      nodes.setup = { x: sx + sw * 0.18, y: midY, w: nw, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
+      nodes.glossary = { x: sx + sw * 0.50, y: midY, w: nw, h: nh, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY' };
+      nodes.build = { x: sx + sw * 0.82, y: midY, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
+      nodes.retro = nodes.build;
+    } else {
+      // Generous vertical separation between Row 1 and Row 2 so robot never overlaps node titles!
+      const row1Y = sy + Math.round(sh * (hasTwoObsRows ? 0.19 : obsCount > 0 ? 0.21 : 0.27));
+      const row2Y = sy + Math.round(sh * (hasTwoObsRows ? 0.52 : obsCount > 0 ? 0.61 : 0.72));
+      const nw = Math.min(112, Math.round(sw * 0.295));
+      if (m.uiFog) {
+        nodes.setup = { x: sx + sw * 0.18, y: row1Y, w: nw, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
+        nodes.glossary = { x: sx + sw * 0.50, y: row1Y, w: nw, h: nh, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY' };
+        nodes.prototype = { x: sx + sw * 0.82, y: row1Y, w: nw, h: nh, label: 'ПРОТОТИП', sub: 'prototype/' };
+        nodes.spec = { x: sx + sw * 0.18, y: row2Y, w: nw, h: nh, label: 'СПЕКА+ШВЫ', sub: 'SPEC' };
+        nodes.tickets = { x: sx + sw * 0.50, y: row2Y, w: nw, h: nh, label: 'ТИКЕТЫ', sub: 'граф срезов' };
+        nodes.build = { x: sx + sw * 0.82, y: row2Y, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
+      } else {
+        // 5 nodes without floating PROTOTYPE: 2 centered on top, 3 on bottom
+        nodes.setup = { x: sx + sw * 0.30, y: row1Y, w: nw * 1.06, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
+        nodes.glossary = { x: sx + sw * 0.70, y: row1Y, w: nw * 1.06, h: nh, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY' };
+        nodes.spec = { x: sx + sw * 0.18, y: row2Y, w: nw, h: nh, label: 'СПЕКА+ШВЫ', sub: 'SPEC' };
+        nodes.tickets = { x: sx + sw * 0.50, y: row2Y, w: nw, h: nh, label: 'ТИКЕТЫ', sub: 'граф срезов' };
+        nodes.build = { x: sx + sw * 0.82, y: row2Y, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
+      }
+      nodes.retro = nodes.build;
+    }
   } else {
-    const midY = sy + Math.round(sh * 0.58);
-    const detourY = sy + Math.round(sh * 0.30);
-    const nw = Math.min(132, Math.round(sw * 0.108));
+    const midY = sy + Math.round(sh * (m.uiFog ? 0.58 : 0.54));
+    const detourY = sy + Math.round(sh * 0.28);
+    const nw = Math.min(144, Math.round(sw * 0.112));
     const nh = 68;
-    nodes.setup = { x: sx + sw * 0.085, y: midY, w: nw * 0.92, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
-    nodes.glossary = { x: sx + sw * 0.27, y: midY, w: nw * 1.04, h: nh + 4, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY+ADR' };
-    nodes.prototype = { x: sx + sw * 0.41, y: detourY, w: nw * 1.02, h: nh, label: 'ПРОТОТИП', sub: 'prototype/' };
-    nodes.spec = { x: sx + sw * 0.50, y: midY, w: nw, h: nh, label: 'СПЕКА + ШВЫ', sub: 'SPEC · seams' };
-    nodes.tickets = { x: sx + sw * 0.68, y: midY, w: nw * 1.04, h: nh, label: 'ГРАФ ТИКЕТОВ', sub: 'tracer-bullet' };
-    nodes.build = { x: sx + sw * 0.84, y: midY, w: nw * 0.96, h: nh + 24, label: 'СБОРКА + PR', sub: 'TDD · Ревью' };
-    nodes.retro = { x: sx + sw * 0.945, y: midY, w: nw * 0.58, h: nh, label: '/retro', sub: 'до /clear' };
+    if (!m.multiTicket) {
+      // Streamlined single-ticket pipeline (no fake SPEC / TICKETS nodes!)
+      nodes.setup = { x: sx + sw * 0.14, y: midY, w: nw * 1.04, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
+      nodes.glossary = { x: sx + sw * 0.40, y: midY, w: nw * 1.12, h: nh + 4, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY+ADR' };
+      nodes.build = { x: sx + sw * 0.68, y: midY, w: nw * 1.12, h: nh + 24, label: 'СБОРКА + PR', sub: 'TDD · Ревью' };
+      nodes.retro = { x: sx + sw * 0.89, y: midY, w: nw * 0.72, h: nh, label: '/retro', sub: 'до /clear' };
+    } else {
+      nodes.setup = { x: sx + sw * 0.085, y: midY, w: nw * 0.92, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
+      nodes.glossary = { x: sx + sw * 0.27, y: midY, w: nw * 1.04, h: nh + 4, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY+ADR' };
+      if (m.uiFog) {
+        nodes.prototype = { x: sx + sw * 0.405, y: detourY, w: nw * 1.02, h: nh, label: 'ПРОТОТИП', sub: 'prototype/' };
+      }
+      nodes.spec = { x: sx + sw * 0.50, y: midY, w: nw, h: nh, label: 'СПЕКА + ШВЫ', sub: 'SPEC · seams' };
+      nodes.tickets = { x: sx + sw * 0.68, y: midY, w: nw * 1.04, h: nh, label: 'ГРАФ ТИКЕТОВ', sub: 'tracer-bullet' };
+      nodes.build = { x: sx + sw * 0.84, y: midY, w: nw * 0.96, h: nh + 24, label: 'СБОРКА + PR', sub: 'TDD · Ревью' };
+      nodes.retro = { x: sx + sw * 0.945, y: midY, w: nw * 0.58, h: nh, label: '/retro', sub: 'до /clear' };
+    }
   }
 
-  layout = { w, h, viewH, dpr, phone, compactPhone, shortScreen, stageBox, cardsBox, phaseBox, nodes };
+  layout = { w, h: totalH, viewH, dpr, phone, compactPhone, shortScreen, wideScreen, stageBox, cardsBox, phaseBox, nodes };
   return layout;
 }
 
@@ -504,11 +675,13 @@ function comicSFXWord(actId, ok, notice) {
     case 'compact': return 'СЖАТО!';
     case 'implement':
     case 'implement-spec': return 'БАМ! PR!';
-    case 'retro': return 'АПГРЕЙД!';
+    case 'retro':
+    case 'retro-a':
+    case 'retro-b': return 'АПГРЕЙД!';
     case 'triage':
     case 'diagnose':
     case 'arch': return 'ЧИСТО!';
-    case 'wait-what': return 'ЯСНО −18k!';
+    case 'wait-what': return 'ЯСНО!';
     case 'research': return 'ФАКТЫ 8k!';
     case 'questionnaire': return 'АНКЕТА!';
     case 'wayfinder': return 'МАРШРУТ!';
@@ -529,7 +702,7 @@ function cueKindForOutcome(S, actId) {
   if (actId === 'clear' || actId === 'wait-what') return 'clear';
   if (actId === 'compact') return 'compact';
   if (actId === 'triage' || actId === 'diagnose' || actId === 'arch') return 'onramp';
-  if (actId === 'retro') return 'retro';
+  if (actId === 'retro' || actId === 'retro-a' || actId === 'retro-b') return 'retro';
   if (actId === 'wait') return 'wait';
   if (S.lastCascade && S.lastCascade.length >= 3) return 'cascade';
   return 'good';
@@ -537,7 +710,18 @@ function cueKindForOutcome(S, actId) {
 
 function robotAnchorForNode(node) {
   const isObstacle = node && typeof node.id === 'string' && node.id.startsWith('obs-');
-  const offset = layout.phone ? 18 : 26;
+  if (layout.phone) {
+    // Sit neatly beside/below without overlapping row 2 node titles
+    const isRow2 = layout.nodes.spec && Math.abs(node.y - layout.nodes.spec.y) < 12;
+    if (isObstacle) {
+      return { x: node.x, y: node.y - node.h * 0.5 - 16 };
+    }
+    if (isRow2) {
+      return { x: node.x, y: node.y - node.h * 0.5 - 15 };
+    }
+    return { x: node.x, y: node.y + node.h * 0.5 + 16 };
+  }
+  const offset = 26;
   return {
     x: node.x,
     y: isObstacle ? (node.y - node.h * 0.5 - offset - 8) : (node.y + node.h * 0.5 + offset),
@@ -550,12 +734,12 @@ function triggerMoveVisuals(S, actId, prevStab, sourceEl) {
   const node = resolveNode(S, nodeId);
   const anchor = robotAnchorForNode(node);
 
-  // Launch flying card projectile from clicked button to target node!
   if (!reducedMotion.matches && !fastMode && sourceEl) {
     const r = sourceEl.getBoundingClientRect();
+    const scrollY = window.scrollY || 0;
     anim.projectile = {
       fromX: r.left + r.width / 2,
-      fromY: r.top + r.height / 2,
+      fromY: r.top + scrollY + r.height / 2,
       toX: node.x,
       toY: node.y,
       elapsed: 0,
@@ -600,11 +784,13 @@ function triggerMoveVisuals(S, actId, prevStab, sourceEl) {
     if (stabDelta > 0) addPopup(node.x - 36, node.y - 16, `+${stabDelta}% Глубина`, palette.success);
   }
 
-  // Dedicated signature ceremonies!
   if (S.ok && (actId === 'clear' || actId === 'wait-what')) anim.clearWaveElapsed = 0;
   if (S.ok && actId === 'compact') anim.compactElapsed = 0;
-  if (S.ok && actId === 'handoff') anim.handoffElapsed = 0;
-  if (S.ok && actId === 'retro') anim.retroFlyElapsed = 0;
+  if (S.ok && actId === 'handoff') {
+    anim.handoffElapsed = 0;
+    anim.handoffDir = S.lastHandoffDir || 'out';
+  }
+  if (S.ok && (actId === 'retro' || actId === 'retro-a' || actId === 'retro-b')) anim.retroFlyElapsed = 0;
   if (S.ok && actId === 'grill') anim.glossaryBurstElapsed = 0;
   if (S.lastCascade && S.lastCascade.length >= 3) {
     anim.cascadeElapsed = 0;
@@ -625,14 +811,14 @@ function stepAction(id, sourceEl = null) {
   hintCountedThisTurn = false;
   const S = kernel.S;
   const st = G.status();
-  // F1: only mark level cleared when status is not lost
-  if (st !== 'lost' && (S.stagesCleared > prevCleared || (S.mission && S.mission.prMerged))) {
+  // Only mark level cleared after stage truly advances/completes (never prematurely before /retro!)
+  if (st !== 'lost' && S.stagesCleared > prevCleared) {
     markLevelCleared(prevLevelNum);
   }
-  // F2: capture exact campaign snapshot whenever advancing onto a new level
   if (!S.practiceMode && S.stage !== prevStage && st === 'playing') {
     levelEntrySnapshot = G.snapshot();
   }
+  persistCampaign();
   triggerMoveVisuals(S, id, prevStab, sourceEl);
   soundEngine.playCue(cueKindForOutcome(S, id));
   syncAudioMood();
@@ -650,9 +836,10 @@ function setNode(parent, tag, cls, text) {
 
 function buildMeters(S) {
   ui.stats.replaceChildren();
-  const overWarn = S.tokens >= 110;
-  const stabWarn = S.stability <= 35;
-  const turnWarn = S.turnsLeft <= 5;
+  const playing = G.status() === 'playing';
+  const overWarn = playing && S.tokens >= 110;
+  const stabWarn = playing && S.stability <= 35;
+  const turnWarn = playing && S.turnsLeft <= 5 && !(S.mission && S.mission.retroWindow);
 
   const mTok = setNode(ui.stats, 'div', 'measure');
   mTok.setAttribute('data-ga-meter', 'tokens');
@@ -697,8 +884,19 @@ function buildMeters(S) {
   mTurn.textContent = `Ходы: ${S.turnsLeft}`;
   if (turnWarn) setNode(mTurn, 'b', '', layout.phone ? '!' : t('warnDeadline')).setAttribute('data-ga-warning', '');
 
-  if (S.repo.retroChips.length > 0 && !layout.phone) {
-    setNode(ui.stats, 'div', 'measure measure-retro', `/retro×${S.repo.retroChips.length}`);
+  if (S.repo.retroChips.length > 0) {
+    const chipNames = S.repo.retroChips
+      .map((cid) => getRetroUpgradeById(cid))
+      .filter(Boolean)
+      .map((u) => `${u.name}: ${u.effect}`)
+      .join('\n');
+    const retroPill = setNode(
+      ui.stats,
+      'div',
+      'measure measure-retro',
+      layout.phone ? `★${S.repo.retroChips.length}` : `/retro×${S.repo.retroChips.length}`
+    );
+    if (chipNames) retroPill.title = `Активные чипы /retro:\n${chipNames}`;
   }
 }
 
@@ -710,31 +908,42 @@ function cardFooterInfo(S, actId, recId) {
   if (cost > 0 && S.tokens + cost > S.smartZoneLimit) {
     return { text: '⚠ >150k!', tone: 'warn' };
   }
+  if (actId === 'retro-a' || actId === 'retro-b') {
+    return { text: 'Бесплатный ход · навсегда', tone: 'ok' };
+  }
   if (actId === 'implement' || actId === 'implement-spec') {
-    return { text: '▸ /tdd·ревью·/pr', tone: 'neutral' };
+    return { text: '▸ /tdd · ревью · /pr', tone: 'neutral' };
   }
   if (actId === 'wait-what') {
-    return { text: '−18k шума', tone: 'neutral' };
+    const trim = S.repo.retroChips.includes('glossary-lint') ? 26 : 18;
+    return { text: `−${trim}k шума`, tone: 'neutral' };
   }
   if (actId === 'research') {
-    return { text: 'Субагент (8k)', tone: 'neutral' };
+    return { text: `Субагент (${cost}k)`, tone: 'neutral' };
   }
   if (actId === 'questionnaire' || actId === 'wizard') {
     return { text: 'Человек-в-цикле', tone: 'neutral' };
   }
   if (actId === 'wayfinder') {
-    return { text: 'Карта эпика', tone: 'neutral' };
+    return { text: 'Карта эпика → спека', tone: 'neutral' };
   }
   return null;
 }
 
 function renderLevelsModal(S) {
   if (activeModal !== 'levels') return;
+  const savedCamp = loadSavedCampaign();
+  if (savedCamp && S.practiceMode) {
+    ui.resumeCampaignBtn.hidden = false;
+    ui.resumeCampaignBtn.textContent = t('resumeCampaignBtn', { n: savedCamp.state.mission.num });
+  } else {
+    ui.resumeCampaignBtn.hidden = true;
+  }
+
   ui.levelsGrid.replaceChildren();
   const levels = window.GAME_RULES.config.levels || [];
   levels.forEach((lvl, idx) => {
     const isCurrent = S.stage === idx;
-    // F3: only mark levels genuinely cleared by the player (never fabricate clears on jump)
     const isCleared = clearedLevels.has(lvl.num);
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -761,8 +970,12 @@ function renderLevelsModal(S) {
   });
 }
 
+function makeCardSvg(iconName) {
+  const path = ICON_SVG[iconName] || ICON_SVG.spark;
+  return `<svg class="c-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
 function syncDOM() {
-  if (!layout) computeLayout();
   const S = kernel.S;
   const m = S.mission;
   const st = G.status();
@@ -770,30 +983,31 @@ function syncDOM() {
   const recId = st === 'playing' ? recommendedAction(S, legal) : '';
 
   const totalCamp = S.campaignTotal || (window.GAME_RULES.config.levels || []).length || 10;
-  ui.stageBadge.textContent = `УР. ${m.num}/${totalCamp} ▾`;
-  ui.hintBtn.textContent = layout.phone
+  ui.stageBadge.textContent = S.practiceMode ? `ТРЕН. ${m.num}/${totalCamp} ▾` : `УР. ${m.num}/${totalCamp} ▾`;
+  ui.stageBadge.classList.toggle('practice-badge', Boolean(S.practiceMode));
+
+  const isPhoneNow = (document.documentElement.clientWidth || window.innerWidth) <= 720;
+  ui.hintBtn.textContent = isPhoneNow
     ? (hintActive ? '★' : 'Совет')
     : (hintActive ? t('hintActiveBtn') : t('hintBtn'));
   ui.hintBtn.setAttribute('aria-pressed', String(hintActive));
   ui.hintBtn.setAttribute('aria-label', t('hintBtn'));
-  ui.musicBtn.textContent = layout.phone
+  ui.musicBtn.textContent = isPhoneNow
     ? (soundEngine.musicEnabled ? '♪' : '♪×')
     : (soundEngine.musicEnabled ? t('musicOn') : t('musicOff'));
   ui.musicBtn.setAttribute('aria-pressed', String(soundEngine.musicEnabled));
   ui.musicBtn.setAttribute('aria-label', soundEngine.musicEnabled ? t('musicOn') : t('musicOff'));
 
-  ui.soundBtn.textContent = layout.phone
+  ui.soundBtn.textContent = isPhoneNow
     ? (soundEngine.sfxEnabled ? 'Звук' : 'Тихо')
     : (soundEngine.sfxEnabled ? t('soundOn') : t('soundOff'));
   ui.soundBtn.setAttribute('aria-pressed', String(soundEngine.sfxEnabled));
   ui.soundBtn.setAttribute('aria-label', soundEngine.sfxEnabled ? t('soundOn') : t('soundOff'));
 
-  ui.pauseBtn.textContent = layout.phone ? 'II' : t('pause');
+  ui.pauseBtn.textContent = isPhoneNow ? 'II' : t('pause');
   ui.pauseBtn.setAttribute('aria-label', t('pause'));
-  ui.guideBtn.textContent = layout.phone ? '?' : t('guideBtn');
+  ui.guideBtn.textContent = isPhoneNow ? '?' : t('guideBtn');
   ui.guideBtn.setAttribute('aria-label', t('guideBtn'));
-
-  buildMeters(S);
 
   const isOpeningNotice = S.lastNotice === 'opening' || S.lastNotice === 'levelJumped';
   const showNews = st === 'playing' && (hintActive || Boolean(S.lastAction) || !S.ok || (S.lastNotice && !isOpeningNotice));
@@ -809,55 +1023,72 @@ function syncDOM() {
   }
 
   const hintKey = recId === 'handoff' && m.prototyped && !m.prototypeReturned ? 'hint_handoffBack' : `hint_${recId}`;
+  const lastEvt = S.events && S.events[0] ? S.events[0] : {};
   if (hintActive && recId && dict[hintKey]) {
     ui.news.textContent = t(hintKey);
-    ui.news.setAttribute('data-tone', 'success');
+    ui.news.setAttribute('data-tone', 'hint');
   } else {
-    ui.news.textContent = t(`news_${S.lastNotice}`, { n: m.num });
+    ui.news.textContent = t(`news_${S.lastNotice}`, { n: m.num, chip: lastEvt.chipName || '' });
     ui.news.setAttribute('data-tone', S.ok ? 'success' : 'danger');
   }
   if (S.lastAction) ui.news.setAttribute('data-ga-confirmed', S.lastAction);
   else ui.news.removeAttribute('data-ga-confirmed');
 
-  // F5: on phone/Telegram narrow screens, recompute layout AFTER #mission-callout and #news text is populated
-  if (layout.phone) {
-    computeLayout();
-  }
+  // Measure banner heights first, then compute layout accurately!
+  computeLayout();
+  buildMeters(S);
 
   ui.objects.replaceChildren();
-  cardRects = [];
   if (st === 'playing') {
     const skillActs = legal.filter((a) => !BOUNDARY_IDS.has(a.id));
-    const phaseActs = legal.filter((a) => BOUNDARY_IDS.has(a.id));
-    const phaseOrder = ['handoff', 'compact', 'clear', 'wait'];
-    phaseActs.sort((a, b) => phaseOrder.indexOf(a.id) - phaseOrder.indexOf(b.id));
+    // Hide idle 'wait' ("Пропуск") from player UI — keep only Matt Pocock's real phase boundary controls!
+    const phaseOrder = ['handoff', 'compact', 'clear'];
+    const phaseActs = legal
+      .filter((a) => BOUNDARY_IDS.has(a.id) && a.id !== 'wait')
+      .sort((a, b) => phaseOrder.indexOf(a.id) - phaseOrder.indexOf(b.id));
 
     const cb = layout.cardsBox;
     const pb = layout.phaseBox;
     const headH = layout.phone ? 20 : 28;
-    const innerPad = layout.phone ? 6 : 10;
+    const innerPad = layout.phone ? 6 : 12;
 
     const cols = layout.phone ? Math.min(2, Math.max(1, skillActs.length)) : Math.max(1, skillActs.length);
     const rows = layout.phone ? Math.ceil(skillActs.length / cols) : 1;
-    const gap = layout.phone ? 8 : 9;
-    const rawCardW = (cb.w - innerPad * 2 - gap * (cols - 1)) / cols;
-    const cardW = !layout.phone && skillActs.length === 1 ? Math.min(340, rawCardW) : rawCardW;
+    const gap = layout.phone ? 8 : 12;
+    const availW = cb.w - innerPad * 2 - gap * (cols - 1);
+    const rawCardW = availW / cols;
+    const maxCardW = !layout.phone && skillActs.length <= 2 ? 320 : rawCardW;
+    const cardW = Math.min(rawCardW, maxCardW);
+    const totalCardsW = cardW * cols + gap * (cols - 1);
+    const cardsStartX = layout.phone ? (cb.x + innerPad) : (cb.x + Math.round((cb.w - totalCardsW) / 2));
     const cardH = (cb.h - headH - innerPad * 2 - gap * (rows - 1)) / rows;
+
+    // Subtle natural fan angles for desktop playing cards
+    const fanAngles = skillActs.length === 4 ? [-1.5, -0.5, 0.5, 1.5]
+      : skillActs.length === 3 ? [-1.2, 0, 1.2]
+        : skillActs.length === 2 ? [-1.0, 1.0]
+          : [0];
+    const fanDrop = skillActs.length === 4 ? [3, 0, 0, 3]
+      : skillActs.length === 3 ? [2, 0, 2]
+        : [0, 0];
 
     skillActs.forEach((act, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      const x = Math.round(cb.x + innerPad + col * (cardW + gap));
+      const x = Math.round(cardsStartX + col * (cardW + gap));
       const y = Math.round(cb.y + headH + innerPad + row * (cardH + gap));
       const hint = cardFooterInfo(S, act.id, recId);
       const isRec = hintActive && act.id === recId;
       const baseCost = window.GAME_RULES.config.baseCosts[act.id] ?? 0;
       const discounted = act.cost > 0 && act.cost < baseCost;
       const hot = act.cost > 0 && S.tokens + act.cost > S.smartZoneLimit;
+      const meta = CARD_META[act.id] || { suit: 'flow', tag: 'СКИЛЛ', icon: 'spark' };
+      const isRetroCard = act.id === 'retro-a' || act.id === 'retro-b';
+      const retroUp = isRetroCard ? retroChoiceUpgrade(S, act.id) : null;
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'ga-button card-btn' + (hot ? ' risk' : '');
+      btn.className = `ga-button playing-card suit-${meta.suit}` + (hot ? ' risk' : '') + (isRec ? ' hinted' : '');
       btn.setAttribute('data-ga-action', act.id);
       btn.setAttribute('data-ga-world-object', act.id);
       if (isRec) btn.setAttribute('data-primary', '');
@@ -865,28 +1096,59 @@ function syncDOM() {
       btn.style.top = `${y}px`;
       btn.style.width = `${Math.round(cardW)}px`;
       btn.style.height = `${Math.round(cardH)}px`;
-
-      const top = setNode(btn, 'div', 'c-top');
-      const names = setNode(top, 'div');
-      setNode(names, 'div', 'c-cmd', t(`act_${act.id}_cmd`));
-      setNode(names, 'div', 'c-ru', t(`act_${act.id}_ru`));
-      if (act.cost > 0) {
-        const pill = setNode(top, 'span', 'c-cost' + (hot ? ' hot' : discounted ? ' disc' : ''), `${act.cost}k`);
-        pill.title = discounted ? `Скидка с ${baseCost}k` : `Расход Smart Zone: ${act.cost}k`;
+      if (!layout.phone) {
+        btn.style.setProperty('--card-rot', `${fanAngles[idx] || 0}deg`);
+        btn.style.setProperty('--card-y', `${fanDrop[idx] || 0}px`);
       }
 
-      const io = setNode(btn, 'div', 'c-io');
-      const inRow = setNode(io, 'div', 'io-line');
-      setNode(inRow, 'span', 'io-badge', 'ВХ');
-      setNode(inRow, 'span', '', t(`act_${act.id}_in`));
-      const outRow = setNode(io, 'div', 'io-line');
-      setNode(outRow, 'span', 'io-badge out', 'ВЫХ');
-      setNode(outRow, 'span', '', t(`act_${act.id}_out`));
+      // 1. Suit Banner with Emblem Icon + Suit Tag + Corner Cost Gem
+      const banner = setNode(btn, 'div', 'c-banner');
+      const suitLeft = setNode(banner, 'div', 'c-suit-left');
+      const iconWrap = setNode(suitLeft, 'span', 'c-emblem');
+      iconWrap.innerHTML = makeCardSvg(meta.icon);
+      const suitTagText = act.id === 'research' ? `ФОН · ${act.cost}k` : meta.tag;
+      setNode(suitLeft, 'span', 'c-suit-tag', suitTagText);
 
+      if (act.cost > 0) {
+        const pill = setNode(banner, 'span', 'c-cost' + (hot ? ' hot' : discounted ? ' disc' : ''), `${act.cost}k`);
+        pill.title = discounted ? `Скидка с ${baseCost}k` : `Расход Smart Zone: ${act.cost}k`;
+      } else if (isRetroCard || act.id === 'wait-what') {
+        setNode(banner, 'span', 'c-cost free', '0k');
+      }
+
+      // 2. Title Plate
+      const titlePlate = setNode(btn, 'div', 'c-title-plate');
+      if (isRetroCard && retroUp) {
+        setNode(titlePlate, 'div', 'c-cmd', retroUp.name);
+        setNode(titlePlate, 'div', 'c-ru', '/retro · постоянный чип');
+      } else {
+        setNode(titlePlate, 'div', 'c-cmd', t(`act_${act.id}_cmd`));
+        setNode(titlePlate, 'div', 'c-ru', t(`act_${act.id}_ru`));
+      }
+
+      // 3. Inset Rule Box (ВХ → ВЫХ or /retro perk description)
+      const io = setNode(btn, 'div', 'c-io');
+      if (isRetroCard && retroUp) {
+        setNode(io, 'div', 'c-retro-effect', retroUp.effect);
+      } else {
+        const inRow = setNode(io, 'div', 'io-line');
+        setNode(inRow, 'span', 'io-badge', 'ВХ');
+        setNode(inRow, 'span', 'io-val', t(`act_${act.id}_in`));
+        const outRow = setNode(io, 'div', 'io-line');
+        setNode(outRow, 'span', 'io-badge out', 'ВЫХ');
+        const outText = act.id === 'wait-what'
+          ? `ясность −${S.repo.retroChips.includes('glossary-lint') ? 26 : 18}k`
+          : act.id === 'research'
+            ? `досье .md (${act.cost}k!)`
+            : t(`act_${act.id}_out`);
+        setNode(outRow, 'span', 'io-val', outText);
+      }
+
+      // 4. Card Footer Rail (special badge + corner card index 1-4)
       if (hint || !layout.phone) {
         const foot = setNode(btn, 'div', 'c-foot' + (!hint ? ' hk-only' : ''));
         if (hint) {
-          const statusCls = hint.tone === 'go' ? 'foot-go' : hint.tone === 'warn' ? 'foot-warn' : 'foot-neutral';
+          const statusCls = hint.tone === 'go' ? 'foot-go' : hint.tone === 'warn' ? 'foot-warn' : hint.tone === 'ok' ? 'foot-ok' : 'foot-neutral';
           const footEl = setNode(foot, 'span', statusCls, hint.text);
           if (isRec) footEl.setAttribute('data-ga-prompt', act.id);
         }
@@ -895,55 +1157,58 @@ function syncDOM() {
 
       btn.addEventListener('click', () => stepAction(act.id, btn));
       ui.objects.append(btn);
-      cardRects.push({
-        x, y, w: Math.round(cardW), h: Math.round(cardH),
-        primary: isRec, risk: hot, phase: false,
-      });
     });
 
-    const twoByTwo = layout.phone || layout.shortScreen;
-    const pCols = twoByTwo ? 2 : 1;
-    const pRows = twoByTwo ? Math.ceil(phaseActs.length / 2) : Math.max(1, phaseActs.length);
-    const pGap = 8;
+    // Phase Boundary Switches (fixed ergonomic height — never stretched to giant voids!)
+    const pCols = layout.phone ? Math.min(3, Math.max(1, phaseActs.length)) : 1;
+    const pGap = layout.phone ? 6 : 8;
     const pW = (pb.w - innerPad * 2 - pGap * (pCols - 1)) / pCols;
-    const pH = Math.max(44, (pb.h - headH - innerPad * 2 - pGap * (pRows - 1)) / pRows);
-    const hotkeys = { handoff: 'H', compact: 'K', clear: 'C', wait: '.' };
+    const maxSwitchH = layout.phone ? 46 : 54;
+    const naturalPH = layout.phone
+      ? maxSwitchH
+      : Math.min(maxSwitchH, Math.max(44, (pb.h - headH - innerPad * 2 - pGap * Math.max(0, phaseActs.length - 1)) / Math.max(1, phaseActs.length)));
+    const hotkeys = { handoff: 'H', compact: 'K', clear: 'C' };
 
     phaseActs.forEach((act, idx) => {
       const col = idx % pCols;
       const row = Math.floor(idx / pCols);
       const x = Math.round(pb.x + innerPad + col * (pW + pGap));
-      const y = Math.round(pb.y + headH + innerPad + row * (pH + pGap));
+      const y = Math.round(pb.y + headH + innerPad + row * (naturalPH + pGap));
       const isRec = hintActive && act.id === recId;
+      const compactPct = S.repo.retroChips.includes('compact-tuning') ? '−70%' : '−58%';
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'ga-button card-btn phase-btn';
+      btn.className = 'ga-button phase-switch' + (isRec ? ' hinted' : '');
       btn.setAttribute('data-ga-action', act.id);
       btn.setAttribute('data-ga-world-object', act.id);
       if (isRec) btn.setAttribute('data-primary', '');
       btn.style.left = `${x}px`;
       btn.style.top = `${y}px`;
       btn.style.width = `${Math.round(pW)}px`;
-      btn.style.height = `${Math.max(44, Math.round(pH))}px`;
+      btn.style.height = `${Math.round(naturalPH)}px`;
 
-      const left = setNode(btn, 'div');
-      setNode(left, 'div', 'c-cmd', t(`act_${act.id}_cmd`));
-      setNode(left, 'div', 'c-ru', t(`act_${act.id}_ru`));
-      const tagEl = setNode(btn, 'span', 'hk-pill', isRec ? `${hotkeys[act.id]} · СОВЕТ` : hotkeys[act.id]);
-      if (isRec) tagEl.setAttribute('data-ga-prompt', act.id);
+      const leftWrap = setNode(btn, 'div', 'p-left');
+      setNode(leftWrap, 'span', 'p-glyph', PHASE_ICON[act.id] || '•');
+      const labels = setNode(leftWrap, 'div', 'p-labels');
+      setNode(labels, 'div', 'c-cmd', t(`act_${act.id}_cmd`));
+      const ruSub = act.id === 'compact'
+        ? `Сжать (${compactPct})`
+        : (m.retroWindow && act.id === 'clear' ? 'Пропустить ретро' : t(`act_${act.id}_ru`));
+      setNode(labels, 'div', 'c-ru', ruSub);
+      if (!layout.phone || isRec) {
+        const tagEl = setNode(btn, 'span', 'hk-pill', isRec ? `${hotkeys[act.id]} · СОВЕТ` : hotkeys[act.id]);
+        if (isRec) tagEl.setAttribute('data-ga-prompt', act.id);
+      }
 
       btn.addEventListener('click', () => stepAction(act.id, btn));
       ui.objects.append(btn);
-      cardRects.push({
-        x, y, w: Math.round(pW), h: Math.max(44, Math.round(pH)),
-        primary: isRec, risk: false, phase: true,
-      });
     });
   }
 
+  // Modal & End screen layering: hide #end temporarily while #guide / #levels-modal / #menu is open!
+  const shouldShowEnd = st !== 'playing' && activeModal === null;
   if (st !== 'playing') {
-    ui.end.hidden = false;
     ui.end.classList.toggle('lost', st === 'lost');
     const isPracticeWin = st === 'won' && Boolean(S.practiceMode);
     ui.endSeal.textContent = isPracticeWin
@@ -967,12 +1232,20 @@ function syncDOM() {
         : 'causeStability';
     ui.endCause.textContent = t(causeKey, { n: m.num });
 
+    const savedCamp = loadSavedCampaign();
     const showNext = isPracticeWin && m.num < totalCamp;
     const showRetry = st === 'lost' && (S.stage > 0 || S.practiceMode);
+    const showResumeCamp = Boolean(S.practiceMode && savedCamp);
+
     ui.nextLevelBtn.hidden = !showNext;
     ui.retryLevelBtn.hidden = !showRetry;
+    ui.endResumeCampaignBtn.hidden = !showResumeCamp;
+    if (showResumeCamp) {
+      ui.endResumeCampaignBtn.textContent = t('resumeCampaignBtn', { n: savedCamp.state.mission.num });
+    }
     ui.nextLevelBtn.removeAttribute('data-primary');
     ui.retryLevelBtn.removeAttribute('data-primary');
+    ui.endResumeCampaignBtn.removeAttribute('data-primary');
     ui.restartBtn.removeAttribute('data-primary');
 
     if (showNext) {
@@ -981,14 +1254,16 @@ function syncDOM() {
     } else if (showRetry) {
       ui.retryLevelBtn.textContent = t('retryLevel', { n: m.num });
       ui.retryLevelBtn.setAttribute('data-primary', '');
+    } else if (showResumeCamp) {
+      ui.endResumeCampaignBtn.setAttribute('data-primary', '');
     } else {
       ui.restartBtn.setAttribute('data-primary', '');
     }
 
     ui.tally.replaceChildren();
-    const maxChips = (window.GAME_RULES.config.retroUpgrades || []).length || 5;
+    const maxChips = (window.GAME_RULES.config.retroUpgrades || []).length || 10;
     const stats = [
-      [S.practiceMode ? 'Уровень' : 'Уровни', S.practiceMode ? `${m.num}/${totalCamp}` : `${S.stagesCleared}/${S.totalStages}`],
+      [S.practiceMode ? 'Тренировка' : 'Уровни', S.practiceMode ? `Ур. ${m.num}/${totalCamp}` : `${S.stagesCleared}/${S.totalStages}`],
       ['Очки', String(S.score)],
       ['Чипы /retro', `${S.repo.retroChips.length}/${maxChips}`],
       ['Подсказки', String(hintsUsed)],
@@ -998,24 +1273,27 @@ function syncDOM() {
       setNode(box, 'strong', '', v);
       box.append(k);
     }
-  } else {
-    ui.end.hidden = true;
   }
+  ui.end.hidden = !shouldShowEnd;
+  if (shouldShowEnd && !endWasVisible) {
+    const primaryEnd = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+    if (primaryEnd) primaryEnd.focus();
+  }
+  endWasVisible = shouldShowEnd;
 
   ui.menu.hidden = activeModal !== 'pause';
   ui.guide.hidden = activeModal !== 'guide';
   ui.levelsModal.hidden = activeModal !== 'levels';
   if (activeModal === 'levels') renderLevelsModal(S);
 
-  // F11: make background interactive controls inert while a modal dialog is open (keep #mast hit-testable for HUD meters)
   const modalOpen = activeModal !== null;
-  ui.objects.inert = modalOpen;
+  ui.objects.inert = modalOpen || shouldShowEnd;
   ui.mast.querySelector('#settings').inert = modalOpen;
   ui.stageBadge.inert = modalOpen;
   syncAudioMood();
 }
 
-// Drawing helpers (strictly derived from Bold Comic pack tokens!)
+// Drawing helpers (Bold Comic tokens)
 function drawComicBox(x, y, w, h, fill, stroke, shadow = 5, lineW = 3) {
   ctx.fillStyle = palette.ink;
   ctx.fillRect(x + shadow, y + shadow, w, h);
@@ -1074,7 +1352,6 @@ function drawRobot(x, y, mood, scaleX = 1, scaleY = 1, label = '', alpha = 1) {
   ctx.translate(x, y);
   ctx.scale(scaleX, scaleY);
 
-  // Antenna with pulsing tip
   const antSway = reducedMotion.matches ? 0 : Math.sin(anim.t * 0.008) * 2.5;
   ctx.strokeStyle = palette.ink;
   ctx.lineWidth = 3;
@@ -1088,7 +1365,6 @@ function drawRobot(x, y, mood, scaleX = 1, scaleY = 1, label = '', alpha = 1) {
   ctx.fill();
   ctx.stroke();
 
-  // Overheat lightning sparks around antenna
   if (!reducedMotion.matches && mood === 'hot') {
     ctx.strokeStyle = palette.danger;
     ctx.lineWidth = 2.4;
@@ -1102,7 +1378,6 @@ function drawRobot(x, y, mood, scaleX = 1, scaleY = 1, label = '', alpha = 1) {
     }
   }
 
-  // Head body
   ctx.fillStyle = palette.ink;
   ctx.fillRect(-20, -11, 44, 28);
   ctx.fillStyle = mood === 'hot' ? palette.danger : mood === 'happy' ? palette.success : palette.accent;
@@ -1111,13 +1386,11 @@ function drawRobot(x, y, mood, scaleX = 1, scaleY = 1, label = '', alpha = 1) {
   ctx.strokeStyle = palette.ink;
   ctx.strokeRect(-23, -14, 44, 28);
 
-  // Visor screen
   ctx.fillStyle = palette.surface;
   ctx.fillRect(-16, -8, 30, 14);
   ctx.lineWidth = 2;
   ctx.strokeRect(-16, -8, 30, 14);
 
-  // Expressive eyes
   const blink = !reducedMotion.matches && Math.sin(anim.t * 0.0022) > 0.96;
   ctx.fillStyle = palette.ink;
   ctx.strokeStyle = palette.ink;
@@ -1130,14 +1403,12 @@ function drawRobot(x, y, mood, scaleX = 1, scaleY = 1, label = '', alpha = 1) {
       ctx.stroke();
     }
   } else if (mood === 'happy') {
-    // Joyful ^ ^ curved comic eyes!
     for (const ex of [-7, 5]) {
       ctx.beginPath();
       ctx.arc(ex, 1, 3.6, Math.PI, 0);
       ctx.stroke();
     }
   } else if (mood === 'sweat') {
-    // Worried wide eyes + animated sweat drop on temple
     ctx.beginPath();
     ctx.arc(-7, -1, 3.5, 0, Math.PI * 2);
     ctx.arc(5, -1, 3.5, 0, Math.PI * 2);
@@ -1209,7 +1480,6 @@ function drawConnector(x1, y1, x2, y2, active, done, dashed = false) {
     ctx.strokeStyle = palette.success;
     ctx.lineWidth = 3.5;
     ctx.stroke();
-    // Subtle humming data packet along completed green pipes
     if (!reducedMotion.matches) {
       const p = (anim.t * 0.00038) % 1;
       const px = x1 + (x2 - x1) * p;
@@ -1243,7 +1513,6 @@ function renderCanvas(now) {
   const targetId = hintActive ? targetNodeForAction(recId) : '';
   const burstNodeId = hintActive ? targetId : currentRobotNode(S);
 
-  // Advance tweens (frozen in prefers-reduced-motion)
   let robotScaleX = 1;
   let robotScaleY = 1;
   if (reducedMotion.matches) {
@@ -1272,12 +1541,10 @@ function renderCanvas(now) {
       const u = 1 - Math.pow(1 - anim.moveElapsed / anim.moveDur, 3);
       anim.robotX = anim.robotFromX + (anim.robotToX - anim.robotFromX) * u;
       anim.robotY = anim.robotFromY + (anim.robotToY - anim.robotFromY) * u - Math.sin(u * Math.PI) * 34;
-      // Record afterimages while flying
       if (anim.trail.length === 0 || Math.hypot(anim.robotX - anim.trail[anim.trail.length - 1].x, anim.robotY - anim.trail[anim.trail.length - 1].y) > 16) {
         anim.trail.push({ x: anim.robotX, y: anim.robotY, age: 0 });
         if (anim.trail.length > 4) anim.trail.shift();
       }
-      // Stretch slightly mid-flight
       robotScaleX = 0.9;
       robotScaleY = 1.14;
       if (anim.moveElapsed >= anim.moveDur) anim.landElapsed = 0;
@@ -1316,14 +1583,13 @@ function renderCanvas(now) {
       if (anim.projectile.elapsed >= anim.projectile.dur) anim.projectile = null;
     }
 
-    // Overheat steam puffs from robot when Smart Zone >= 105k
     if (S.tokens >= 105 && st === 'playing') {
       anim.steamTimer += dt;
       if (anim.steamTimer > 260) {
         anim.steamTimer = 0;
         anim.particles.push({
           x: anim.robotX + (Math.random() - 0.5) * 18,
-          y: anim.robotY - 26,
+          y: anim.robotY - 24,
           vx: (Math.random() - 0.5) * 26,
           vy: -42 - Math.random() * 25,
           size: 7 + Math.random() * 4,
@@ -1334,7 +1600,6 @@ function renderCanvas(now) {
       }
     }
 
-    // Celebratory comic confetti fountain on victory!
     if (st === 'won') {
       anim.confettiTimer += dt;
       if (anim.confettiTimer > 80) {
@@ -1400,13 +1665,12 @@ function renderCanvas(now) {
   ctx.restore();
 
   // 2. Main comic stage panel
-  drawComicBox(stageBox.x, stageBox.y, stageBox.w, stageBox.h, palette.cream, palette.ink, 6, 3.5);
+  drawComicBox(stageBox.x, stageBox.y, stageBox.w, stageBox.h, palette.cream, palette.ink, 5, 3);
   ctx.save();
   ctx.beginPath();
   ctx.rect(stageBox.x + 2, stageBox.y + 2, stageBox.w - 4, stageBox.h - 4);
   ctx.clip();
 
-  // Warm tinted surface wash + diagonal ground band
   ctx.save();
   ctx.fillStyle = palette.surface;
   ctx.globalAlpha = 0.28;
@@ -1421,7 +1685,6 @@ function renderCanvas(now) {
   ctx.fill();
   ctx.restore();
 
-  // Subtle animated overheat pulse vignette on stage when Smart Zone >= 120k
   if (S.tokens >= 120 && st === 'playing') {
     ctx.save();
     const heatAlpha = reducedMotion.matches ? 0.12 : 0.08 + Math.sin(anim.t * 0.008) * 0.05;
@@ -1432,7 +1695,6 @@ function renderCanvas(now) {
     ctx.restore();
   }
 
-  // Stage halftone dots
   ctx.save();
   ctx.fillStyle = palette.ground;
   ctx.globalAlpha = 0.18;
@@ -1445,25 +1707,31 @@ function renderCanvas(now) {
   }
   ctx.restore();
 
-  // 3. Rotating comic starburst behind current robot node (or recommended target when Hint is ON!)
+  // 3. Rotating comic starburst behind active node
   const targetNode = resolveNode(S, burstNodeId);
   const burstRot = reducedMotion.matches ? 0 : anim.t * 0.00045;
   const burstPulse = reducedMotion.matches ? 1 : 1 + Math.sin(anim.t * 0.0045) * 0.05;
   drawStarburst(
     targetNode.x,
     targetNode.y,
-    (phone ? 64 : 92) * burstPulse,
-    (phone ? 44 : 64) * burstPulse,
+    (phone ? 52 : 88) * burstPulse,
+    (phone ? 35 : 60) * burstPulse,
     10,
     burstRot,
     palette.surface,
     palette.ink
   );
 
-  // 4. Connectors between pipeline nodes
-  if (!phone) {
+  // 4. Adaptive connectors between active pipeline nodes
+  if (!m.multiTicket) {
     drawConnector(nodes.setup.x + nodes.setup.w / 2, nodes.setup.y, nodes.glossary.x - nodes.glossary.w / 2, nodes.glossary.y, targetId === 'glossary', S.repo.configured);
-    if (m.uiFog) {
+    drawConnector(nodes.glossary.x + nodes.glossary.w / 2, nodes.glossary.y, nodes.build.x - nodes.build.w / 2, nodes.build.y, targetId === 'build', !window.GAME_RULES.hasOpenWork(S));
+    if (!phone && nodes.retro) {
+      drawConnector(nodes.build.x + nodes.build.w / 2, nodes.build.y, nodes.retro.x - nodes.retro.w / 2, nodes.retro.y, targetId === 'retro', m.prMerged);
+    }
+  } else if (!phone) {
+    drawConnector(nodes.setup.x + nodes.setup.w / 2, nodes.setup.y, nodes.glossary.x - nodes.glossary.w / 2, nodes.glossary.y, targetId === 'glossary', S.repo.configured);
+    if (m.uiFog && nodes.prototype) {
       drawConnector(nodes.glossary.x, nodes.glossary.y - nodes.glossary.h / 2, nodes.glossary.x, nodes.prototype.y, targetId === 'prototype', m.prototyped);
       drawConnector(nodes.glossary.x, nodes.prototype.y, nodes.prototype.x - nodes.prototype.w / 2, nodes.prototype.y, targetId === 'prototype', m.prototyped);
       drawConnector(nodes.prototype.x + nodes.prototype.w / 2, nodes.prototype.y, nodes.spec.x, nodes.prototype.y, targetId === 'prototype' && m.prototyped && !m.prototypeReturned, m.prototypeReturned, !m.prototypeReturned);
@@ -1472,15 +1740,19 @@ function renderCanvas(now) {
     drawConnector(nodes.glossary.x + nodes.glossary.w / 2, nodes.glossary.y, nodes.spec.x - nodes.spec.w / 2, nodes.spec.y, targetId === 'spec', m.grilled && (!m.uiFog || m.prototypeReturned), m.uiFog && !m.prototypeReturned);
     drawConnector(nodes.spec.x + nodes.spec.w / 2, nodes.spec.y, nodes.tickets.x - nodes.tickets.w / 2, nodes.tickets.y, targetId === 'tickets', m.specDone);
     drawConnector(nodes.tickets.x + nodes.tickets.w / 2, nodes.tickets.y, nodes.build.x - nodes.build.w / 2, nodes.build.y, targetId === 'build', m.ticketsDone);
-    drawConnector(nodes.build.x + nodes.build.w / 2, nodes.build.y, nodes.retro.x - nodes.retro.w / 2, nodes.retro.y, targetId === 'retro', m.prMerged);
+    if (nodes.retro) {
+      drawConnector(nodes.build.x + nodes.build.w / 2, nodes.build.y, nodes.retro.x - nodes.retro.w / 2, nodes.retro.y, targetId === 'retro', m.prMerged);
+    }
   } else {
     drawConnector(nodes.setup.x + nodes.setup.w / 2, nodes.setup.y, nodes.glossary.x - nodes.glossary.w / 2, nodes.glossary.y, targetId === 'glossary', S.repo.configured);
-    drawConnector(nodes.glossary.x + nodes.glossary.w / 2, nodes.glossary.y, nodes.prototype.x - nodes.prototype.w / 2, nodes.prototype.y, targetId === 'prototype', m.prototyped, !m.uiFog);
+    if (m.uiFog && nodes.prototype) {
+      drawConnector(nodes.glossary.x + nodes.glossary.w / 2, nodes.glossary.y, nodes.prototype.x - nodes.prototype.w / 2, nodes.prototype.y, targetId === 'prototype', m.prototyped);
+    }
     drawConnector(nodes.spec.x + nodes.spec.w / 2, nodes.spec.y, nodes.tickets.x - nodes.tickets.w / 2, nodes.tickets.y, targetId === 'tickets', m.specDone);
     drawConnector(nodes.tickets.x + nodes.tickets.w / 2, nodes.tickets.y, nodes.build.x - nodes.build.w / 2, nodes.build.y, targetId === 'build', m.ticketsDone);
   }
 
-  // 5. Shockwave rings under nodes
+  // 5. Shockwave rings
   for (const sw of anim.shockwaves) {
     const u = sw.elapsed / sw.dur;
     const r = 24 + u * sw.maxR;
@@ -1494,23 +1766,21 @@ function renderCanvas(now) {
     ctx.restore();
   }
 
-  // 6. Artifact nodes (with spring pop scale when newly activated!)
+  // 6. Active pipeline nodes (never show fake SPEC/TICKETS on single-ticket levels!)
   const nodeDone = {
     setup: S.repo.configured,
     glossary: m.grilled && S.repo.glossary,
     prototype: m.uiFog ? (m.prototyped && m.prototypeReturned) : false,
-    spec: m.multiTicket ? m.specDone : m.grilled,
-    tickets: m.multiTicket ? m.ticketsDone : (m.triaged && m.redLoopBuilt),
+    spec: m.specDone,
+    tickets: m.ticketsDone,
     build: m.prMerged,
     retro: S.repo.retroChips.length > 0 && !m.retroWindow,
   };
 
-  const mainOrder = phone
-    ? ['setup', 'glossary', 'prototype', 'spec', 'tickets', 'build']
-    : ['setup', 'glossary', 'prototype', 'spec', 'tickets', 'build', 'retro'];
-
+  const mainOrder = activePipelineOrder(S, phone);
   for (const id of mainOrder) {
     const n = nodes[id];
+    if (!n) continue;
     const done = Boolean(nodeDone[id]);
     const isTarget = id === targetId;
     const fill = done
@@ -1526,10 +1796,10 @@ function renderCanvas(now) {
     ctx.save();
     ctx.translate(n.x, n.y);
     ctx.scale(nodeScale, nodeScale);
-    drawComicBox(-n.w / 2, -n.h / 2, n.w, n.h, fill, palette.ink, isTarget ? 5 : 4, isTarget ? 3.5 : 2.8);
+    drawComicBox(-n.w / 2, -n.h / 2, n.w, n.h, fill, palette.ink, isTarget ? 5 : 3.5, isTarget ? 3.5 : 2.5);
 
     if (isTarget) {
-      const rw = phone ? 84 : 102;
+      const rw = phone ? 80 : 102;
       const bounceY = reducedMotion.matches ? 0 : Math.sin(anim.t * 0.007) * 2.5;
       ctx.fillStyle = palette.accent;
       ctx.fillRect(-rw / 2, -n.h / 2 - 15 + bounceY, rw, 17);
@@ -1544,9 +1814,9 @@ function renderCanvas(now) {
 
     const inkOnFill = done && id !== 'glossary' ? palette['on-accent'] : palette.ink;
     ctx.textAlign = 'center';
-    ctx.font = `900 ${phone ? 10 : 12}px system-ui, sans-serif`;
+    ctx.font = `900 ${phone ? 9.5 : 12}px system-ui, sans-serif`;
     ctx.fillStyle = done && id !== 'glossary' ? palette.surface : (done ? palette.success : palette.ink);
-    ctx.fillText((done ? '✓ ' : '') + n.label, 0, -(id === 'build' && !phone ? 26 : 8));
+    ctx.fillText((done ? '✓ ' : '') + n.label, 0, -(id === 'build' && !phone ? 26 : 6));
 
     if (id === 'tickets' && !phone) {
       const gy = 10;
@@ -1579,7 +1849,7 @@ function renderCanvas(now) {
         ctx.fillText(lbl, 0, cy + 11.5);
       });
     } else {
-      ctx.font = `700 ${phone ? 9 : 10.5}px "IBM Plex Mono", monospace`;
+      ctx.font = `700 ${phone ? 8.5 : 10.5}px "IBM Plex Mono", monospace`;
       ctx.fillStyle = inkOnFill;
       ctx.fillText(n.sub, 0, 10);
       if (id === 'glossary' && S.repo.glossary && !phone) {
@@ -1591,14 +1861,14 @@ function renderCanvas(now) {
     ctx.restore();
   }
 
-  // 7. Dynamic stage obstacle / on-ramp status pills (F5: show symptom until cleared or hinted!)
+  // 7. Dynamic obstacle badges (includes uiFog, never shows fake placeholders!)
   const { slots: obsSlots } = getObstacleSlots(S);
   for (const o of obsSlots) {
     const active = o.flag && !o.done;
     const done = o.flag && o.done;
     const fill = active ? palette.danger : done ? palette.success : palette.surface;
-    const pulseW = active && !reducedMotion.matches ? Math.sin(anim.t * 0.008) * 2 : 0;
-    drawComicBox(o.x - o.w / 2 - pulseW, o.y - o.h / 2, o.w + pulseW * 2, o.h, fill, palette.ink, 3, 2.2);
+    const pulseW = active && !reducedMotion.matches ? Math.sin(anim.t * 0.008) * 1.8 : 0;
+    drawComicBox(o.x - o.w / 2 - pulseW, o.y - o.h / 2, o.w + pulseW * 2, o.h, fill, palette.ink, 2.5, 2);
     const useShort = phone || obsSlots.length >= 4;
     const revealCmd = done || (hintActive && targetId === o.id);
     const labelText = revealCmd
@@ -1607,12 +1877,11 @@ function renderCanvas(now) {
     ctx.font = `800 ${phone ? 9 : (obsSlots.length >= 5 ? 10 : 11)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillStyle = active || done ? palette['on-accent'] : palette.ink;
-    ctx.fillText((done ? '✓ ' : active ? '⚠ ' : '') + labelText, o.x, o.y + 4);
+    ctx.fillText((done ? '✓ ' : active ? '⚠ ' : '') + labelText, o.x, o.y + 3.5);
   }
 
-  // 8. Signature ceremony overlays!
+  // 8. Signature ceremony overlays
   if (!reducedMotion.matches) {
-    // /clear cold sweep wave
     if (anim.clearWaveElapsed < 520) {
       const u = anim.clearWaveElapsed / 520;
       const wx = stageBox.x + u * (stageBox.w + 90) - 45;
@@ -1625,7 +1894,6 @@ function renderCanvas(now) {
       ctx.restore();
     }
 
-    // /compact twin inward arrows
     if (anim.compactElapsed < 460) {
       const u = anim.compactElapsed / 460;
       const squeeze = Math.sin(u * Math.PI) * 140;
@@ -1646,13 +1914,13 @@ function renderCanvas(now) {
       ctx.restore();
     }
 
-    // /handoff flying comic envelope from Glossary -> Prototype
-    if (anim.handoffElapsed < 500) {
+    // /handoff flying envelope — flies Glossary -> Prototype on 'out' and Prototype -> Spec on 'back'!
+    if (anim.handoffElapsed < 500 && nodes.prototype) {
       const u = anim.handoffElapsed / 500;
-      const gN = nodes.glossary;
-      const pN = nodes.prototype;
-      const ex = gN.x + (pN.x - gN.x) * u;
-      const ey = gN.y + (pN.y - gN.y) * u - Math.sin(u * Math.PI) * 32;
+      const fromN = anim.handoffDir === 'back' ? nodes.prototype : nodes.glossary;
+      const toN = anim.handoffDir === 'back' ? (nodes.spec || nodes.glossary) : nodes.prototype;
+      const ex = fromN.x + (toN.x - fromN.x) * u;
+      const ey = fromN.y + (toN.y - fromN.y) * u - Math.sin(u * Math.PI) * 32;
       ctx.save();
       ctx.translate(ex, ey);
       ctx.rotate((u - 0.5) * 0.35);
@@ -1663,8 +1931,7 @@ function renderCanvas(now) {
       ctx.restore();
     }
 
-    // /retro chip flying up to HUD
-    if (anim.retroFlyElapsed < 620) {
+    if (anim.retroFlyElapsed < 620 && nodes.retro) {
       const u = anim.retroFlyElapsed / 620;
       const rN = nodes.retro;
       const rx = rN.x + (stageBox.x + stageBox.w * 0.72 - rN.x) * u;
@@ -1672,9 +1939,8 @@ function renderCanvas(now) {
       drawStarShape(rx, ry, 16 * (1 - u * 0.3), u * 5, palette.success);
     }
 
-    // /implement-spec 3 parallel subagents + twin /code-review scanner beams!
-    if (anim.cascadeElapsed < 1550 && !phone) {
-      const tN = nodes.tickets;
+    if (anim.cascadeElapsed < 1550 && !phone && nodes.build) {
+      const tN = nodes.tickets || nodes.glossary;
       const bN = nodes.build;
       const u = Math.min(1, anim.cascadeElapsed / 820);
       if (anim.cascadeCount >= 3 && u < 1) {
@@ -1684,7 +1950,6 @@ function renderCanvas(now) {
           drawRobot(sx2, sy2, 'happy', 0.62, 0.62);
         }
       }
-      // Twin-axis /code-review beams (Standards + Spec) sweeping across Build node!
       if (anim.cascadeElapsed > 360 && anim.cascadeElapsed < 1300) {
         const bu = (anim.cascadeElapsed - 360) / 940;
         const sweepY = bN.y - bN.h / 2 + bu * bN.h;
@@ -1706,8 +1971,8 @@ function renderCanvas(now) {
     }
   }
 
-  // 9. Robot afterimage trail + expressive Robot Mascot
-  const bob = reducedMotion.matches ? 0 : Math.sin(anim.t * 0.0055) * 4;
+  // 9. Robot Mascot
+  const bob = reducedMotion.matches ? 0 : Math.sin(anim.t * 0.0055) * (phone ? 2.5 : 4);
   const mood = S.tokens > S.smartZoneLimit || (!S.ok && anim.stampElapsed < 900)
     ? 'hot'
     : S.tokens >= 105
@@ -1716,7 +1981,7 @@ function renderCanvas(now) {
         ? 'happy'
         : 'idle';
 
-  const baseScale = phone ? 0.8 : 1;
+  const baseScale = phone ? 0.68 : 1;
   for (let i = 0; i < anim.trail.length; i++) {
     const tr = anim.trail[i];
     const alpha = Math.max(0, 0.34 * (1 - tr.age / 240));
@@ -1731,7 +1996,7 @@ function renderCanvas(now) {
     phone ? '' : `АГЕНТ · ${S.tokens}k`
   );
 
-  // 10. Comic popups (onomatopoeia + deltas)
+  // 10. Comic popups
   for (const pop of anim.popups) {
     const u = pop.elapsed / pop.dur;
     const py = pop.y - u * 34;
@@ -1751,7 +2016,7 @@ function renderCanvas(now) {
     ctx.restore();
   }
 
-  // 11. Particles (squares, comic stars, overheat steam circles)
+  // 11. Particles
   for (const p of anim.particles) {
     const alpha = Math.max(0, 1 - p.life / p.maxLife);
     ctx.save();
@@ -1785,52 +2050,33 @@ function renderCanvas(now) {
     const scale = reducedMotion.matches ? 1 : 1.45 - 0.45 * (1 - Math.pow(1 - u, 3));
     ctx.save();
     ctx.globalAlpha = Math.max(0, fade);
-    ctx.translate(stageBox.x + stageBox.w * 0.52, stageBox.y + (phone ? 90 : 54));
-    ctx.rotate(-0.06);
+    ctx.translate(stageBox.x + stageBox.w * 0.52, stageBox.y + (phone ? 26 : 54));
+    ctx.rotate(-0.05);
     ctx.scale(scale, scale);
-    ctx.font = `900 ${phone ? 15 : 22}px system-ui, sans-serif`;
-    const tw = ctx.measureText(anim.stampText).width + 26;
-    drawComicBox(-tw / 2, -18, tw, 34, anim.stampOk ? palette.success : palette.danger, palette.ink, 4, 3);
+    ctx.font = `900 ${phone ? 13.5 : 22}px system-ui, sans-serif`;
+    const tw = ctx.measureText(anim.stampText).width + 24;
+    drawComicBox(-tw / 2, -16, tw, phone ? 28 : 34, anim.stampOk ? palette.success : palette.danger, palette.ink, 4, 3);
     ctx.textAlign = 'center';
     ctx.fillStyle = palette['on-accent'];
-    ctx.fillText(anim.stampText, 0, 6);
+    ctx.fillText(anim.stampText, 0, phone ? 4 : 6);
     ctx.restore();
   }
 
   ctx.restore(); // end stage clip
 
-  // 13. Paint bottom comic trays (lighter containers so interactive cards pop forward)
+  // 13. Paint bottom comic deck trays ONLY (playing cards render their own rich rounded TCG chrome in DOM!)
   drawComicBox(cardsBox.x, cardsBox.y, cardsBox.w, cardsBox.h, palette.surface, palette.ink, 3, 2);
   ctx.font = `900 ${phone ? 10 : 12}px system-ui, sans-serif`;
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.ink;
-  ctx.fillText(t('handHeading').toUpperCase(), cardsBox.x + 10, cardsBox.y + (phone ? 16 : 20));
+  const handTitle = m.retroWindow ? t('retroHandHeading') : t('handHeading');
+  ctx.fillText(handTitle.toUpperCase(), cardsBox.x + 10, cardsBox.y + (phone ? 15 : 20));
 
   drawComicBox(phaseBox.x, phaseBox.y, phaseBox.w, phaseBox.h, palette.surface, palette.ink, 3, 2);
   ctx.fillStyle = palette.ink;
-  ctx.fillText(t('phaseHeading').toUpperCase(), phaseBox.x + 10, phaseBox.y + (phone ? 16 : 20));
+  ctx.fillText(t('phaseHeading').toUpperCase(), phaseBox.x + 10, phaseBox.y + (phone ? 15 : 20));
 
-  for (const r of cardRects) {
-    const fill = r.phase && r.primary ? palette.surface : palette['on-accent'];
-    const stroke = r.risk ? palette.danger : (r.primary ? palette.accent : palette.ink);
-    const shadow = r.primary ? 5 : 4;
-    drawComicBox(r.x, r.y, r.w, r.h, fill, stroke, shadow, r.primary ? 3.5 : 2.5);
-    if (r.risk) {
-      ctx.save();
-      ctx.fillStyle = palette.danger;
-      ctx.globalAlpha = 0.12;
-      ctx.fillRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
-      ctx.restore();
-    } else if (r.primary && !r.phase) {
-      ctx.save();
-      ctx.fillStyle = palette.surface;
-      ctx.globalAlpha = 0.25;
-      ctx.fillRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
-      ctx.restore();
-    }
-  }
-
-  // 14. Flying card-chip projectile on top of everything!
+  // 14. Flying card-chip projectile
   if (anim.projectile && !reducedMotion.matches) {
     const pr = anim.projectile;
     const u = Math.min(1, pr.elapsed / pr.dur);
@@ -1866,7 +2112,6 @@ function renderCanvas(now) {
 function loop(now) {
   if (dirty) {
     dirty = false;
-    computeLayout();
     syncDOM();
   }
   renderCanvas(now);
@@ -1880,7 +2125,7 @@ kernel.on((ev) => {
     anim.popups = [];
     anim.trail = [];
     anim.projectile = null;
-    anim.stampText = ''; // F16: never retain a prior stamp across reset/restore in reduced-motion mode
+    anim.stampText = '';
     anim.stampElapsed = 9999;
     anim.shakeElapsed = 9999;
     anim.cascadeElapsed = 9999;
@@ -1927,19 +2172,20 @@ ui.stageBadge.addEventListener('click', () => {
   setModal(activeModal === 'levels' ? null : 'levels');
 });
 ui.levelsClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
-ui.menuLevelsBtn.addEventListener('click', () => {
-  soundEngine.playClick();
-  setModal('levels');
-});
+ui.resumeCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); resumeSavedCampaign(); });
+ui.startCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); startFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
+ui.endResumeCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); resumeSavedCampaign(); });
+ui.menuLevelsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('levels'); });
 ui.nextLevelBtn.addEventListener('click', () => {
   soundEngine.playClick();
   jumpToLevel(kernel.S.stage + 1, kernel.S.seed + 1);
 });
 ui.retryLevelBtn.addEventListener('click', () => {
   soundEngine.playClick();
-  // F2: restore exact campaign state captured at level entry instead of replacing with a practice preset
+  hintsUsed = 0;
   if (!kernel.S.practiceMode && levelEntrySnapshot) {
     G.restore(levelEntrySnapshot);
+    persistCampaign();
   } else {
     jumpToLevel(kernel.S.stage, kernel.S.seed + 1);
   }
@@ -1955,8 +2201,9 @@ ui.soundBtn.addEventListener('click', () => {
 });
 ui.pauseBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'pause' ? null : 'pause'); });
 ui.resumeBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
-ui.resetBtn.addEventListener('click', () => { soundEngine.playClick(); G.reset(kernel.S.seed + 1); });
-ui.restartBtn.addEventListener('click', () => { soundEngine.playClick(); G.reset(kernel.S.seed + 1); });
+ui.resetBtn.addEventListener('click', () => { soundEngine.playClick(); startFreshCampaign(kernel.S.seed + 1); });
+ui.restartBtn.addEventListener('click', () => { soundEngine.playClick(); startFreshCampaign(kernel.S.seed + 1); });
+
 function setGuideTab(which) {
   const isRules = which === 'rules';
   ui.panelRules.hidden = !isRules;
@@ -2004,7 +2251,7 @@ window.addEventListener('keydown', (e) => {
     toggleHint(); return;
   }
   if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') {
-    if (G.status() !== 'playing' || activeModal === 'pause') { G.reset(kernel.S.seed + 1); return; }
+    if (G.status() !== 'playing' || activeModal === 'pause') { startFreshCampaign(kernel.S.seed + 1); return; }
   }
   if (activeModal !== null || G.status() !== 'playing') return;
 
@@ -2023,10 +2270,6 @@ window.addEventListener('keydown', (e) => {
     stepAction('compact', ui.objects.querySelector('[data-ga-action="compact"]'));
   } else if (e.key === 'c' || e.key === 'C' || e.key === 'с' || e.key === 'С') {
     stepAction('clear', ui.objects.querySelector('[data-ga-action="clear"]'));
-  } else if (e.key === '.' || e.key === 'ю' || e.key === 'Ю') {
-    // F11: preserve native Space button activation; bind wait/skip to '.'
-    e.preventDefault();
-    stepAction('wait', ui.objects.querySelector('[data-ga-action="wait"]'));
   }
 });
 
@@ -2037,8 +2280,10 @@ async function boot() {
   const startLvl = Number(query.get('level'));
   if (Number.isInteger(startLvl) && startLvl >= 2 && startLvl <= (window.GAME_RULES.config.levels || []).length) {
     jumpToLevel(startLvl - 1, initialSeed);
+  } else if (!hasSeedParam && !query.has('level')) {
+    // Auto-resume saved campaign progress for returning players (never interferes with ?seed= test runs)
+    resumeSavedCampaign();
   }
-  computeLayout();
   syncDOM();
   renderCanvas(performance.now());
   window.__GA_READY__ = true;
