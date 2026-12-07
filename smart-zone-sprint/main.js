@@ -316,55 +316,94 @@ function targetNodeForAction(actId) {
 }
 
 function computeLayout() {
-  const w = Math.round(ui.stage.clientWidth || window.innerWidth);
-  const h = Math.round(ui.stage.clientHeight || window.innerHeight);
+  const w = Math.round(document.documentElement.clientWidth || window.innerWidth);
+  const viewH = Math.round(
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tg-vh')) || window.innerHeight
+  );
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const phone = w <= 720;
-  const compactPhone = phone && h <= 640; // F15: fit all controls inside short portrait viewports (e.g. 375x568)
-  const shortScreen = !phone && h <= 520;
+  const compactPhone = phone && viewH <= 640;
+  const shortScreen = !phone && viewH <= 520;
 
-  if (!layout || layout.w !== w || layout.h !== h || layout.dpr !== dpr) {
-    ui.canvas.width = Math.round(w * dpr);
-    ui.canvas.height = Math.round(h * dpr);
-    palette = readPalette();
-    dirty = true;
-  }
+  const pad = phone ? 6 : 12;
+  const mastH = Math.max(phone ? 96 : 60, Math.ceil(ui.mast.offsetHeight || 0));
+  const topBarH = (phone ? 6 : 10) + mastH;
 
-  const pad = compactPhone ? 5 : phone ? 8 : 12;
-  const mastRect = ui.mast.getBoundingClientRect();
-  const topBarH = Math.max(compactPhone ? 88 : phone ? 104 : 64, Math.ceil(mastRect.bottom));
-  const deckH = compactPhone
-    ? Math.max(256, Math.min(276, Math.round(h * 0.47)))
-    : phone
-      ? Math.max(316, Math.round(h * 0.42))
-      : shortScreen
-        ? Math.max(150, Math.round(h * 0.42))
-        : Math.max(216, Math.min(246, Math.round(h * 0.30)));
-  const stageY = topBarH + (compactPhone ? 4 : phone ? 6 : 10);
-  const stageH = Math.max(compactPhone ? 124 : 170, h - stageY - deckH - pad * 2);
-  const stageBox = { x: pad, y: stageY, w: w - pad * 2, h: stageH };
-  ui.missionBox.style.top = `${stageY + (compactPhone ? 4 : phone ? 8 : 12)}px`;
-  if (!phone) {
-    ui.news.style.top = `${stageY + 12}px`;
-  }
-
+  let stageY;
+  let stageH;
   let cardsBox;
   let phaseBox;
-  const deckY = stageY + stageH + pad;
+  let totalH = viewH;
+
   if (phone) {
-    const phaseH = compactPhone ? 114 : 132;
-    const deckGap = compactPhone ? 6 : 8;
-    const cardsH = deckH - phaseH - deckGap;
+    // Stack #mission-callout and #news cleanly ABOVE the pipeline canvas box so they never cover nodes!
+    let cursorY = topBarH + 6;
+    if (!ui.missionBox.hidden) {
+      ui.missionBox.style.top = `${cursorY}px`;
+      cursorY += Math.ceil(ui.missionBox.offsetHeight || 52) + 5;
+    }
+    if (!ui.news.hidden) {
+      ui.news.style.top = `${cursorY}px`;
+      cursorY += Math.ceil(ui.news.offsetHeight || 34) + 6;
+    }
+    stageY = cursorY;
+
+    const legal = G.status() === 'playing' ? G.legalActions() : [];
+    const skillCount = Math.max(1, legal.filter((a) => !BOUNDARY_IDS.has(a.id)).length);
+    const phaseCount = Math.max(1, legal.filter((a) => BOUNDARY_IDS.has(a.id)).length);
+    const skillRows = Math.ceil(skillCount / 2);
+    const phaseRows = Math.ceil(phaseCount / 2);
+
+    const headH = 20;
+    const innerPad = 6;
+    const gap = 8;
+    const cardH = compactPhone ? 76 : 96;
+    const phaseBtnH = 46;
+
+    const cardsH = headH + innerPad * 2 + skillRows * cardH + Math.max(0, skillRows - 1) * gap;
+    const phaseH = headH + innerPad * 2 + phaseRows * phaseBtnH + Math.max(0, phaseRows - 1) * gap;
+    const deckGap = 8;
+    const deckH = cardsH + phaseH + deckGap;
+
+    const minStageH = compactPhone ? 156 : 178;
+    const availStageH = viewH - stageY - deckH - pad * 2;
+    stageH = Math.max(minStageH, availStageH);
+
+    const deckY = stageY + stageH + pad;
     cardsBox = { x: pad, y: deckY, w: w - pad * 2, h: cardsH };
     phaseBox = { x: pad, y: deckY + cardsH + deckGap, w: w - pad * 2, h: phaseH };
+    totalH = Math.max(viewH, phaseBox.y + phaseBox.h + pad + 4);
+
+    ui.stage.style.height = `${totalH}px`;
+    ui.canvas.style.height = `${totalH}px`;
   } else {
+    ui.stage.style.height = '';
+    ui.canvas.style.height = '';
+    const deckH = shortScreen
+      ? Math.max(150, Math.round(viewH * 0.42))
+      : Math.max(216, Math.min(246, Math.round(viewH * 0.30)));
+    stageY = topBarH + 10;
+    stageH = Math.max(170, viewH - stageY - deckH - pad * 2);
+    ui.missionBox.style.top = `${stageY + 12}px`;
+    ui.news.style.top = `${stageY + 12}px`;
+
+    const deckY = stageY + stageH + pad;
     const phaseW = shortScreen
       ? Math.min(310, Math.round(w * 0.34))
       : Math.min(276, Math.max(228, Math.round(w * 0.22)));
     cardsBox = { x: pad, y: deckY, w: w - pad * 3 - phaseW, h: deckH };
     phaseBox = { x: cardsBox.x + cardsBox.w + pad, y: deckY, w: phaseW, h: deckH };
+    totalH = viewH;
   }
 
+  const h = totalH;
+  if (!layout || layout.w !== w || layout.h !== h || layout.dpr !== dpr) {
+    ui.canvas.width = Math.round(w * dpr);
+    ui.canvas.height = Math.round(h * dpr);
+    palette = readPalette();
+  }
+
+  const stageBox = { x: pad, y: stageY, w: w - pad * 2, h: stageH };
   const sx = stageBox.x;
   const sy = stageBox.y;
   const sw = stageBox.w;
@@ -372,17 +411,17 @@ function computeLayout() {
   const nodes = {};
 
   if (phone) {
-    const row1Y = sy + Math.round(sh * (compactPhone ? 0.56 : 0.50));
-    const row2Y = sy + Math.round(sh * (compactPhone ? 0.77 : 0.73));
-    const nw = Math.min(108, Math.round(sw * 0.29));
-    const nh = compactPhone ? 36 : 48;
-    nodes.setup = { x: sx + sw * 0.19, y: row1Y, w: nw, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
+    const row1Y = sy + Math.round(sh * 0.23);
+    const row2Y = sy + Math.round(sh * 0.57);
+    const nw = Math.min(116, Math.round(sw * 0.295));
+    const nh = compactPhone ? 40 : 46;
+    nodes.setup = { x: sx + sw * 0.18, y: row1Y, w: nw, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
     nodes.glossary = { x: sx + sw * 0.50, y: row1Y, w: nw, h: nh, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY' };
-    nodes.prototype = { x: sx + sw * 0.81, y: row1Y, w: nw, h: nh, label: 'ПРОТОТИП', sub: 'prototype/' };
-    nodes.spec = { x: sx + sw * 0.19, y: row2Y, w: nw, h: nh, label: 'СПЕКА+ШВЫ', sub: 'SPEC' };
+    nodes.prototype = { x: sx + sw * 0.82, y: row1Y, w: nw, h: nh, label: 'ПРОТОТИП', sub: 'prototype/' };
+    nodes.spec = { x: sx + sw * 0.18, y: row2Y, w: nw, h: nh, label: 'СПЕКА+ШВЫ', sub: 'SPEC' };
     nodes.tickets = { x: sx + sw * 0.50, y: row2Y, w: nw, h: nh, label: 'ТИКЕТЫ', sub: 'граф срезов' };
-    nodes.build = { x: sx + sw * 0.81, y: row2Y, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
-    nodes.retro = { x: sx + sw * 0.81, y: row2Y, w: nw, h: nh, label: '/retro', sub: 'до /clear' };
+    nodes.build = { x: sx + sw * 0.82, y: row2Y, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
+    nodes.retro = { x: sx + sw * 0.82, y: row2Y, w: nw, h: nh, label: '/retro', sub: 'до /clear' };
   } else {
     const midY = sy + Math.round(sh * 0.58);
     const detourY = sy + Math.round(sh * 0.30);
@@ -397,7 +436,7 @@ function computeLayout() {
     nodes.retro = { x: sx + sw * 0.945, y: midY, w: nw * 0.58, h: nh, label: '/retro', sub: 'до /clear' };
   }
 
-  layout = { w, h, dpr, phone, compactPhone, shortScreen, stageBox, cardsBox, phaseBox, nodes };
+  layout = { w, h, viewH, dpr, phone, compactPhone, shortScreen, stageBox, cardsBox, phaseBox, nodes };
   return layout;
 }
 
@@ -786,10 +825,9 @@ function syncDOM() {
   if (S.lastAction) ui.news.setAttribute('data-ga-confirmed', S.lastAction);
   else ui.news.removeAttribute('data-ga-confirmed');
 
-  // F5: position visible feedback/hint bar right below mission callout on phones
-  if (layout.phone && st === 'playing') {
-    const mb = ui.missionBox.getBoundingClientRect();
-    ui.news.style.top = `${Math.ceil(mb.bottom) + 4}px`;
+  // F5: on phone/Telegram narrow screens, recompute layout AFTER #mission-callout and #news text is populated
+  if (layout.phone) {
+    computeLayout();
   }
 
   ui.objects.replaceChildren();
@@ -802,8 +840,8 @@ function syncDOM() {
 
     const cb = layout.cardsBox;
     const pb = layout.phaseBox;
-    const headH = layout.compactPhone ? 16 : layout.phone ? 22 : 28;
-    const innerPad = layout.compactPhone ? 4 : layout.phone ? 6 : 10;
+    const headH = layout.phone ? 20 : 28;
+    const innerPad = layout.phone ? 6 : 10;
 
     const cols = layout.phone ? Math.min(2, Math.max(1, skillActs.length)) : Math.max(1, skillActs.length);
     const rows = layout.phone ? Math.ceil(skillActs.length / cols) : 1;
