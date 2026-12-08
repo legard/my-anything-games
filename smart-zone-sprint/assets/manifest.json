@@ -730,6 +730,40 @@
       "derivedFrom": "characters/matt-calm.webp"
     },
     {
+      "path": "cutscenes/strip_boss_matt_intro-p1.webp",
+      "kind": "ui",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "16:9 Bold Comic boss intro panel 1: Matt in #241f3a collared shirt and crimson-lined villain cape smirks as he pulls off his tortoiseshell glasses while the twilight office wall shatters into a glowing crimson-magenta Red-Team arena with golden lightning; shocked retro-CRT Bot leans back with sweat drop on the right. Zero text or speech bubbles.",
+        "sha256": "6af60195022ab3d8a2bb5065b278ed15cdd3958f0840a40402c0633d70ba3d14",
+        "at": "2026-12-08T21:53:00Z"
+      },
+      "derivedFrom": "characters/matt-boss.webp"
+    },
+    {
+      "path": "cutscenes/strip_boss_matt_intro-p2.webp",
+      "kind": "ui",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "16:9 Bold Comic boss intro panel 2: arcade fighting-game face-off split by a diagonal golden lightning slash; focused Bot in fighting stance against emerald-gold halftone burst on the left, facing Dark Matt in crimson-lined cape with glinting glasses and podcast-mic scepter against plum-crimson halftone burst on the right. Zero text or speech bubbles.",
+        "sha256": "b9421881db7d74aa60ad2229e1fdd3d4d193497c359d08afa674fab099582868",
+        "at": "2026-12-08T21:53:00Z"
+      },
+      "derivedFrom": "characters/matt-boss.webp"
+    },
+    {
       "path": "cutscenes/strip_boss_matt_twist-p1.webp",
       "kind": "ui",
       "size": {

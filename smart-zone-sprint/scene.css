@@ -1372,6 +1372,33 @@ html, body {
 }
 
 /* Repo Shelf Cards */
+.shelf-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.prep-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-family: var(--comic-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  border: 2px solid var(--ga-ink);
+  background: #fff5cc;
+  color: var(--ga-ink);
+  white-space: nowrap;
+}
+
+.prep-pill.is-done {
+  background: var(--ga-success);
+  color: #fff;
+}
+
 .debt-pill {
   display: inline-flex;
   align-items: center;
@@ -1641,6 +1668,20 @@ html, body {
   color: var(--ga-surface);
 }
 
+.queue-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  font-family: var(--comic-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  border: 2px solid var(--ga-ink);
+  background: #f2e8ff;
+  color: #3d1c63;
+  white-space: nowrap;
+}
+
 .dilemma-banner {
   display: inline-flex;
   align-items: center;
@@ -1898,6 +1939,20 @@ html, body {
   background: #ffe9c2;
   color: #7c3800;
   border-color: #b5651d;
+}
+
+.c-pill.pill-wait {
+  background: #efeae0;
+  color: #4f443b;
+  border-color: #9e8f7e;
+}
+
+.playing-card.is-blocked-soft {
+  background: linear-gradient(180deg, #faf7ef 0%, #f1eadc 100%);
+}
+
+.playing-card.is-blocked-soft .c-cmd {
+  opacity: 0.84;
 }
 
 .c-pill.pill-tornado {
@@ -4439,11 +4494,45 @@ html, body {
 }
 
 .boss-taunt-line {
-  margin: 0;
-  font-size: 12.5px;
-  font-style: italic;
-  text-align: center;
-  color: #ffe8a6;
+  position: relative;
+  margin: 4px auto 0;
+  padding: 8px 13px;
+  max-width: 520px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-style: normal;
+  font-weight: 700;
+  text-align: left;
+  color: var(--ga-ink);
+  background: #fff5cc;
+  border: 3px solid var(--ga-ink);
+  box-shadow: 3px 3px 0 var(--ga-ink);
+}
+
+.boss-taunt-line::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: -10px;
+  width: 0;
+  height: 0;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-left: 10px solid var(--ga-ink);
+}
+
+.boss-taunt-speaker {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: #842950;
+  color: #ffe174;
+  border: 1.5px solid var(--ga-ink);
+  vertical-align: 1px;
 }
 
 .boss-controls-wrap {
@@ -4577,22 +4666,22 @@ html, body {
 
 @media (max-width: 780px) {
   .boss-arena {
-    padding: 9px 9px;
-    gap: 8px;
+    padding: 7px 8px;
+    gap: 6px;
   }
   .boss-hud {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 6px;
   }
   .vs-badge {
-    width: 36px;
-    height: 36px;
-    font-size: 15px;
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
   }
   .boss-stage {
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    padding: 4px 0;
+    gap: 6px;
+    padding: 2px 0;
   }
   .fighter-unit.is-player {
     order: 1;
@@ -4603,13 +4692,34 @@ html, body {
   .boss-center-stage {
     order: 3;
     grid-column: 1 / -1;
+    gap: 5px;
   }
   .fighter-portrait-wrap {
-    width: 112px;
-    height: 112px;
+    width: 82px;
+    height: 82px;
+  }
+  .boss-telegraph-card {
+    padding: 7px 9px;
+  }
+  .boss-taunt-line {
+    margin: 0;
+    padding: 5px 8px;
+    max-width: none;
+    font-size: 11.5px;
+    line-height: 1.25;
+    border-width: 2px;
+    box-shadow: 2px 2px 0 var(--ga-ink);
+  }
+  .boss-taunt-line::after {
+    display: none;
+  }
+  .boss-controls-wrap {
+    padding: 7px 8px;
+    gap: 5px;
   }
   .boss-moves-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
   }
   .boss-move-flavor {
     display: none;

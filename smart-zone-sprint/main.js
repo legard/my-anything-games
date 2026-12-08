@@ -107,6 +107,7 @@ const ui = {
   shelfSpace: $('#shelf-space'),
   mobileShelfToggle: $('#mobile-shelf-toggle'),
   shelfCollapsible: $('#shelf-collapsible'),
+  shelfPrepBadge: $('#shelf-prep-badge'),
   shelfDebtBadge: $('#shelf-debt-badge'),
   shelfItems: $('#shelf-items'),
   shelfChipsTitle: $('#shelf-chips-title'),
@@ -114,6 +115,7 @@ const ui = {
 
   objects: $('#objects'),
   handHeading: $('#hand-heading'),
+  handQueuePill: $('#hand-queue-pill'),
   dilemmaBanner: $('#dilemma-banner'),
   deckHint: $('#deck-hint'),
   handCards: $('#hand-cards'),
@@ -823,6 +825,10 @@ window.addEventListener('storage', (e) => {
     Object.assign(runRecord, loadRunRecordFromStorage());
   } else if (e.key === CODEX_SEEN_KEY) {
     for (const id of loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN)) codexSeen.add(id);
+  } else if (e.key === SEEN_STRIPS_KEY) {
+    for (const id of loadStringArray(SEEN_STRIPS_KEY, [])) seenStrips.add(id);
+  } else if (e.key === UNLOCKED_STRIPS_KEY) {
+    for (const id of loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open'])) unlockedStrips.add(id);
   } else if (e.key === META_KEY) {
     const fresh = loadMetaFromStorage();
     for (const n of fresh.clearedStages) clearedStages.add(n);
@@ -878,8 +884,34 @@ function markTourSeen() {
   } catch { /* ignore */ }
 }
 
-// Cache missing image paths so fallback SVG renders immediately without repeated 404s
-const failedAssetUrls = new Set();
+// Temporary cooldown for failed image loads (never permanently ban an asset for the whole session!)
+const ASSET_FAIL_COOLDOWN_MS = 15000;
+const ASSET_RETRY_DELAYS_MS = [180, 450];
+const assetFailUntil = new Map();
+const PORTRAIT_FALLBACK_EMOTIONS = {
+  matt: ['explain', 'approve', 'calm', 'skeptic', 'boss'],
+  bot: ['smart', 'focus', 'strained', 'tornado'],
+  lena: ['pitch', 'happy', 'urgent', 'skeptic'],
+  denis: ['cocky', 'rush', 'respect', 'panic'],
+};
+let portraitRenderSeq = 0;
+
+function isAssetCoolingDown(url) {
+  const until = assetFailUntil.get(url) || 0;
+  if (until > Date.now()) return true;
+  if (until) assetFailUntil.delete(url);
+  return false;
+}
+
+function markAssetCooldown(url) {
+  assetFailUntil.set(url, Date.now() + ASSET_FAIL_COOLDOWN_MS);
+}
+
+function withRetryQuery(url, attempt) {
+  if (attempt <= 0) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}retry=${attempt}`;
+}
 
 function t(key, vars = {}) {
   const raw = dict[key] ?? key;
@@ -1011,27 +1043,65 @@ function renderPortraitInto(container, speaker, emotion = 'calm') {
   if (!container) return;
   const sp = speaker || 'matt';
   const em = emotion || 'calm';
-  const url = `assets/characters/${sp}-${em}.webp`;
-  const key = `${sp}:${em}:${failedAssetUrls.has(url) ? 'svg' : 'img'}`;
-  if (container.dataset.portraitKey === key) return;
-  container.dataset.portraitKey = key;
+  const primaryUrl = `assets/characters/${sp}-${em}.webp`;
+  const candidates = [em, ...(PORTRAIT_FALLBACK_EMOTIONS[sp] || [])]
+    .filter((v, i, arr) => arr.indexOf(v) === i)
+    .map((e) => `assets/characters/${sp}-${e}.webp`);
+  const firstReadyUrl = candidates.find((u) => !isAssetCoolingDown(u)) || null;
+  const key = `${sp}:${em}:${firstReadyUrl || 'svg'}`;
+  if (container.dataset.portraitKey === key && container.firstElementChild) return;
 
-  if (failedAssetUrls.has(url)) {
+  portraitRenderSeq += 1;
+  const seq = String(portraitRenderSeq);
+  container.dataset.portraitKey = key;
+  container.dataset.portraitSeq = seq;
+
+  if (!firstReadyUrl) {
     container.innerHTML = makePortraitSvg(sp, em);
     return;
   }
 
-  container.innerHTML = '';
-  const img = document.createElement('img');
-  img.src = url;
-  img.alt = t(`speaker_${sp}`);
-  img.decoding = 'async';
-  img.onerror = () => {
-    failedAssetUrls.add(url);
-    container.dataset.portraitKey = `${sp}:${em}:svg`;
-    container.innerHTML = makePortraitSvg(sp, em);
+  const ordered = [firstReadyUrl, ...candidates.filter((u) => u !== firstReadyUrl && !isAssetCoolingDown(u))];
+
+  const tryLoad = (candIdx, retryIdx) => {
+    if ((candIdx > 0 || retryIdx > 0) && !container.isConnected) return;
+    if (container.dataset.portraitSeq !== seq) return;
+    if (candIdx >= ordered.length) {
+      container.dataset.portraitKey = `${sp}:${em}:svg`;
+      container.innerHTML = makePortraitSvg(sp, em);
+      return;
+    }
+    const baseUrl = ordered[candIdx];
+    const img = document.createElement('img');
+    img.alt = t(`speaker_${sp}`);
+    img.decoding = 'async';
+    img.onload = () => {
+      if (!container.isConnected || container.dataset.portraitSeq !== seq) return;
+      assetFailUntil.delete(baseUrl);
+      container.dataset.portraitKey = `${sp}:${em}:${baseUrl}`;
+    };
+    img.onerror = () => {
+      // Ignore false errors from images detached during rapid re-renders
+      if (!img.isConnected || !container.isConnected || container.dataset.portraitSeq !== seq) return;
+      if (retryIdx < ASSET_RETRY_DELAYS_MS.length) {
+        const delay = ASSET_RETRY_DELAYS_MS[retryIdx];
+        setTimeout(() => tryLoad(candIdx, retryIdx + 1), delay);
+        return;
+      }
+      markAssetCooldown(baseUrl);
+      // Try sibling emotion .webp of the same character before falling back to SVG
+      tryLoad(candIdx + 1, 0);
+    };
+    img.src = withRetryQuery(baseUrl, retryIdx);
+    container.innerHTML = '';
+    container.appendChild(img);
   };
-  container.appendChild(img);
+
+  // Start immediately with the primary or first non-cooling emotion .webp
+  if (firstReadyUrl !== primaryUrl) {
+    container.dataset.portraitKey = `${sp}:${em}:${firstReadyUrl}`;
+  }
+  tryLoad(0, 0);
 }
 
 function makePanelFallbackSvg(panel) {
@@ -1268,6 +1338,8 @@ function startBossFight(customSeed = null) {
   };
   next._rng = rng.state;
   saveMeta({ bossUnlocked: true });
+  unlockStrip('strip_boss_matt_intro');
+  for (const id of loadStringArray(SEEN_STRIPS_KEY, [])) seenStrips.add(id);
   mattPokeCount = 0;
   lastBossExchangeSeq = -1;
   activeModal = null;
@@ -1278,10 +1350,20 @@ function startBossFight(customSeed = null) {
   hintData = null;
   hintsUsed = 0;
   victoryRecordedForRun = false;
-  soundEngine.playCue('boss_round');
+  const alreadySeenBossIntro = seenStrips.has('strip_boss_matt_intro');
+  const shouldShowBossIntro = Boolean(!fastMode && !alreadySeenBossIntro);
+  if (fastMode && !alreadySeenBossIntro) {
+    markStripSeen('strip_boss_matt_intro');
+  }
+  if (!shouldShowBossIntro) {
+    soundEngine.playCue('boss_round');
+  }
   G.restore(next);
   levelEntrySnapshot = G.snapshot();
   syncDOM();
+  if (shouldShowBossIntro) {
+    openComicStrip('strip_boss_matt_intro', { isRewatch: false });
+  }
 }
 
 const MATT_POKE_LINES = [
@@ -1512,6 +1594,8 @@ function closeComicStrip() {
   syncDOM();
   if (closedStripId === 'strip_act1_open' && !wasRewatch) {
     maybeAutoStartTour();
+  } else if (closedStripId === 'strip_boss_matt_intro' && !wasRewatch) {
+    soundEngine.playCue('boss_round');
   }
 }
 
@@ -1739,27 +1823,41 @@ function renderComicOverlay() {
       art.appendChild(slugBox);
     }
 
-    if (failedAssetUrls.has(panel.imgUrl)) {
+    if (isAssetCoolingDown(panel.imgUrl)) {
       const wrap = document.createElement('div');
       wrap.style.width = '100%';
       wrap.style.height = '100%';
       wrap.innerHTML = makePanelFallbackSvg(panel);
       art.appendChild(wrap);
     } else {
-      const img = document.createElement('img');
-      img.src = panel.imgUrl;
-      img.alt = panel.caption || activeComic.title;
-      img.decoding = 'async';
-      img.onerror = () => {
-        failedAssetUrls.add(panel.imgUrl);
-        img.remove();
-        const wrap = document.createElement('div');
-        wrap.style.width = '100%';
-        wrap.style.height = '100%';
-        wrap.innerHTML = makePanelFallbackSvg(panel);
-        art.appendChild(wrap);
+      const mountPanelImg = (retryIdx) => {
+        if (retryIdx > 0 && (!art.isConnected || !activeComic)) return;
+        const prevImg = art.querySelector('img');
+        if (prevImg) prevImg.remove();
+        const img = document.createElement('img');
+        img.alt = panel.caption || activeComic.title;
+        img.decoding = 'async';
+        img.onload = () => {
+          assetFailUntil.delete(panel.imgUrl);
+        };
+        img.onerror = () => {
+          if (!img.isConnected || !art.isConnected) return;
+          if (retryIdx < ASSET_RETRY_DELAYS_MS.length) {
+            setTimeout(() => mountPanelImg(retryIdx + 1), ASSET_RETRY_DELAYS_MS[retryIdx]);
+            return;
+          }
+          markAssetCooldown(panel.imgUrl);
+          img.remove();
+          const wrap = document.createElement('div');
+          wrap.style.width = '100%';
+          wrap.style.height = '100%';
+          wrap.innerHTML = makePanelFallbackSvg(panel);
+          art.appendChild(wrap);
+        };
+        img.src = withRetryQuery(panel.imgUrl, retryIdx);
+        art.appendChild(img);
       };
-      art.appendChild(img);
+      mountPanelImg(0);
     }
 
     if (panel.sfx) {
@@ -2534,6 +2632,9 @@ function renderComicsModal(view) {
     'strip_friday_boss',
     'strip_victory_epilogue',
   ];
+  if (unlockedStrips.has('strip_boss_matt_intro') || meta.bossDefeated) {
+    ordered.push('strip_boss_matt_intro');
+  }
   if (unlockedStrips.has('strip_boss_matt_twist') || meta.bossDefeated) {
     ordered.push('strip_boss_matt_twist');
   }
@@ -2547,7 +2648,9 @@ function renderComicsModal(view) {
     // Unlock strips up to current stage or already unlocked in storage
     const unlocked = unlockedStrips.has(id)
       || (metaStrip.trigger === 'stage_start' && view.campaign.stageNum >= metaStrip.stageNum)
-      || (metaStrip.trigger === 'campaign_won' && (view.status === 'won' || meta.campaignRunCount > 0));
+      || (metaStrip.trigger === 'campaign_won' && (view.status === 'won' || meta.campaignRunCount > 0))
+      || (metaStrip.trigger === 'boss_start' && Boolean(meta.bossDefeated))
+      || (metaStrip.trigger === 'boss_won' && Boolean(meta.bossDefeated));
 
     const row = document.createElement('div');
     row.className = 'comic-row-item' + (unlocked ? '' : ' locked');
@@ -2563,7 +2666,7 @@ function renderComicsModal(view) {
 
     const info = document.createElement('div');
     info.className = 'comic-row-meta';
-    const subMeta = id === 'strip_boss_matt_twist'
+    const subMeta = (id === 'strip_boss_matt_intro' || id === 'strip_boss_matt_twist')
       ? dictStrip.day
       : `${dictStrip.day} · Этап ${metaStrip.stageNum}`;
     info.innerHTML = `<strong>${escapeHtml(dictStrip.title)}</strong><span>${escapeHtml(subMeta)}</span>`;
@@ -2979,7 +3082,13 @@ function renderBossArena(view) {
   ui.bossAttackBadge.textContent = b.hideSpoilerBadges ? '' : (atk.badge || '');
   ui.bossAttackName.textContent = atk.name || '';
   ui.bossAttackText.textContent = atk.telegraph || '';
-  ui.bossTauntLine.textContent = b.taunt ? `«${b.taunt}»` : '';
+  if (b.taunt) {
+    ui.bossTauntLine.hidden = false;
+    ui.bossTauntLine.innerHTML = `<span class="boss-taunt-speaker">Тёмный Мэтт</span>«${escapeHtml(b.taunt)}»`;
+  } else {
+    ui.bossTauntLine.hidden = true;
+    ui.bossTauntLine.innerHTML = '';
+  }
 
   const recHintId = hintData ? hintData.actionId : '';
   const isPlaying = view.status === 'playing';
@@ -3386,7 +3495,21 @@ function syncDOM() {
     }
   }
 
-  // 5. Repo Shelf (#shelf-space) — dynamic debtTaxK (+6k or +3k with deep_modules!)
+  // 5. Repo Shelf (#shelf-space) — stage prep progress + dynamic debtTaxK (+6k or +3k with deep_modules!)
+  const prep = mission.prepProgress || { done: 0, total: 0 };
+  if (ui.shelfPrepBadge) {
+    if (!mission.retroWindow && prep.total > 0) {
+      const prepDone = prep.done >= prep.total;
+      ui.shelfPrepBadge.hidden = false;
+      ui.shelfPrepBadge.classList.toggle('is-done', prepDone);
+      ui.shelfPrepBadge.textContent = prepDone
+        ? `✓ ${t('shelfPrepDone', { total: prep.total })}`
+        : t('shelfPrepBadge', { done: prep.done, total: prep.total });
+    } else {
+      ui.shelfPrepBadge.hidden = true;
+    }
+  }
+
   const debtCleared = Boolean(S.shelf && S.shelf.archDebtCleared);
   const activeMud = Boolean(S.mission && S.mission.mudDebt && !S.mission.archRefactored);
   const trailDebt = Boolean(view.trail && view.trail.unresolvedDebt > 0 && !debtCleared);
@@ -3712,9 +3835,17 @@ function renderDeck(view) {
 
   if (mission.retroWindow) {
     ui.handHeading.textContent = mission.retroCleared ? t('retroLogHandHeading') : t('retroHandHeading');
+    if (ui.handQueuePill) ui.handQueuePill.hidden = true;
     ui.dilemmaBanner.hidden = true;
   } else {
     ui.handHeading.textContent = t('handHeading');
+    const qCount = Number(actions.queuedCount || 0);
+    if (ui.handQueuePill) {
+      ui.handQueuePill.hidden = qCount <= 0;
+      if (qCount > 0) {
+        ui.handQueuePill.textContent = t('handQueueBadge', { n: qCount });
+      }
+    }
     if (activeDilemmas.length > 0) {
       ui.dilemmaBanner.hidden = false;
       ui.dilemmaBanner.textContent = `⚖ ${t('dilemmaLabel')}: ${activeDilemmas[0].title}`;
@@ -3762,6 +3893,7 @@ function renderDeck(view) {
     if (isDilemma) btn.classList.add('is-dilemma');
     if (willTornado) btn.classList.add('risk-hot');
     if (isHinted) btn.classList.add('hinted');
+    if (act.readinessBadge) btn.classList.add('is-blocked-soft');
 
     const costHtml = mission.retroWindow
       ? `<span class="c-cost cost-hr">${escapeHtml(formatHours(0))}</span>`
@@ -3793,6 +3925,10 @@ function renderDeck(view) {
     const badges = [];
     if (isUnaffordable) {
       badges.push(`<span class="c-pill pill-tornado">⏱ Не хватает часов</span>`);
+    }
+    if (act.readinessBadge) {
+      const waitLabel = act.readinessBadge.key ? t(act.readinessBadge.key) : act.readinessBadge.label;
+      badges.push(`<span class="c-pill pill-wait">${escapeHtml(waitLabel)}</span>`);
     }
     if (act.modelInvoked) {
       badges.push(`<span class="c-pill pill-model" title="${escapeHtml(t('modelInvokedTip'))}">${escapeHtml(t('modelInvokedBadge'))}</span>`);

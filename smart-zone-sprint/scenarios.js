@@ -105,6 +105,17 @@ export const COMIC_STRIPS = {
     cast: ['matt', 'bot', 'lena', 'denis'],
     reactive: true,
   },
+  strip_boss_matt_intro: {
+    id: 'strip_boss_matt_intro',
+    trigger: 'boss_start',
+    stageNum: 11,
+    act: 3,
+    day: 'Пасхалка · Перед боем',
+    title: 'Секретный босс: Маска снята!',
+    panels: 2,
+    cast: ['matt', 'bot'],
+    secret: true,
+  },
   strip_boss_matt_twist: {
     id: 'strip_boss_matt_twist',
     trigger: 'boss_won',

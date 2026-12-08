@@ -103,6 +103,13 @@
   "shelfDebtBadge": "Ком грязи · налог +{k}k",
   "shelfTrailDebtBadge": "Шлейф техдолга · +{k}k",
   "shelfDebtCleared": "Глубокие модули",
+  "shelfPrepBadge": "Подготовка: {done}/{total}",
+  "shelfPrepDone": "Подготовка: {total}/{total}",
+  "handQueueBadge": "Ещё +{n} в очереди",
+  "cardWaitPrep": "⏳ Ждёт подготовки",
+  "cardWaitHandoff": "⏳ Сначала /handoff",
+  "cardWaitSpec": "⏳ Ждёт спеку",
+  "cardWaitClear": "⏳ Сначала /clear",
   "wayfinderDestSpec": "Выход → /to-spec",
   "wayfinderDestInplace": "Выход → правка на месте",
   "handHeading": "Умная рука скиллов",
@@ -544,6 +551,33 @@
           ]
         }
       }
+    },
+    "strip_boss_matt_intro": {
+      "title": "Секретный босс: Маска снята!",
+      "day": "Пасхалка · Перед боем",
+      "panels": [
+        {
+          "num": 1,
+          "scene": "boss_reveal",
+          "slug": "СЕКРЕТНАЯ АРЕНА",
+          "sfx": "ЩЁЛК!",
+          "caption": "Мэтт снимает очки, за ним вспыхивает багровая подсветка Red-Team арены; Бот в шоке.",
+          "bubbles": [
+            { "speaker": "matt", "tail": "left", "emotion": "boss", "text": "Думал, Денис и пятничный OAuth прилетели случайно? Это я подстроил весь стресс-тест. Снимаю очки ментора!" },
+            { "speaker": "bot", "tail": "right", "emotion": "strained", "text": "Погоди… Мэтт?! Ты и есть финальный босс?!" }
+          ]
+        },
+        {
+          "num": 2,
+          "scene": "boss_standoff",
+          "slug": "РАУНД 1",
+          "sfx": "БОЙ!",
+          "caption": "Бот и Тёмный Мэтт стоят друг напротив друга на арене файтинга.",
+          "bubbles": [
+            { "speaker": "matt", "tail": "right", "emotion": "boss", "text": "Включаю Red-Team арену! Отбивай атаки точными скиллами — 5 попаданий зарядят Ульту. На Обманках жми Глухой блок, и не трогай Вайбкод. РАУНД 1!" }
+          ]
+        }
+      ]
     },
     "strip_boss_matt_twist": {
       "title": "Твист после титров: кто тут Автор Правил?",

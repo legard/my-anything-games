@@ -1306,6 +1306,104 @@ export function getActiveDilemmas(S) {
   return out;
 }
 
+export function getStagePrepProgress(S) {
+  const m = S && S.mission;
+  if (!m || m.retroWindow || (S.boss && S.boss.active) || (S.run && S.run.active && S.run.phase !== 'stage')) {
+    return { done: 0, total: 0 };
+  }
+  const checks = [];
+  if (m.jargonFog || m.hadJargon) checks.push(Boolean(m.jargonCleared));
+  if (m.backlogChaos) checks.push(Boolean(m.triaged));
+  if (m.bugActive) checks.push(Boolean(m.bugFixed));
+  if (m.externalUnknown) checks.push(Boolean(m.researched));
+  if (m.stakeholderBlocked) checks.push(Boolean(m.questionnaireDone));
+  if (m.epicScale) checks.push(Boolean(m.wayfound));
+  if (m.uiFog) checks.push(Boolean(m.prototypeReturned));
+  if (m.needsGrill) checks.push(Boolean(m.grilled));
+  if (m.humanWall) checks.push(Boolean(m.wizardDone));
+  return {
+    done: checks.filter(Boolean).length,
+    total: checks.length,
+  };
+}
+
+function getHiddenQueuedCount(S, visibleIds) {
+  const m = S && S.mission;
+  if (!m || m.retroWindow || (S.boss && S.boss.active) || (S.run && S.run.active && S.run.phase !== 'stage')) {
+    return 0;
+  }
+  const known = knownSkills(m.num || 1);
+  const visible = new Set(visibleIds || []);
+  const pending = [];
+  if (!S.shelf.docsAgents && (m.multiTicket || m.backlogChaos || m.epicScale)) pending.push('setup');
+  if (m.jargonFog && !m.jargonCleared) pending.push('wait-what');
+  if (m.backlogChaos && !m.triaged) pending.push('triage');
+  if (m.bugActive && !m.bugFixed) pending.push('diagnose');
+  if (m.externalUnknown && !m.researched) pending.push('research');
+  if (m.stakeholderBlocked && !m.questionnaireDone) pending.push('questionnaire');
+  if (m.epicScale && !m.wayfound) pending.push('wayfinder');
+  if (m.humanWall && !m.wizardDone) pending.push('wizard');
+  if (m.uiFog && !m.prototyped) pending.push('prototype');
+  return pending.filter((id) => known.has(id) && !visible.has(id)).length;
+}
+
+function getCardReadinessBadge(S, id) {
+  const m = S && S.mission;
+  if (!m || m.retroWindow || (S.boss && S.boss.active)) return null;
+  if (S.settings && S.settings.hideBadgesFromAct1) return null;
+
+  const jargonBlocked = Boolean(m.jargonFog && !m.jargonCleared);
+  if (id === 'wait-what' || id === 'setup') return null;
+
+  if (TRACKER_SKILLS.has(id) && !S.shelf.docsAgents) {
+    return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+  }
+  if (jargonBlocked) {
+    return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+  }
+  if (id === 'prototype') {
+    if (m.uiFog && !m.prototyped && !m.handoffReady) {
+      return { kind: 'wait', key: 'cardWaitHandoff', label: '⏳ Сначала /handoff' };
+    }
+    return null;
+  }
+  if (id === 'wayfinder') {
+    if (needsWayfinderClear(S)) {
+      return { kind: 'wait', key: 'cardWaitClear', label: '⏳ Сначала /clear' };
+    }
+    return null;
+  }
+  if (id === 'grill' || id === 'grill-me') {
+    if (!m.grilled && m.externalUnknown && !m.researched) {
+      return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+    }
+    return null;
+  }
+  if (id === 'to-spec') {
+    if (m.multiTicket && !m.specDone && Boolean(firstBlocker(m))) {
+      return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+    }
+    return null;
+  }
+  if (id === 'to-tickets') {
+    if (m.multiTicket && !m.ticketsDone) {
+      if (!m.specDone) return { kind: 'wait', key: 'cardWaitSpec', label: '⏳ Ждёт спеку' };
+      if (Boolean(firstBlocker(m))) return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+    }
+    return null;
+  }
+  if (id === 'implement' || id === 'implement-spec') {
+    if (Boolean(firstBlocker(m)) || (m.humanWall && !m.wizardDone) || (m.multiTicket && !m.ticketsDone)) {
+      return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+    }
+    if (id === 'implement' && m.multiTicket && m.implementDirtyInWindow) {
+      return { kind: 'wait', key: 'cardWaitClear', label: '⏳ Сначала /clear' };
+    }
+    return null;
+  }
+  return null;
+}
+
 export function getActiveSymptoms(S) {
   const m = S.mission;
   if (!m || m.retroWindow || (S.run && S.run.active && S.run.phase !== 'stage')) return [];
@@ -3129,7 +3227,7 @@ function startBossState(seed, _tools, options = {}) {
         seq: 0,
       },
     },
-    activeStrip: null,
+    activeStrip: clone(COMIC_STRIPS.strip_boss_matt_intro),
     epilogue: null,
     levelLog: [],
     runLog: [],
@@ -4326,6 +4424,7 @@ function applyAction(S, act) {
     S.stack = [];
     // Fix #66: Honest board — flushing Stack to 0k removes any visible [Жаргон] block,
     // so clear jargon flags too (no invisible jargon trap after /clear!).
+    if (m.jargonFog) m.hadJargon = true;
     m.jargonFog = false;
     m.jargonCleared = true;
     m.planningInWindow = false;
@@ -5676,6 +5775,7 @@ export function getViewModel(S) {
       hourCost: hourCost(S, id),
       reviewRisk: getReviewRisk(S, id),
       isNew,
+      readinessBadge: getCardReadinessBadge(S, id),
       idle: id === 'wait',
       replaceSlotCount: isRetroPick ? retroSlotCount : 0,
       ...extra,
@@ -5823,6 +5923,7 @@ export function getViewModel(S) {
       pendingReviewChoice: m.pendingReviewChoice ? clone(m.pendingReviewChoice) : null,
       activeSymptoms: S.showSymptomBadges ? getActiveSymptoms(S) : [],
       allSymptoms: getActiveSymptoms(S),
+      prepProgress: getStagePrepProgress(S),
       activeDilemmas: getActiveDilemmas(S),
       retroWindow: m.retroWindow,
       retroCleared: m.retroCleared,
@@ -5849,6 +5950,7 @@ export function getViewModel(S) {
     actions: {
       skills: rawActions.filter((a) => a.group === 'skill'),
       skillSlots,
+      queuedCount: getHiddenQueuedCount(S, pinnedSlots.filter(Boolean)),
       boundaries: rawActions.filter((a) => a.group === 'boundary'),
       retro: rawActions.filter((a) => a.group === 'retro'),
       events: rawActions.filter((a) => a.group === 'event'),
