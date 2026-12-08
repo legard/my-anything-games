@@ -133,6 +133,669 @@
         "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
         "at": "2026-12-06T22:33:53.274Z"
       }
+    },
+    {
+      "path": "characters/matt-calm.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Approved Bold Comic hero portrait of Matt (calm ironic half-smile, tortoiseshell glasses, dark collared shirt, broadcast mic) derived from Matt Pocock references.",
+        "sha256": "a6416512093907ded4d0e6e8c2e49ffbd8c9cccc6f9f07233cb0473c07dba983",
+        "at": "2026-12-07T23:21:03.637624Z"
+      },
+      "anchor": true
+    },
+    {
+      "path": "characters/bot-smart.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Approved Bold Comic base portrait of Bot (wine-magenta and cream retro monitor robot, glowing yellow eyes, emerald context thermometer antenna).",
+        "sha256": "09b7ababf4cc5cb99a29c442b9079e54dccf5236ff477eb31ddab76dd2fea0e0",
+        "at": "2026-12-07T23:21:03.637624Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "characters/lena-pitch.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Approved Bold Comic base portrait of Lena (energetic product manager in emerald blazer holding blank sticky notes and laptop).",
+        "sha256": "d15cab69bcf3c9cffad49f52052017adb00c7c7699a71cb68e09031c60ffaa8a",
+        "at": "2026-12-07T23:21:03.637624Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "characters/denis-cocky.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Approved Bold Comic base portrait of Denis (cocky vibe-coder in plum hoodie with canary drawstrings, headphones, and crimson coffee mug).",
+        "sha256": "a011190ed3ed43d8c9f3c28a02aa52aa7d6cc3d78c50a6ccbeea9c0b98346890",
+        "at": "2026-12-07T23:21:03.637624Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "characters/matt-explain.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Matt character from reference matt.png and the three Matt Pocock photos (bald/closely shaved head with very short light-brown hair along sides, round tortoiseshell glasses, light stubble, dark indigo-charcoal collared button-up shirt #241f3a, sleek matte-black podcast microphone on boom arm with tiny emerald LED dots entering from lower-left). Expression and pose: animatedly explaining a key idea, bright focused eyes, mouth slightly open mid-sentence, one hand raised near chest gesturing clearly with an open explaining hand. Identical Bold Comic style to matt.png: thick deep indigo-black ink outlines (#241f3a), crisp white sticker-border contour around silhouette, flat cel-shading with hard shadows, Ben-Day halftone dots, ochre-gold (#e3a94b) to canary yellow (#ffe174) halftone background with cream (#fff5cc) graphic starburst behind him. Not photorealistic, not 3D. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "bf6fcce43449f3194fd84c8ecb0786dcea6a8a17986b3dd70c67cb90b16dde40",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "characters/matt-skeptic.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Matt character from reference matt.png and the three Matt Pocock photos (bald/closely shaved head with short light-brown sides, round tortoiseshell glasses, light stubble, dark indigo-charcoal collared button-up shirt #241f3a). Expression and pose: dry skeptical reaction to a bad shortcut — one eyebrow arched high, eyes slightly narrowed behind glasses, wry flat skeptical mouth, head tilted slightly, one hand raised calmly near chin in a questioning stop posture. Identical Bold Comic style to matt.png: thick deep indigo-black ink outlines (#241f3a), crisp white sticker-border contour around silhouette, flat cel-shading with hard shadows, Ben-Day halftone dots, ochre-gold (#e3a94b) to canary yellow (#ffe174) halftone background with cream (#fff5cc) graphic starburst behind him. Not photorealistic, not 3D. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "2a97931a7fc72b4906933fc053482e16d037571787e46804ea44eeb79fed0f5c",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "characters/matt-approve.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Matt character from reference matt.png and the three Matt Pocock photos (bald/closely shaved head with short light-brown sides, round tortoiseshell glasses, light stubble, dark indigo-charcoal collared button-up shirt #241f3a). Expression and pose: warm genuine approving smile, relaxed happy eyes behind his round tortoiseshell glasses, confident approving nod with a clean crisp thumbs-up hand raised near his shoulder. Identical Bold Comic style to matt.png: thick deep indigo-black ink outlines (#241f3a), crisp white sticker-border contour around silhouette, flat cel-shading with hard shadows, Ben-Day halftone dots, ochre-gold (#e3a94b) to canary yellow (#ffe174) halftone background with bright cream (#fff5cc) graphic starburst and subtle emerald (#20584d) accent sparkles. Not photorealistic, not 3D. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "cf91f99b26a84d8293f72408a4995ebaca058391478426050ffe9034ea07def5",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "characters/bot-focus.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same retro-futuristic robot character from reference bot.png (chunky rounded wine-magenta #842950 and cream #fff5cc metal monitor head with rivets, dark indigo #241f3a glass face screen, top glass context-thermometer antenna bulb glowing emerald green #20584d with minimal tick marks). Expression and pose: locked in sharp engineering focus — glowing canary-yellow (#ffe174) eyes narrowed into sleek determined horizontal visor-lenses with focused slanted brows, small straight determined mouth line, head angled slightly forward, subtle emerald scanning sheen across the screen glass. Identical Bold Comic style to bot.png: thick #241f3a ink outlines, white sticker-border contour, flat cel-shading, Ben-Day halftone dots, ochre-gold (#e3a94b) to canary (#ffe174) halftone background with cream (#fff5cc) starburst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "838014e8c0a0c59472d9c2f0f4135e8ae039650c09387df05224491b57f7f58a",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/bot-smart.webp"
+    },
+    {
+      "path": "characters/bot-strained.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same retro-futuristic robot character from reference bot.png (chunky rounded wine-magenta #842950 and cream #fff5cc metal monitor head with rivets, dark indigo #241f3a glass face screen, top glass context-thermometer antenna bulb). Risk Zone strained expression: the top glass thermometer bulb is now glowing hot amber-orange (#e3a94b / #d9822b) filled almost to the top with tiny thin wisps of cartoon steam; on its face screen, glowing canary-yellow asymmetrical worried eyes, upturned anxious brows, and a wavy nervous mouth; two crisp comic sweat drops flying off the cream bezel. Identical Bold Comic style to bot.png: thick #241f3a ink outlines, white sticker-border contour, flat cel-shading, Ben-Day halftone dots, warm amber-ochre (#e3a94b) to canary (#ffe174) halftone background with cream (#fff5cc) starburst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "cbbdf0a1d2ddb11514037b6fac089e3c8dc405f4b37243072d2ecbe415e87149",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/bot-smart.webp"
+    },
+    {
+      "path": "characters/bot-tornado.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same retro-futuristic robot character from reference bot.png (chunky rounded wine-magenta #842950 and cream #fff5cc metal monitor head with rivets, dark indigo #241f3a glass face screen, top glass context-thermometer antenna bulb). Dumb Zone 'Tactical Tornado' meltdown expression: top glass thermometer bulb overheated glowing bright crimson-red (#a7353a) and crackling with sharp canary-yellow comic lightning sparks; on its dark screen, chaotic glowing crimson-and-yellow dizzy spiral eyes and a wild jagged grin; dynamic inked comic tornado swirl lines and tiny flying sparks whipping around its head and shoulders. Identical Bold Comic style to bot.png: thick #241f3a ink outlines, white sticker-border contour, flat cel-shading, Ben-Day halftone dots, intense crimson-red (#a7353a) and ochre-gold (#e3a94b) halftone background with jagged cream-canary (#ffe174) action burst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "ff8d6588b883ffbd47e8fb44779cd3b8f9e03341430d46c91dd0863d2aaaf605",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/bot-smart.webp"
+    },
+    {
+      "path": "characters/lena-skeptic.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Lena character from reference lena.png (woman in early 30s with dynamic shoulder-length dark chestnut wavy bob, small gold earrings, tailored deep emerald green blazer #20584d over warm cream top #fff5cc). Skeptical expression and pose: one eyebrow arched sharply in doubt, questioning side-glance, slight skeptical pursed lips, resting her chin thoughtfully on one hand while holding a single blank canary-yellow (#ffe174) sticky note in the other (completely blank paper). Identical Bold Comic style to lena.png: thick deep indigo-black ink outlines (#241f3a), crisp white sticker-border contour, flat cel-shading with hard shadows, Ben-Day halftone dots, ochre-gold (#e3a94b) to canary (#ffe174) halftone background with cream (#fff5cc) starburst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "aca596c805e80c4ceeaacec28b6fac0bd553060997358ec613bb31b41edf5e52",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/lena-pitch.webp"
+    },
+    {
+      "path": "characters/lena-urgent.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Lena character from reference lena.png (woman in early 30s with dynamic shoulder-length dark chestnut wavy bob, small gold earrings, tailored deep emerald green blazer #20584d over warm cream top #fff5cc). Urgent deadline-pressure expression and pose: wide intense eyes, furrowed concerned brows, mouth slightly open calling out urgently, leaning forward while tapping a minimalist round wristwatch on her raised wrist (plain graphic clock hands, NO numbers or letters). Identical Bold Comic style to lena.png: thick deep indigo-black ink outlines (#241f3a), crisp white sticker-border contour, flat cel-shading, Ben-Day halftone dots, energetic ochre-gold (#e3a94b) to crimson-tinted (#a7353a) speed-line halftone background with sharp cream (#fff5cc) burst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "e4785ffa2b290fc3784720f8a65c93c48662dabad9fd491aec5b2cd15eca00fc",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/lena-pitch.webp"
+    },
+    {
+      "path": "characters/lena-happy.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Lena character from reference lena.png (woman in early 30s with dynamic shoulder-length dark chestnut wavy bob, small gold earrings, tailored deep emerald green blazer #20584d over warm cream top #fff5cc). Joyful celebratory expression and pose: radiant wide open smile, bright joyful eyes, energetic victorious fist-pump raised near shoulder celebrating a clean release, lively comic sparkle stars around the burst. Identical Bold Comic style to lena.png: thick deep indigo-black ink outlines (#241f3a), crisp white sticker-border contour, flat cel-shading, Ben-Day halftone dots, bright ochre-gold (#e3a94b) to canary yellow (#ffe174) halftone background with glowing cream (#fff5cc) starburst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "7d3bb967d0979a38a0227fb143702be9ae30680d345c29f23ece1310e17318fb",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/lena-pitch.webp"
+    },
+    {
+      "path": "characters/denis-rush.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Denis character from reference denis.png (young developer in late 20s with tousled dark hair, oversized deep plum-purple hoodie #553061 with canary-yellow drawstrings #ffe174, dark wireless headphones around neck, chunky blank crimson-red ceramic coffee mug #a7353a). Impatient rushing expression and pose: leaning eagerly forward with wide hyped eyes and an impatient fast-talking grin, pointing one finger urgently ahead ('ship it now!') while his other hand holds the sloshing crimson coffee mug. Identical Bold Comic style to denis.png: thick #241f3a ink outlines, crisp white sticker-border contour, flat cel-shading, Ben-Day halftone dots, ochre-gold (#e3a94b) to canary (#ffe174) halftone background with sharp cream (#fff5cc) motion burst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "e7998f727f1dd5189bef022b344ba1daa3f40d724aa96a22c1785d9c1be6a6c4",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/denis-cocky.webp"
+    },
+    {
+      "path": "characters/denis-panic.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Denis character from reference denis.png (young developer in late 20s with tousled dark hair, oversized deep plum-purple hoodie #553061 with canary-yellow drawstrings #ffe174, dark wireless headphones around neck). Full comedic panic expression and pose: wide shocked eyes with tiny startled pupils, open-mouthed horrified gasp, both hands clutching the sides of his tousled hair in comic distress, a couple of comic sweat drops and a splash of coffee droplets flying up near the lower edge. Identical Bold Comic style to denis.png: thick #241f3a ink outlines, crisp white sticker-border contour, flat cel-shading, Ben-Day halftone dots, crimson-amber (#a7353a / #e3a94b) halftone background with jagged cream (#fff5cc) shock burst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "0ed958e0644d8cca3cce39f18926cf78b0907d870f453e341ea1ccf03b4cb8da",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/denis-cocky.webp"
+    },
+    {
+      "path": "characters/denis-respect.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "2D Western indie pop-comic bust portrait (1:1 square, centered with generous headroom) of the exact same Denis character from reference denis.png (young developer in late 20s with tousled dark hair, oversized deep plum-purple hoodie #553061 with canary-yellow drawstrings #ffe174, dark wireless headphones around neck). Begrudgingly impressed respectful expression and pose: sheepish warm half-smile, relaxed humble eyebrows, scratching the back of his tousled hair with one hand while giving an acknowledging nod of genuine respect. Identical Bold Comic style to denis.png: thick #241f3a ink outlines, crisp white sticker-border contour, flat cel-shading, Ben-Day halftone dots, warm ochre-gold (#e3a94b) to canary (#ffe174) halftone background with cream (#fff5cc) starburst. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO WATERMARKS.",
+        "sha256": "ab68ce582a032b95a25badb4100fddae2aa362930d35ed0efea0344d7a67757b",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/denis-cocky.webp"
+    },
+    {
+      "path": "cutscenes/strip_act1_open-p1.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration (Day Shift warm golden-ochre palette). Monday morning sunny tech studio scene: on the left wall hangs a cream corkboard covered in colorful completely blank canary-yellow (#ffe174), emerald (#20584d), and wine-magenta (#842950) sticky notes beside a minimalist 5-column wall calendar grid with the 5th column boldly circled in crimson red (#a7353a) (purely geometric grid, ZERO numbers or letters). On the right foreground, Lena (matching reference lena.png: dark chestnut wavy bob, emerald green blazer over cream top) points enthusiastically toward the red-circled deadline with a bright energetic smile. Bold deep indigo-black ink outlines (#241f3a), crisp graphic cel-shading, Ben-Day halftone dot shading, palette #e3a94b / #ffe174 / #fff5cc / #241f3a / #842950 / #20584d / #a7353a. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "8be19df35502f2f0a2a29920a0a862bcc26347364853034cc6e7285ce5a97113",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act1_open-p2.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration (warm Day Shift palette). On the left side of a wooden studio desk, Denis (matching reference denis.png: tousled dark hair, oversized plum hoodie #553061 with canary drawstrings, headphones around neck, blank crimson coffee mug beside him) leans forward with a cocky smirk, dramatic index finger hovering right above the keyboard of an open dark laptop. On the right side, Bot (matching reference bot.png: wine-magenta #842950 and cream #fff5cc retro monitor robot with glowing emerald glass thermometer bulb on top) tilts its head innocently with wide curious glowing canary-yellow eyes and an empty clean aura above its head. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, palette #e3a94b / #ffe174 / #fff5cc / #241f3a / #842950 / #20584d / #a7353a / #553061. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "9b12ce50e02951779b7aa43f38a6427510ebed67fe2414177119e3dc819ba0e0",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act1_open-p3.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration. In the center-left foreground, Matt (matching reference matt.png and the three Matt Pocock photos: bald/closely shaved head with short sides, round tortoiseshell glasses, dark indigo collared shirt #241f3a) holds up one calm open palm in a measured 'hold on' gesture with a dry knowing expression. In the graphic background behind him: on the left stands Bot (matching bot.png) with a neat vertical stack of floating translucent colored context blocks above its head, and on the right stands a sturdy emerald-framed (#20584d) repository shelf holding neat blank color-coded binders and blueprint cards. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, warm ochre-canary palette. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "88df98d752453181b526564a84b0c43f0a5dcb9ae5b6c3b9c95abb67a2c38566",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act1_open-p4.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic diagonal split-screen panel illustration with a bold crisp black-ink lightning/diagonal divider down the center. LEFT HALF (Day Shift, warm sunlit ochre-gold #e3a94b and canary #ffe174): Matt (matching matt.png and reference photos: bald, round tortoiseshell glasses, dark collared shirt) places a glowing golden blueprint card onto a clean emerald repository shelf. RIGHT HALF (Night Shift, deep indigo #241f3a and plum #553061 with halftone stars and glowing emerald/canary rim-light): Bot (matching bot.png) splits into three sleek glowing mini-drones zipping in parallel along luminous emerald circuit tracks with bright green checkmarks lighting up behind them. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "748fc18297ba1e618c8eae549d4f755fb7d5427ddd71518d2d1fab93d484299f",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act2_shift-p1.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration (Wednesday Day Shift, warm ochre-gold palette). On the left foreground, Lena (matching reference lena.png: dark chestnut bob, emerald green blazer) holds up hand-drawn wireframe sketch cards showing simple boxy UI rectangles and a shopping-cart icon (purely geometric icons, zero text), looking skeptical and thoughtful. On the right mid-ground, Bot (matching bot.png) stands at a workstation while translucent amber-yellow jittery noise blocks begin stacking high above its head and its top glass thermometer glows warning amber. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, palette #e3a94b / #ffe174 / #fff5cc / #241f3a / #842950 / #20584d. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "5035c74608c26904029dbe01bb508c2e79550fcd568a254400c75e064d6ceb1d",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act2_shift-p2.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration. In the center-right, Matt (matching reference matt.png and the three Matt Pocock photos: bald/closely shaved head with short sides, round tortoiseshell glasses, dark indigo collared shirt #241f3a) has a calm knowing half-smile as he smoothly peels bright crimson-red (#a7353a) completely blank rectangular warning stickers off a cream project board on the left and slips a stack of removed red stickers into his shirt pocket. Clean graphic diagram shapes on the board, zero words or symbols on the red stickers. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, warm ochre-canary background. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "98fb9d1bddb01cd69fc9a6429a61ba8c66bbd62b502e555a0d7e55810690c400",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act2_shift-p3.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration. Creeping out from the lower-left corner around the base of a repo shelf is a stylized comic 'Ball of Mud' — a dark sticky plum-brown tangled blob of knotted wires, rusted gears, and sloppy code blocks (#553061 / #241f3a). In the center, Denis (matching reference denis.png: tousled dark hair, plum hoodie with yellow drawstrings, blank crimson mug) waves casually at the blob with a reckless grin. On the right, Matt (matching matt.png and reference photos: bald, tortoiseshell glasses, dark collared shirt) stands with arms crossed and a sharp skeptical raised-eyebrow frown. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, warm ochre-gold backdrop. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "75b5373d38c3ddbe08207d7f13c87036c809cbb91beb3e2e2ba90ddffd4e5513",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act3_wayfinder-p1.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration. On the left, Lena (matching reference lena.png: dark chestnut bob, emerald blazer) urgently unrolls a huge cascading cream blueprint scroll that loops across the desk covered in complex interconnected database cylinder icons, cloud nodes, and branching arrows (pure graphic icons, ZERO text or numbers). On the right, Bot (matching bot.png) clutches the sides of its monitor head in comic overwhelm, worried wide yellow eyes on screen, its top glass context-thermometer bulb glowing hot amber-red and puffing thick cartoon steam clouds. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, warm ochre-amber palette. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "37f765fc3f1904e1000ab42e1044089ca34633f43c3b1123a2b1a0cbd14093fe",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act3_wayfinder-p2.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration. Three-quarter angled view over a sturdy emerald-bordered repository shelf table: Matt (matching reference matt.png and Matt Pocock photos: bald, round tortoiseshell glasses, dark collared shirt) spreads out a clean graphic wayfinder compass-and-trail map showing three distinct branching diamond-node cards connected by crisp dotted paths (pure visual map with compass rose icon, ZERO text). With one hand Matt places a bold crimson octagonal stop marker token beside the first branch while calmly explaining. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, warm ochre-gold and emerald palette. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "52acc5006ee3f61834df35f3c5846d584be0e3fdfefd560e8113f5a9ba130bc7",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_act3_wayfinder-p3.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration. Atmospheric late-afternoon twilight office scene: through a wide studio window, golden sunset ochre (#e3a94b) shifts into deep starry Night Shift indigo (#241f3a). On the left, Matt (matching reference matt.png and Matt Pocock photos: bald, tortoiseshell glasses, dark collared shirt) smiles calmly and gestures toward a clean stepping-stone sequence of three sparkling fresh transparent glass frames lined up in perspective leading toward a glowing emerald-lit repo shelf ready for autonomous Night Shift assembly. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "c095c77ffb1019cfac8d4d7bed1ea3fd1c95d4dda249c42baecb3280150123b6",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_friday_boss-p1.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration (high-stakes Friday afternoon deadline tension, dramatic crimson-amber lighting). On the studio wall behind, a large bold round analog clock glows urgent crimson red (#a7353a) with thick clock hands nearing the final hour (purely geometric tick marks, ZERO numbers). In the foreground, Lena (matching reference lena.png: dark chestnut wavy bob, emerald green blazer) looks intensely stressed while holding a clipboard showing three crisp graphic icons: a stylized crimson beetle-bug icon, a golden key/padlock icon, and a gear icon (pure icons, ZERO text). Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "0fb00b199cc543edde762899fd0416c07bed4d008f3dd162b92b8f36f66a121a",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_friday_boss-p2.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic dynamic action panel! On the left, Denis (matching reference denis.png: tousled dark hair, plum hoodie #553061 with yellow drawstrings) in wide-eyed frantic panic hurls armfuls of messy blank paper sheets and glowing red code blocks straight across the room. On the right, Bot (matching bot.png) has erupted into full 'Tactical Tornado' meltdown — overheated crimson thermometer antenna crackling with yellow lightning, dizzy spiral glowing crimson eyes and wild jagged mouth on its screen, surrounded by a massive inked whirlwind vortex sucking up loose gears, wires, and sparks against a crimson-amber halftone storm. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "e5fcc925bcde1ec8ce14b040adf78f6dd7aa14c95c69f3e78c99001c57322912",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_friday_boss-p3.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic heroic composition. In the crisp foreground rests a rock-solid emerald-trimmed (#20584d) repository shelf packed with clean neatly aligned blueprint folders beside a gleaming chunky tactile canary-and-emerald arcade reset button with a pure minimalist sparkle/sweep icon on top (ZERO letters or words on the button). Behind the shelf in heroic three-quarter view, Matt (matching reference matt.png and Matt Pocock photos: bald, round tortoiseshell glasses, dark collared shirt) calmly adjusts his glasses with steady confidence against a bright cream-and-gold comic burst. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "19fb4f16f1d0c346179fad7cf051a55b67df7b6bd71ed95347dcc6299461b59e",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_victory_epilogue-p1.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic celebratory victory panel! Golden Friday evening studio glow. On the left, a large sleek widescreen monitor glows vibrant emerald green (#20584d) displaying a crisp rising canary-yellow line graph climbing upward to a giant glowing checkmark icon (pure graphics, ZERO text or numbers). On the right foreground, Lena (matching reference lena.png: dark chestnut wavy bob, emerald green blazer) beams with pure ecstatic joy, raising a blank cream-and-gold mug in a celebratory toast with festive comic confetti sparkles in the air. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "5d00d246427a8c30c426fa24ca2d1084a22aa88d3cec13a680220cdee6215300",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_victory_epilogue-p2.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic warm victory panel! On the left, Bot (matching reference bot.png: wine-magenta #842950 and cream #fff5cc retro monitor robot, healthy glowing emerald glass thermometer bulb) beams proudly with a big bright glowing emerald checkmark symbol right on its dark face screen and happy curved eyes, gesturing proudly toward the right. On the right stands the sturdy emerald repository shelf where a row of gleaming golden-and-emerald hexagonal tech upgrade chips sparkle neatly in their slots. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, warm ochre-canary glow. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "90598a7cf008e648e1365bd84992f3cf759311c10102162536ae660dc8a0dc40",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_victory_epilogue-p3-architect.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic grand victory epilogue panel ('Architect of Clean Repo'). Center-background features a spotless radiant emerald-framed repository shelf lined with crisp geometric crystalline deep-module blocks and pristine blank blueprint binders shining in golden sunlight. On the left, Matt (matching reference matt.png and Matt Pocock photos: bald, tortoiseshell glasses, dark collared shirt) nods warmly with a proud approving smile and thumbs-up. On the right, Denis (matching denis.png: tousled dark hair, plum hoodie with canary drawstrings) scratches the back of his head with a sheepish admiring grin of newfound respect. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "87d529340836db9d47228c6017094d62a988323e20fcf51dc55b09229c3d02cb",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_victory_epilogue-p3-night_sprinter.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic Night Shift victory epilogue panel ('Night Sprinter'). Deep indigo (#241f3a) and plum (#553061) night office skyline glowing with electric canary (#ffe174) and emerald (#20584d) highlights: across the upper background, three luminous parallel light beams from mini-drone subagents finish in three bright glowing emerald checkmarks. On the left, Matt (matching reference matt.png and Matt Pocock photos: bald, tortoiseshell glasses, dark collared shirt) gives an impressed approving smile and nod; on the right, Denis (matching denis.png: plum hoodie, blank crimson coffee mug) pumps his fist in thrilled celebration. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "fd1fd48851cf24760296ea5fea8d36efdd39fd160ec851b80406d07eb45b4ca4",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_victory_epilogue-p3-adrenaline_firefighter.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Wide 16:9 2D Western indie pop-comic comedic battle-scarred victory epilogue panel ('Adrenaline Firefighter'). In the center stands the repository shelf looking slightly singed with two comical crossed beige adhesive bandages stuck onto tilted module blocks and tiny harmless cartoon wisps of smoke rising, yet right beside it a big round emerald-green launch lamp shines triumphantly bright with a clean checkmark icon (ZERO text). On the left, Matt (matching reference matt.png and Matt Pocock photos: bald, tortoiseshell glasses, dark collared shirt) smiles calmly with dry wry amusement. On the right, Bot (matching bot.png) fans its warm steaming amber thermometer antenna with a small paper fan, looking exhausted and relieved. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, warm ochre-gold backdrop. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
+        "sha256": "501d7a655df999efcd324f2b1b4c9619cedbee07b4143dae082db29f67cc65dd",
+        "at": "2026-12-07T23:27:07.946604Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "characters/matt-boss.webp",
+      "kind": "ui",
+      "size": {
+        "w": 512,
+        "h": 512
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "bold-comic-compositor",
+        "license": "own",
+        "prompt": "Bold Comic secret boss portrait of Dark Matt (villains cape, comic glasses glint, golden lightning) composed from Matt Pocock portrait.",
+        "sha256": "3eedcc615a68a2a33772b7f54e88a2202e3742bc061434e28083ffb40170432c",
+        "at": "2026-12-08T08:20:37.906Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_boss_matt_twist-p1.webp",
+      "kind": "ui",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "bold-comic-compositor",
+        "license": "own",
+        "prompt": "Bold Comic twist panel 1: Matt laughs and sheds villain cape as emerald simulation grid glitches behind him with surprised Bot.",
+        "sha256": "d0af0afa8977cfe2ca6351b9a2841bbdbf88d04beb2dceb8eaf4b6be1c5772a4",
+        "at": "2026-12-08T08:20:38.183Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_boss_matt_twist-p2.webp",
+      "kind": "ui",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "bold-comic-compositor",
+        "license": "own",
+        "prompt": "Bold Comic twist panel 2: Matt points to holographic eval harness wall displaying Lena, Denis, and Bot fixture nodes.",
+        "sha256": "d89f76684d92d20c718c7ee3c35d939a3a4c7a6aba09504248af5bab5ce55d1d",
+        "at": "2026-12-08T08:20:38.449Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_boss_matt_twist-p3.webp",
+      "kind": "ui",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "bold-comic-compositor",
+        "license": "own",
+        "prompt": "Bold Comic twist panel 3: Full team celebration (Lena, Matt, Bot, Denis) under golden arcade crown with confetti.",
+        "sha256": "2e8015b463508c10d9fe736d32235a96e1ef2e7c6f5e1858bc51b5c186fbf8d8",
+        "at": "2026-12-08T08:20:38.706Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cutscenes/strip_victory_epilogue-p3-king_of_duct_tape.webp",
+      "kind": "background",
+      "size": {
+        "w": 768,
+        "h": 432
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "16:9 Bold Comic victory epilogue panel 3 for King of Duct Tape ending: beaming Denis on the left wearing a crooked silver duct-tape crown holding a steaming coffee mug and silver duct tape roll in front of comic starburst rays; crooked smoking gray repo shelf in the center plastered with crisscrossed duct tape, band-aids, blue folders, emerald cubes, and a taped green checkmark; skeptical Matt on the right with crossed arms giving a deadpan sideways glance against a warm golden-amber halftone backdrop. Zero text or speech bubbles.",
+        "sha256": "2bb7c6db361ab8196020e54777714a0179d93cd3201fdb4ffbf95faf3b24ba4c",
+        "at": "2026-12-08T17:35:00Z"
+      },
+      "derivedFrom": "cutscenes/strip_victory_epilogue-p3-architect.webp"
     }
   ]
 }

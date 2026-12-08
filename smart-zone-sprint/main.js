@@ -1,212 +1,1087 @@
+import GAME_RULES, {
+  SKILLS,
+  RETRO_UPGRADES,
+  INTRODUCES,
+  PERSONAS,
+  TROPHIES,
+  getViewModel,
+  requestHint,
+  setSettings,
+  buildDailyShareText,
+  buildAgentsMdSnippet,
+} from './rules.js';
+import { ACTS, COMIC_STRIPS, STAGE_SLOTS, getDailyInfo, normalizeDailyDate } from './scenarios.js';
+import { CODEX_CATEGORIES, SKILL_CODEX, SKILL_FLAVOR, PHASE_BOUNDARY_TREE } from './codex.js';
+import {
+  formatHours,
+  formatChips,
+  formatDays,
+  formatMistakes,
+  formatMoves,
+  formatTokens,
+} from './i18n/plural.js';
 import { soundEngine } from './sound.js';
 
 const $ = (sel) => document.querySelector(sel);
+
 const ui = {
   stage: $('#stage'),
+  appShell: $('.app-shell'),
   canvas: $('#world-canvas'),
   mast: $('#mast'),
   stageBadge: $('#stage-badge'),
+  shiftPill: $('#shift-pill'),
   stats: $('#stats'),
-  missionBox: $('#mission-callout'),
-  missionKicker: $('#mission-kicker'),
-  missionText: $('#mission-text'),
-  news: $('#news'),
-  objects: $('#objects'),
+  modesBtn: $('#modes-btn'),
+  codexBtn: $('#codex-btn'),
   hintBtn: $('#hint-btn'),
   guideBtn: $('#guide-btn'),
-  guide: $('#guide'),
-  guideClose: $('#guide-close'),
-  tabRules: $('#tab-rules'),
-  tabSkills: $('#tab-skills'),
-  panelRules: $('#panel-rules'),
-  panelSkills: $('#panel-skills'),
-  musicBtn: $('#music'),
-  soundBtn: $('#sound'),
   pauseBtn: $('#pause'),
-  menu: $('#menu'),
-  resumeBtn: $('#resume'),
-  resetBtn: $('#reset'),
+
+  missionBox: $('#mission-callout'),
+  missionPortrait: $('#mission-portrait'),
+  missionDay: $('#mission-day'),
+  missionDomain: $('#mission-domain'),
+  missionSpeaker: $('#mission-speaker'),
+  missionScalePill: $('#mission-scale-pill'),
+  missionRankPill: $('#mission-rank-pill'),
+  missionCapricePill: $('#mission-caprice-pill'),
+  missionTitle: $('#mission-title'),
+  missionText: $('#mission-text'),
+  dailyModBanner: $('#daily-mod-banner'),
+  midEventBanner: $('#mid-event-banner'),
+  missionSymptoms: $('#mission-symptoms'),
+  missionNotes: $('#mission-notes'),
+
+  runMapPanel: $('#run-map-panel'),
+  runMapTitle: $('#run-map-title'),
+  runSeedPill: $('#run-seed-pill'),
+  runRecordPill: $('#run-record-pill'),
+  runDaysTrack: $('#run-days-track'),
+  runForkGrid: $('#run-fork-grid'),
+  runMapBuildBar: $('#run-map-build-bar'),
+
+  storyRow: $('.story-row'),
+  bossArena: $('#boss-arena'),
+  bossPlayerHpNum: $('#boss-player-hp-num'),
+  bossPlayerHpFill: $('#boss-player-hp-fill'),
+  bossSuperFill: $('#boss-super-fill'),
+  bossComboPill: $('#boss-combo-pill'),
+  bossRoundPill: $('#boss-round-pill'),
+  bossEnemyHpNum: $('#boss-enemy-hp-num'),
+  bossEnemyHpFill: $('#boss-enemy-hp-fill'),
+  bossPhasePill: $('#boss-phase-pill'),
+  bossStage: $('#boss-stage'),
+  fighterPlayer: $('#fighter-player'),
+  fighterBoss: $('#fighter-boss'),
+  bossPlayerPortrait: $('#boss-player-portrait'),
+  bossEnemyPortrait: $('#boss-enemy-portrait'),
+  bossCalloutBurst: $('#boss-callout-burst'),
+  bossAttackBadge: $('#boss-attack-badge'),
+  bossAttackName: $('#boss-attack-name'),
+  bossAttackText: $('#boss-attack-text'),
+  bossTauntLine: $('#boss-taunt-line'),
+  bossMovesGrid: $('#boss-moves-grid'),
+
+  board: $('#board'),
+
+  news: $('#news'),
+  newsPortrait: $('#news-portrait'),
+  newsStamp: $('#news-stamp'),
+  newsBark: $('#news-bark'),
+  newsConsequence: $('#news-consequence'),
+  newsCascade: $('#news-cascade'),
+
+  stackSpace: $('#stack-space'),
+  botPortrait: $('#bot-portrait'),
+  botZonePill: $('#bot-zone-pill'),
+  stackTokens: $('#stack-tokens'),
+  zoneSegSmart: $('#zone-seg-smart'),
+  zoneSegRisk: $('#zone-seg-risk'),
+  zoneSegDumb: $('#zone-seg-dumb'),
+  stackZoneFill: $('#stack-zone-fill'),
+  stackZonePreview: $('#stack-zone-preview'),
+  stackBlocks: $('#stack-blocks'),
+  stackFx: $('#stack-fx'),
+
+  shelfSpace: $('#shelf-space'),
+  mobileShelfToggle: $('#mobile-shelf-toggle'),
+  shelfCollapsible: $('#shelf-collapsible'),
+  shelfDebtBadge: $('#shelf-debt-badge'),
+  shelfItems: $('#shelf-items'),
+  shelfChipsTitle: $('#shelf-chips-title'),
+  shelfChips: $('#shelf-chips'),
+
+  objects: $('#objects'),
+  handHeading: $('#hand-heading'),
+  dilemmaBanner: $('#dilemma-banner'),
+  deckHint: $('#deck-hint'),
+  handCards: $('#hand-cards'),
+  retroSalvageBar: $('#retro-salvage-bar'),
+  denisHackPocket: $('#denis-hack-pocket'),
+  phaseHeading: $('#phase-heading'),
+  phaseTree: $('#phase-tree'),
+  skipBtn: $('#skip-btn'),
+  boundaryControls: $('#boundary-controls'),
+  cardInfo: $('#card-info'),
+  modalBackdrop: $('#modal-backdrop'),
+  mobileToast: $('#mobile-toast'),
+  mobileStickyBar: $('#mobile-sticky-bar'),
+  duelBanner: $('#duel-challenge-banner'),
+  bossControlsTitle: $('#boss-controls-title'),
+  tickSmart: $('.tick-100'),
+
+  comicOverlay: $('#comic-overlay'),
+  comicDay: $('#comic-day'),
+  comicTitle: $('#comic-title'),
+  comicCounter: $('#comic-counter'),
+  comicPanels: $('#comic-panels'),
+  comicPrev: $('#comic-prev'),
+  comicNext: $('#comic-next'),
+  comicSkip: $('#comic-skip'),
+
+  reviewChoiceModal: $('#review-choice-modal'),
+  reviewChoicePortrait: $('#review-choice-portrait'),
+  reviewVectorPill: $('#review-vector-pill'),
+  reviewChoiceTitle: $('#review-choice-title'),
+  reviewChoiceText: $('#review-choice-text'),
+  reviewChoiceActions: $('#review-choice-actions'),
+
+  overtimeModal: $('#overtime-modal'),
+  overtimePortrait: $('#overtime-portrait'),
+  overtimeSeal: $('#overtime-seal'),
+  overtimeTitle: $('#overtime-title'),
+  overtimeDesc: $('#overtime-desc'),
+  overtimeTally: $('#overtime-tally'),
+  overtimeFinishBtn: $('#overtime-finish-btn'),
+  overtimeEnterBtn: $('#overtime-enter-btn'),
+
   end: $('#end'),
+  endBodyScroll: $('#end-body-scroll'),
+  endPortrait: $('#end-portrait'),
   endSeal: $('#end-seal'),
   endTitle: $('#end-title'),
+  endArchetype: $('#end-archetype'),
   endCause: $('#end-cause'),
+  endDuelVerdict: $('#end-duel-verdict'),
+  endFacts: $('#end-facts'),
+  endTeamFates: $('#end-team-fates'),
+  bossCertBox: $('#boss-cert-box'),
   tally: $('#tally'),
+  endViralBar: $('#end-viral-bar'),
+  endSharePngBtn: $('#end-share-png-btn'),
+  endDuelBtn: $('#end-duel-btn'),
+  endScrollHint: $('#end-scroll-hint'),
+  dailyShareBox: $('#daily-share-box'),
+  dailyEndStreak: $('#daily-end-streak'),
+  dailySharePreview: $('#daily-share-preview'),
+  dailyShareCopyBtn: $('#daily-share-copy-btn'),
+  dailyShareTgBtn: $('#daily-share-tg-btn'),
+  tomorrowPlanBox: $('#tomorrow-plan-box'),
+  endDebrief: $('#end-debrief'),
+  endBossBtn: $('#end-boss-btn'),
+  endDailyBtn: $('#end-daily-btn'),
+  endFreeRunBtn: $('#end-free-run-btn'),
+  endCodexBtn: $('#end-codex-btn'),
+  endSameSeedBtn: $('#end-same-seed-btn'),
+  watchEpilogueBtn: $('#watch-epilogue-btn'),
+  nextLevelBtn: $('#next-level'),
+  retryLevelBtn: $('#retry-level'),
+  endResumeCampaignBtn: $('#end-resume-campaign'),
+  restartBtn: $('#restart'),
+
+  menu: $('#menu'),
+  menuClose: $('#menu-close'),
+  toggleHideBadges: $('#toggle-hide-badges'),
+  soundBtn: $('#sound'),
+  musicBtn: $('#music'),
+  resumeBtn: $('#resume'),
+  menuTrophiesBtn: $('#menu-trophies'),
+  menuGuideBtn: $('#menu-guide'),
+  trophiesModal: $('#trophies-modal'),
+  trophiesClose: $('#trophies-close'),
+  trophiesRewardsBar: $('#trophies-rewards-bar'),
+  trophiesGrid: $('#trophies-grid'),
+  menuDailyBtn: $('#menu-daily'),
+  menuFreeRunBtn: $('#menu-free-run'),
+  menuLevelsBtn: $('#menu-levels'),
+  menuCodexBtn: $('#menu-codex'),
+  menuComicsBtn: $('#menu-comics'),
+  resetBtn: $('#reset'),
+
+  modesModal: $('#modes-modal'),
+  modesClose: $('#modes-close'),
+  modesGrid: $('#modes-grid'),
+
+  codexModal: $('#codex-modal'),
+  codexClose: $('#codex-close'),
+  codexDoneBtn: $('#codex-done-btn'),
+  codexComicsBtn: $('#codex-comics-btn'),
+  codexTabs: $('#codex-tabs'),
+  codexShowAll: $('#codex-show-all'),
+  codexGrid: $('#codex-grid'),
+
+  comicsModal: $('#comics-modal'),
+  comicsList: $('#comics-list'),
+  comicsClose: $('#comics-close'),
+
+  debriefModal: $('#debrief-modal'),
+  debriefTitle: $('#debrief-title'),
+  debriefBody: $('#debrief-body'),
+  debriefClose: $('#debrief-close'),
+
+  confirmModal: $('#confirm-modal'),
+  confirmText: $('#confirm-text'),
+  confirmYes: $('#confirm-yes'),
+  confirmNo: $('#confirm-no'),
+
   levelsModal: $('#levels-modal'),
   levelsGrid: $('#levels-grid'),
   levelsClose: $('#levels-close'),
   resumeCampaignBtn: $('#resume-campaign-btn'),
   startCampaignBtn: $('#start-campaign-btn'),
-  menuLevelsBtn: $('#menu-levels'),
-  nextLevelBtn: $('#next-level'),
-  retryLevelBtn: $('#retry-level'),
-  endResumeCampaignBtn: $('#end-resume-campaign'),
-  restartBtn: $('#restart'),
+
+  guide: $('#guide'),
+  guideClose: $('#guide-close'),
+  guideTourBtn: $('#guide-tour-btn'),
+  guideScrollHint: $('#guide-scroll-hint'),
+  tabRules: $('#tab-rules'),
+  tabSkills: $('#tab-skills'),
+  panelRules: $('#panel-rules'),
+  panelSkills: $('#panel-skills'),
+
+  tourOverlay: $('#tour-overlay'),
+  tourSpotlight: $('#tour-spotlight'),
+  tourCard: $('#tour-card'),
+  tourPortrait: $('#tour-portrait'),
+  tourCounter: $('#tour-counter'),
+  tourTitle: $('#tour-title'),
+  tourText: $('#tour-text'),
+  tourSkip: $('#tour-skip'),
+  tourPrev: $('#tour-prev'),
+  tourNext: $('#tour-next'),
 };
 
-const ctx = ui.canvas.getContext('2d', { alpha: false });
-const kernel = window.GAKernel(window.GAME_RULES);
-const G = kernel.api;
 const query = new URLSearchParams(location.search);
 const hasSeedParam = query.has('seed');
 const initialSeed = (Number(query.get('seed')) >>> 0) || 1;
 const fastMode = query.has('fast');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-window.__GA__ = G;
-window.__GA_READY__ = false;
+// Storage keys (v3 for Round 05 «Скилл-Гриль»)
+const META_KEY = 'skill-grill-meta-v1';
+const CAMPAIGN_SAVE_KEY = 'skill-grill-campaign-v3';
+const SEEN_STRIPS_KEY = 'skill-grill-seen-strips-v1';
+const UNLOCKED_STRIPS_KEY = 'skill-grill-unlocked-strips-v1';
+const TOUR_SEEN_KEY = 'skill_grill_tour_seen_v1';
+const RUN_RECORD_KEY = 'skill-grill-run-record-v1';
+const DAILY_HISTORY_KEY = 'skill-grill-daily-history-v1';
+const CODEX_SEEN_KEY = 'skill-grill-codex-seen-v1';
 
-let dict = {};
-let activeModal = null; // null | 'pause' | 'guide' | 'levels'
-let endWasVisible = false;
-let lastFocusedEl = null;
-let levelEntrySnapshot = null;
-let hintActive = false;
-let hintsUsed = 0;
-let hintCountedThisTurn = false;
-let dirty = true;
-let layout = null;
-let palette = null;
-
-const CLEARED_KEY = 'smart-zone-sprint-cleared-v1';
-const CAMPAIGN_SAVE_KEY = 'smart-zone-sprint-campaign-v2';
-let clearedLevels = new Set();
-try {
-  const saved = JSON.parse(localStorage.getItem(CLEARED_KEY) || '[]');
-  if (Array.isArray(saved)) clearedLevels = new Set(saved.map(Number));
-} catch (_) { /* ignore storage errors */ }
-
-function markLevelCleared(levelNum) {
-  if (!levelNum || clearedLevels.has(levelNum)) return;
-  clearedLevels.add(levelNum);
-  try {
-    localStorage.setItem(CLEARED_KEY, JSON.stringify([...clearedLevels]));
-  } catch (_) { /* ignore storage errors */ }
+// Storage helpers with strict shape validation (F8) & cross-tab merge (F10, F18)
+function isPlainObject(v) {
+  return Boolean(v && typeof v === 'object' && !Array.isArray(v));
 }
 
-function loadSavedCampaign() {
+function loadJson(key, fallback) {
   try {
-    const raw = localStorage.getItem(CAMPAIGN_SAVE_KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    if (!data || data.version !== 2 || !data.state || !data.state.mission || data.state.practiceMode) {
-      return null;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+function loadPlainObject(key) {
+  const val = loadJson(key, null);
+  return isPlainObject(val) ? val : {};
+}
+
+function loadStringArray(key, fallback = []) {
+  const val = loadJson(key, null);
+  if (!Array.isArray(val)) return fallback.slice();
+  return val.filter((x) => typeof x === 'string' && x.length > 0);
+}
+
+function sanitizeNumberArray(val) {
+  if (!Array.isArray(val)) return [];
+  const out = [];
+  for (const x of val) {
+    const n = Number(x);
+    if (Number.isInteger(n) && n > 0) out.push(n);
+  }
+  return out;
+}
+
+function sanitizeStringArray(val) {
+  if (!Array.isArray(val)) return [];
+  return val.filter((x) => typeof x === 'string' && x.length > 0);
+}
+
+function getTodayDateStr() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function dayDiffYmd(prevStr, curStr) {
+  if (!prevStr || !curStr) return 999;
+  const a = Date.parse(`${prevStr}T00:00:00Z`);
+  const b = Date.parse(`${curStr}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 999;
+  return Math.round((b - a) / 86400000);
+}
+
+function recomputeDailyStats(playedDatesRaw) {
+  const cleanDates = {};
+  if (isPlainObject(playedDatesRaw)) {
+    for (const [k, v] of Object.entries(playedDatesRaw)) {
+      if (typeof k !== 'string' || normalizeDailyDate(k) !== k || !isPlainObject(v)) continue;
+      cleanDates[k] = {
+        won: Boolean(v.won),
+        moveStrip: typeof v.moveStrip === 'string' ? v.moveStrip : '',
+        peakContextK: Number.isFinite(Number(v.peakContextK)) ? Number(v.peakContextK) : 0,
+        tornadoCount: Number.isFinite(Number(v.tornadoCount)) ? Number(v.tornadoCount) : 0,
+        repoHealth: Number.isFinite(Number(v.repoHealth)) ? Number(v.repoHealth) : 0,
+      };
     }
-    if (window.GAME_RULES.status(data.state) !== 'playing') return null;
-    return data;
-  } catch (_) {
+  }
+  const wonDates = Object.keys(cleanDates)
+    .filter((d) => cleanDates[d].won)
+    .sort();
+
+  let bestStreak = 0;
+  let currentRun = 0;
+  let prev = null;
+  for (const d of wonDates) {
+    if (prev && dayDiffYmd(prev, d) === 1) currentRun += 1;
+    else currentRun = 1;
+    if (currentRun > bestStreak) bestStreak = currentRun;
+    prev = d;
+  }
+
+  return {
+    playedDates: cleanDates,
+    wins: wonDates.length,
+    streak: wonDates.length ? currentRun : 0,
+    bestStreak,
+    lastWonDate: wonDates.length ? wonDates[wonDates.length - 1] : null,
+  };
+}
+
+function loadRunRecordFromStorage() {
+  const raw = loadPlainObject(RUN_RECORD_KEY);
+  return {
+    bestDays: Math.max(0, Number(raw.bestDays) || 0),
+    bestOvertime: Math.max(0, Number(raw.bestOvertime) || 0),
+    bestSeed: Math.max(0, Number(raw.bestSeed) || 0),
+    runsFinished: Math.max(0, Number(raw.runsFinished) || 0),
+  };
+}
+
+function loadDailyHistoryFromStorage() {
+  const raw = loadPlainObject(DAILY_HISTORY_KEY);
+  return recomputeDailyStats(raw.playedDates);
+}
+
+function loadMetaFromStorage() {
+  const raw = loadPlainObject(META_KEY);
+  return {
+    campaignRunCount: Math.max(0, Number(raw.campaignRunCount) || 0),
+    recentScenarios: sanitizeStringArray(raw.recentScenarios).slice(-18),
+    hideBadgesFromAct1: Boolean(raw.hideBadgesFromAct1),
+    clearedStages: sanitizeNumberArray(raw.clearedStages),
+    bossUnlocked: Boolean(raw.bossUnlocked),
+    bossDefeated: Boolean(raw.bossDefeated),
+    trophies: sanitizeStringArray(raw.trophies),
+    goldenBot: Boolean(raw.goldenBot),
+    selectedPersona: typeof raw.selectedPersona === 'string' ? raw.selectedPersona : 'default',
+    lastCampaignSummary: raw.lastCampaignSummary && typeof raw.lastCampaignSummary === 'object' ? raw.lastCampaignSummary : null,
+  };
+}
+
+const DEFAULT_CODEX_SEEN = ['continue', 'setup', 'grill', 'grill-me', 'clear'];
+const runRecord = loadRunRecordFromStorage();
+const dailyHistory = loadDailyHistoryFromStorage();
+const codexSeen = new Set([...DEFAULT_CODEX_SEEN, ...loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN)]);
+let codexActiveCategory = 'all';
+
+function recordDailyOutcome(daily, won, repoHealth) {
+  if (!daily || !daily.active || !daily.dateStr) return;
+  const canonicalDate = normalizeDailyDate(daily.dateStr);
+  // Read-merge-write so concurrent tabs never erase each other's wins (F10 + F18)
+  const fresh = loadDailyHistoryFromStorage();
+  const mergedDates = { ...dailyHistory.playedDates, ...fresh.playedDates };
+  const prev = mergedDates[canonicalDate];
+  mergedDates[canonicalDate] = {
+    won: Boolean(won || (prev && prev.won)),
+    moveStrip: daily.moveStrip,
+    peakContextK: daily.peakContextK,
+    tornadoCount: daily.tornadoCount,
+    repoHealth,
+  };
+  const next = recomputeDailyStats(mergedDates);
+  Object.assign(dailyHistory, next);
+  saveJson(DAILY_HISTORY_KEY, next);
+}
+
+function markCodexSeen(ids) {
+  let changed = false;
+  for (const id of ids) {
+    if (typeof id === 'string' && id && !codexSeen.has(id)) {
+      codexSeen.add(id);
+      changed = true;
+    }
+  }
+  if (changed) {
+    const fresh = loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN);
+    for (const id of fresh) codexSeen.add(id);
+    saveJson(CODEX_SEEN_KEY, [...codexSeen]);
+  }
+}
+
+async function copyToClipboard(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fallback below */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+function selectElementText(el) {
+  if (!el || !window.getSelection) return;
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } catch { /* ignore */ }
+}
+
+function updateRunRecord(run, won) {
+  if (!run || !run.active) return;
+  const fresh = loadRunRecordFromStorage();
+  const completed = (run.completedNodes || []).length;
+  const ot = run.overtimeDay || 0;
+  const merged = {
+    bestDays: Math.max(runRecord.bestDays, fresh.bestDays),
+    bestOvertime: Math.max(runRecord.bestOvertime, fresh.bestOvertime),
+    bestSeed: fresh.bestDays > runRecord.bestDays ? fresh.bestSeed : runRecord.bestSeed,
+    runsFinished: Math.max(runRecord.runsFinished, fresh.runsFinished),
+  };
+  let changed = false;
+  if (completed > merged.bestDays || (completed === merged.bestDays && ot > merged.bestOvertime)) {
+    merged.bestDays = completed;
+    merged.bestOvertime = ot;
+    merged.bestSeed = run.seed;
+    changed = true;
+  }
+  if (won) {
+    merged.runsFinished += 1;
+    changed = true;
+  }
+  Object.assign(runRecord, merged);
+  if (changed) saveJson(RUN_RECORD_KEY, merged);
+}
+
+const meta = loadMetaFromStorage();
+const clearedStages = new Set(meta.clearedStages);
+const seenStrips = new Set(loadStringArray(SEEN_STRIPS_KEY, []));
+const unlockedStrips = new Set(['strip_act1_open', ...loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open'])]);
+
+function saveMeta(patch = {}) {
+  const fresh = loadMetaFromStorage();
+  for (const n of fresh.clearedStages) clearedStages.add(n);
+  const mergedTrophies = new Set([
+    ...(fresh.trophies || []),
+    ...(meta.trophies || []),
+    ...(Array.isArray(patch.trophies) ? patch.trophies : []),
+  ]);
+  const next = {
+    ...fresh,
+    ...patch,
+    trophies: [...mergedTrophies],
+    campaignRunCount: Math.max(fresh.campaignRunCount, Number(patch.campaignRunCount ?? meta.campaignRunCount) || 0),
+    bossUnlocked: Boolean(fresh.bossUnlocked || meta.bossUnlocked || patch.bossUnlocked),
+    bossDefeated: Boolean(fresh.bossDefeated || meta.bossDefeated || patch.bossDefeated),
+    clearedStages: [...clearedStages].sort((a, b) => a - b),
+    recentScenarios: Array.isArray(patch.recentScenarios) ? patch.recentScenarios : fresh.recentScenarios,
+  };
+  Object.assign(meta, next);
+  saveJson(META_KEY, meta);
+}
+
+let activeDuelChallenge = null;
+let mobileShelfExpanded = false;
+let pendingRetroReplaceChoice = null;
+let lastWasMobileViewport = window.innerWidth <= 780;
+
+function isDuelMatchingView(duel, view) {
+  if (!duel || !view) return false;
+  if (duel.mode === 'daily') {
+    return Boolean(view.daily && view.daily.active && view.daily.dateStr === normalizeDailyDate(duel.date));
+  }
+  if (duel.mode === 'run') {
+    const viewPersonaId = (view.persona && view.persona.id) || 'default';
+    return Boolean(
+      view.run
+      && view.run.active
+      && Number(view.run.seed) === Number(duel.seed)
+      && viewPersonaId === (duel.personaId || 'default')
+    );
+  }
+  return false;
+}
+
+function tgHaptic(kind = 'light') {
+  const hf = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.HapticFeedback;
+  if (!hf) return;
+  try {
+    if (kind === 'success' || kind === 'error' || kind === 'warning') {
+      if (typeof hf.notificationOccurred === 'function') hf.notificationOccurred(kind);
+    } else if (typeof hf.impactOccurred === 'function') {
+      hf.impactOccurred(kind);
+    }
+  } catch { /* ignore */ }
+}
+
+function hasTrophy(id) {
+  return Array.isArray(meta.trophies) && meta.trophies.includes(id);
+}
+
+function unlockTrophy(id) {
+  if (!id || hasTrophy(id)) return false;
+  saveMeta({ trophies: [id] });
+  return true;
+}
+
+function isPersonaUnlocked(p) {
+  if (!p || p.unlockedByDefault) return true;
+  if (p.id === 'matt') return hasTrophy('zen_master') || meta.campaignRunCount > 0;
+  if (p.id === 'lena') return hasTrophy('run_winner') || hasTrophy('daily_streak_3') || runRecord.runsFinished > 0;
+  return p.unlockTrophy ? hasTrophy(p.unlockTrophy) : true;
+}
+
+function encodeChallengeB64(obj) {
+  try {
+    const json = JSON.stringify(obj);
+    return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function decodeChallengeB64(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const pad = raw.replace(/-/g, '+').replace(/_/g, '/');
+    const json = decodeURIComponent(escape(atob(pad)));
+    const obj = JSON.parse(json);
+    if (!obj || typeof obj !== 'object') return null;
+    if (obj.mode === 'daily') {
+      const normDate = normalizeDailyDate(obj.date);
+      if (!normDate) return null;
+      return {
+        mode: 'daily',
+        date: normDate,
+        dayNumber: Math.max(1, Math.round(Number(obj.dayNumber) || getDailyInfo(normDate).dayNumber)),
+        score: Math.max(0, Math.round(Number(obj.score) || 0)),
+        rank: typeof obj.rank === 'string' && obj.rank.length <= 2 ? obj.rank : 'A',
+        hp: Math.max(0, Math.min(100, Math.round(Number(obj.hp) || 0))),
+        moves: Math.max(0, Math.round(Number(obj.moves) || 0)),
+      };
+    }
+    if (obj.mode === 'run') {
+      const seedNum = (Number(obj.seed) >>> 0);
+      if (!Number.isFinite(Number(obj.seed)) || seedNum <= 0) return null;
+      const pid = typeof obj.personaId === 'string' ? obj.personaId : 'default';
+      if (!PERSONAS.some((p) => p.id === pid)) return null;
+      return {
+        mode: 'run',
+        seed: seedNum,
+        personaId: pid,
+        days: Math.max(0, Math.round(Number(obj.days) || 0)),
+        score: Math.max(0, Math.round(Number(obj.score) || 0)),
+        rank: typeof obj.rank === 'string' && obj.rank.length <= 2 ? obj.rank : 'A',
+        hp: Math.max(0, Math.min(100, Math.round(Number(obj.hp) || 0))),
+      };
+    }
+    return null;
+  } catch {
     return null;
   }
 }
 
-function persistCampaign() {
-  if (hasSeedParam || !kernel.S || kernel.S.practiceMode) return;
-  const st = G.status();
-  if (st !== 'playing') {
-    if (st === 'won') clearSavedCampaign();
+function buildDuelUrl(view) {
+  const base = `${location.origin}${location.pathname}`;
+  const isDaily = Boolean(view.daily && view.daily.active);
+  const isRun = Boolean(view.run && view.run.active);
+  if (!isDaily && !isRun) return `${base}?mode=boss`;
+  const payload = isDaily
+    ? {
+      mode: 'daily',
+      date: view.daily.dateStr,
+      dayNumber: view.daily.dayNumber,
+      score: view.rank ? view.rank.score : view.campaign.score,
+      rank: view.rank ? view.rank.rank : 'A',
+      hp: view.resources.repoHealth,
+      moves: (kernel.S && kernel.S.turn) || 0,
+    }
+    : {
+      mode: 'run',
+      seed: view.run.seed,
+      personaId: (view.persona && view.persona.id) || 'default',
+      days: (view.run.completedNodes || []).length,
+      score: view.rank ? view.rank.score : view.campaign.score,
+      rank: view.rank ? view.rank.rank : 'A',
+      hp: view.resources.repoHealth,
+    };
+  const b64 = encodeChallengeB64(payload);
+  return b64 ? `${base}?challenge=${b64}` : base;
+}
+
+async function generateAndShareResultPng(view) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 760;
+  canvas.height = 440;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return 'failed';
+
+  // Bold Comic «Papers, Please» pass card
+  ctx.fillStyle = '#fff5d6';
+  ctx.fillRect(0, 0, 760, 440);
+  ctx.strokeStyle = '#1b1713';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, 736, 416);
+
+  // Header strip
+  const isBoss = Boolean(view.boss && view.boss.active);
+  const isDaily = Boolean(view.daily && view.daily.active);
+  const isRun = Boolean(view.run && view.run.active);
+  ctx.fillStyle = isBoss ? '#842950' : (isDaily ? '#d96b1f' : (isRun ? '#20584d' : '#1b1713'));
+  ctx.fillRect(16, 16, 728, 72);
+
+  ctx.fillStyle = '#ffe174';
+  ctx.font = '900 30px system-ui, -apple-system, sans-serif';
+  ctx.fillText('СКИЛЛ-ГРИЛЬ · ПРОПУСК РЕЛИЗА', 36, 62);
+
+  // Rank stamp (right side)
+  const rankLetter = isBoss ? 'KO' : ((view.rank && view.rank.rank) || 'A');
+  ctx.save();
+  ctx.translate(648, 178);
+  ctx.rotate(-0.14);
+  ctx.fillStyle = rankLetter === 'S' || rankLetter === 'KO' ? '#ffe174' : '#ffffff';
+  ctx.strokeStyle = '#842950';
+  ctx.lineWidth = 6;
+  ctx.fillRect(-62, -52, 124, 104);
+  ctx.strokeRect(-62, -52, 124, 104);
+  ctx.fillStyle = '#842950';
+  ctx.font = '900 54px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(rankLetter, 0, 14);
+  ctx.font = '800 13px monospace';
+  ctx.fillText(isBoss ? 'НОКАУТ' : 'РАНГ', 0, 38);
+  ctx.restore();
+
+  // Headline & mode details
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#1b1713';
+  ctx.font = '900 28px system-ui, sans-serif';
+  const title = isBoss
+    ? 'НОКАУТ! Тёмный Мэтт повержен'
+    : isDaily
+      ? `Гриль дня #${view.daily.dayNumber} · ${view.daily.dateStr}`
+      : isRun
+        ? `Свободный забег · ${(view.run.completedNodes || []).length} дн. (Сид #${view.run.seed})`
+        : (view.campaign.epilogue ? view.campaign.epilogue.title : 'Неделя в проде!');
+  ctx.fillText(title.slice(0, 36), 36, 142);
+
+  ctx.font = '700 18px monospace';
+  ctx.fillStyle = '#4a3d31';
+  const sub = isBoss
+    ? `Раундов: ${view.boss.round} · HP Бота: ${view.boss.playerHp}/100 · Комбо ×${view.boss.maxCombo}`
+    : isDaily
+      ? `Пик: ${view.daily.peakContextK}k · Торнадо: ${view.daily.tornadoCount} · Репо: ${view.resources.repoHealth}%`
+      : `Здоровье репо: ${view.resources.repoHealth}% · Очки: ${view.rank ? view.rank.score : view.campaign.score} · Торнадо: ${(view.trail && view.trail.tornadoHits) || 0}`;
+  ctx.fillText(sub, 36, 182);
+
+  // Move strip / fun badge
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#1b1713';
+  ctx.lineWidth = 3;
+  ctx.fillRect(36, 214, 515, 118);
+  ctx.strokeRect(36, 214, 515, 118);
+  ctx.fillStyle = '#1b1713';
+  ctx.font = '800 16px monospace';
+  const line1 = isBoss
+    ? (view.boss.vibecodeTriggered ? '🎲 Попался на Вайбкод* и всё равно выжил!' : '🛡 Не повёлся на Вайбкод* · Red-Team сдан')
+    : (isDaily ? `Ходы: ${view.daily.moveStrip || '🟢✅'}` : `Чипы Полки: ${(view.synergies || []).map((s) => s.name).slice(0, 3).join(', ') || 'Чистый стек'}`);
+  const line2 = isBoss
+    ? 'Вердикт: PROMOTED_TO_PROD · Автор Правил'
+    : `Стиль: ${view.campaign.epilogue ? view.campaign.epilogue.badge : ((view.persona && view.persona.name) || 'Инженер смены')}`;
+  ctx.fillText(line1.slice(0, 48), 52, 256);
+  ctx.fillStyle = '#20584d';
+  ctx.fillText(line2.slice(0, 48), 52, 294);
+
+  ctx.fillStyle = '#6c5a4b';
+  ctx.font = '700 14px monospace';
+  ctx.fillText('Skill Grill · mattpocock/skills · Без бэкенда', 36, 396);
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) return 'failed';
+  const file = new File([blob], 'skill-grill-pass.png', { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+    try {
+      await navigator.share({ title: 'Скилл-Гриль', text: title, files: [file] });
+      return 'shared';
+    } catch (err) {
+      if (err && err.name === 'AbortError') return 'cancelled';
+      // Technical share error -> fall back to download
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'skill-grill-pass.png';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return 'downloaded';
+}
+
+function markStageCleared(stageNum) {
+  if (!stageNum || clearedStages.has(stageNum)) return;
+  clearedStages.add(stageNum);
+  saveMeta();
+}
+
+function markStripSeen(stripId) {
+  if (!stripId) return;
+  seenStrips.add(stripId);
+  unlockedStrips.add(stripId);
+  const freshSeen = loadStringArray(SEEN_STRIPS_KEY, []);
+  for (const id of freshSeen) seenStrips.add(id);
+  const freshUnlocked = loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open']);
+  for (const id of freshUnlocked) unlockedStrips.add(id);
+  saveJson(SEEN_STRIPS_KEY, [...seenStrips]);
+  saveJson(UNLOCKED_STRIPS_KEY, [...unlockedStrips]);
+}
+
+function unlockStrip(stripId) {
+  if (!stripId) return;
+  unlockedStrips.add(stripId);
+  const freshUnlocked = loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open']);
+  for (const id of freshUnlocked) unlockedStrips.add(id);
+  saveJson(UNLOCKED_STRIPS_KEY, [...unlockedStrips]);
+}
+
+function recordPlayedScenarios(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const fresh = loadMetaFromStorage();
+  const merged = [...fresh.recentScenarios];
+  for (const sid of [...meta.recentScenarios, ...list]) {
+    if (typeof sid !== 'string' || !sid) continue;
+    const idx = merged.indexOf(sid);
+    if (idx !== -1) merged.splice(idx, 1);
+    merged.push(sid);
+  }
+  saveMeta({ recentScenarios: merged.slice(-18) });
+}
+
+// Keep in-memory state synced when another tab updates localStorage (F17 + F18)
+window.addEventListener('storage', (e) => {
+  if (e.key === DAILY_HISTORY_KEY) {
+    Object.assign(dailyHistory, loadDailyHistoryFromStorage());
+  } else if (e.key === RUN_RECORD_KEY) {
+    Object.assign(runRecord, loadRunRecordFromStorage());
+  } else if (e.key === CODEX_SEEN_KEY) {
+    for (const id of loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN)) codexSeen.add(id);
+  } else if (e.key === META_KEY) {
+    const fresh = loadMetaFromStorage();
+    for (const n of fresh.clearedStages) clearedStages.add(n);
+    Object.assign(meta, {
+      ...fresh,
+      campaignRunCount: Math.max(meta.campaignRunCount, fresh.campaignRunCount),
+      bossUnlocked: Boolean(meta.bossUnlocked || fresh.bossUnlocked),
+      bossDefeated: Boolean(meta.bossDefeated || fresh.bossDefeated),
+      trophies: [...new Set([...(meta.trophies || []), ...(fresh.trophies || [])])],
+      clearedStages: [...clearedStages].sort((a, b) => a - b),
+    });
+    if (kernel.S) syncDOM();
+  }
+});
+
+// Kernel setup (preserves window.GAKernel & window.__GA__ compatibility)
+const kernel = window.GAKernel(GAME_RULES);
+const G = kernel.api;
+window.__GA__ = G;
+window.__GA_READY__ = false;
+
+let dict = {};
+let activeModal = null; // null | 'pause' | 'guide' | 'levels' | 'comics' | 'debrief' | 'confirm'
+let pendingConfirm = null;
+let lastFocusedEl = null;
+let lastActiveDialogEl = null;
+let levelEntrySnapshot = null;
+let hintData = null; // R14: strictly null unless explicitly requested via button/P!
+let hintsUsed = 0;
+let hintCountedThisTurn = false;
+let endWasVisible = false;
+let victoryRecordedForRun = false;
+let mattPokeCount = 0;
+let lastBossExchangeSeq = -1;
+
+// Active comic strip overlay state
+let activeComic = null; // { stripId, archetype, panels, currentIdx, isRewatch }
+
+// Active 4-step interactive spotlight tour state
+let activeTour = null; // { steps, currentIdx }
+
+function isTourSeen() {
+  try {
+    return localStorage.getItem(TOUR_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markTourSeen() {
+  try {
+    localStorage.setItem(TOUR_SEEN_KEY, '1');
+  } catch { /* ignore */ }
+}
+
+// Cache missing image paths so fallback SVG renders immediately without repeated 404s
+const failedAssetUrls = new Set();
+
+function t(key, vars = {}) {
+  const raw = dict[key] ?? key;
+  if (typeof raw !== 'string') return key;
+  return raw.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// =========================================================
+// BOLD COMIC SVG FALLBACKS (Zero broken <img> icons ever!)
+// =========================================================
+const SPEAKER_COLORS = {
+  matt: { bg: '#20584d', accent: '#ffe174', skin: '#f5cfa8', shirt: '#241f3a', name: 'Мэтт' },
+  bot: { bg: '#842950', accent: '#ffe174', skin: '#fff5cc', shirt: '#553061', name: 'Бот' },
+  lena: { bg: '#e3a94b', accent: '#20584d', skin: '#f7d6b5', shirt: '#20584d', name: 'Лена' },
+  denis: { bg: '#553061', accent: '#c7709f', skin: '#f2c9a0', shirt: '#3e2450', name: 'Денис' },
+};
+
+function makePortraitSvg(speaker, emotion = 'calm') {
+  const c = SPEAKER_COLORS[speaker] || SPEAKER_COLORS.matt;
+  if (speaker === 'bot') {
+    const antColor = emotion === 'tornado' ? '#a7353a' : emotion === 'strained' ? '#e3a94b' : '#20584d';
+    const eyes = emotion === 'tornado'
+      ? '<path d="M36 44 l8 8 M44 44 l-8 8 M56 44 l8 8 M64 44 l-8 8" stroke="#ff5c5c" stroke-width="3.5" stroke-linecap="round"/>'
+      : emotion === 'strained'
+        ? '<circle cx="40" cy="48" r="5" fill="#ffe174"/><circle cx="60" cy="48" r="5" fill="#ffe174"/><path d="M74 34 q5 8 0 12 q-5-4 0-12z" fill="#7dd3fc" stroke="#241f3a" stroke-width="1.8"/>'
+        : emotion === 'focus'
+          ? '<rect x="34" y="45" width="13" height="6" rx="2" fill="#6ee7b7"/><rect x="53" y="45" width="13" height="6" rx="2" fill="#6ee7b7"/>'
+          : '<circle cx="40" cy="48" r="5.5" fill="#6ee7b7"/><circle cx="60" cy="48" r="5.5" fill="#6ee7b7"/>';
+    const mouth = emotion === 'tornado'
+      ? '<path d="M38 61 q6-5 12 0 t12 0" fill="none" stroke="#ff5c5c" stroke-width="3"/>'
+      : emotion === 'strained'
+        ? '<path d="M40 62 q10-5 20 0" fill="none" stroke="#ffe174" stroke-width="3" stroke-linecap="round"/>'
+        : '<path d="M40 59 q10 7 20 0" fill="none" stroke="#6ee7b7" stroke-width="3" stroke-linecap="round"/>';
+    const swirl = emotion === 'tornado'
+      ? '<path d="M12 22 q38-14 76 0 M10 78 q40 12 80-4" fill="none" stroke="#a7353a" stroke-width="4" stroke-linecap="round"/>'
+      : '';
+    return `<svg class="portrait-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <rect width="100" height="100" fill="${emotion === 'tornado' ? '#ffe0dc' : '#ffe174'}"/>
+      ${swirl}
+      <line x1="50" y1="26" x2="50" y2="12" stroke="#241f3a" stroke-width="4"/>
+      <circle cx="50" cy="11" r="6" fill="${antColor}" stroke="#241f3a" stroke-width="2.8"/>
+      <rect x="20" y="26" width="60" height="50" rx="12" fill="#842950" stroke="#241f3a" stroke-width="4"/>
+      <rect x="27" y="34" width="46" height="34" rx="7" fill="#241f3a"/>
+      ${eyes}
+      ${mouth}
+      <rect x="30" y="78" width="40" height="18" rx="6" fill="#fff5cc" stroke="#241f3a" stroke-width="3.5"/>
+    </svg>`;
+  }
+
+  if (speaker === 'matt') {
+    const brow = emotion === 'skeptic'
+      ? '<path d="M34 39 L46 41 M54 38 L67 34" stroke="#241f3a" stroke-width="3" stroke-linecap="round"/>'
+      : '<path d="M35 39 Q41 37 46 39 M54 39 Q60 37 65 39" fill="none" stroke="#241f3a" stroke-width="2.6" stroke-linecap="round"/>';
+    const smile = emotion === 'approve'
+      ? '<path d="M40 60 Q50 69 61 59" fill="none" stroke="#241f3a" stroke-width="3" stroke-linecap="round"/>'
+      : emotion === 'skeptic'
+        ? '<path d="M42 62 L58 60" stroke="#241f3a" stroke-width="3" stroke-linecap="round"/>'
+        : '<path d="M41 60 Q50 66 59 60" fill="none" stroke="#241f3a" stroke-width="2.8" stroke-linecap="round"/>';
+    const mic = emotion === 'explain'
+      ? '<rect x="74" y="56" width="12" height="20" rx="6" fill="#241f3a"/><path d="M80 76 L80 96" stroke="#241f3a" stroke-width="4"/>'
+      : '';
+    return `<svg class="portrait-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <rect width="100" height="100" fill="#20584d"/>
+      <circle cx="84" cy="18" r="14" fill="#ffe174" opacity="0.35"/>
+      <path d="M18 100 Q24 74 50 74 Q76 74 82 100 Z" fill="#241f3a" stroke="#241f3a" stroke-width="3"/>
+      <path d="M42 74 L50 86 L58 74" fill="#fff5cc" stroke="#241f3a" stroke-width="2"/>
+      <ellipse cx="50" cy="46" rx="22" ry="26" fill="${c.skin}" stroke="#241f3a" stroke-width="3.5"/>
+      ${brow}
+      <circle cx="40" cy="48" r="8.5" fill="rgba(255,245,204,0.45)" stroke="#5c3317" stroke-width="3.2"/>
+      <circle cx="60" cy="48" r="8.5" fill="rgba(255,245,204,0.45)" stroke="#5c3317" stroke-width="3.2"/>
+      <line x1="48.5" y1="48" x2="51.5" y2="48" stroke="#5c3317" stroke-width="3"/>
+      <circle cx="40" cy="48" r="2.6" fill="#241f3a"/>
+      <circle cx="60" cy="48" r="2.6" fill="#241f3a"/>
+      ${smile}
+      ${mic}
+    </svg>`;
+  }
+
+  if (speaker === 'lena') {
+    const mouth = emotion === 'happy'
+      ? '<path d="M40 58 Q50 68 60 58 Z" fill="#842950" stroke="#241f3a" stroke-width="2.5"/>'
+      : emotion === 'urgent'
+        ? '<ellipse cx="50" cy="61" rx="6" ry="5" fill="#842950" stroke="#241f3a" stroke-width="2.5"/>'
+        : emotion === 'skeptic'
+          ? '<path d="M42 61 Q50 58 58 61" fill="none" stroke="#241f3a" stroke-width="2.8" stroke-linecap="round"/>'
+          : '<path d="M41 59 Q50 66 59 59" fill="none" stroke="#241f3a" stroke-width="2.8" stroke-linecap="round"/>';
+    return `<svg class="portrait-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <rect width="100" height="100" fill="#e3a94b"/>
+      <rect x="70" y="12" width="18" height="18" transform="rotate(8 79 21)" fill="#ffe174" stroke="#241f3a" stroke-width="2.5"/>
+      <path d="M18 100 Q24 74 50 74 Q76 74 82 100 Z" fill="#20584d" stroke="#241f3a" stroke-width="3.5"/>
+      <path d="M25 56 Q22 20 50 18 Q78 20 75 56 Q72 42 50 38 Q28 42 25 56 Z" fill="#241f3a"/>
+      <ellipse cx="50" cy="48" rx="20" ry="23" fill="${c.skin}" stroke="#241f3a" stroke-width="3.5"/>
+      <path d="M27 38 Q42 20 73 36 Q65 20 50 19 Q34 20 27 38 Z" fill="#241f3a"/>
+      <circle cx="42" cy="48" r="2.8" fill="#241f3a"/>
+      <circle cx="58" cy="48" r="2.8" fill="#241f3a"/>
+      ${mouth}
+    </svg>`;
+  }
+
+  // Denis (hoodie + coffee mug)
+  const mouth = emotion === 'panic'
+    ? '<ellipse cx="50" cy="61" rx="7" ry="6" fill="#a7353a" stroke="#241f3a" stroke-width="2.5"/>'
+    : emotion === 'respect'
+      ? '<path d="M41 60 Q50 65 59 60" fill="none" stroke="#241f3a" stroke-width="2.8" stroke-linecap="round"/>'
+      : '<path d="M40 60 Q52 65 61 56" fill="none" stroke="#241f3a" stroke-width="3" stroke-linecap="round"/>';
+  return `<svg class="portrait-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+    <rect width="100" height="100" fill="#553061"/>
+    <path d="M14 100 Q20 72 50 72 Q80 72 86 100 Z" fill="#842950" stroke="#241f3a" stroke-width="3.5"/>
+    <line x1="42" y1="75" x2="42" y2="96" stroke="#ffe174" stroke-width="3"/>
+    <line x1="58" y1="75" x2="58" y2="96" stroke="#ffe174" stroke-width="3"/>
+    <ellipse cx="50" cy="47" rx="21" ry="23" fill="${c.skin}" stroke="#241f3a" stroke-width="3.5"/>
+    <path d="M28 40 Q32 18 52 20 Q72 20 73 39 Q60 28 42 32 Z" fill="#241f3a"/>
+    <circle cx="42" cy="47" r="2.8" fill="#241f3a"/>
+    <circle cx="58" cy="47" r="2.8" fill="#241f3a"/>
+    ${mouth}
+    <rect x="74" y="68" width="16" height="18" rx="3" fill="#fff5cc" stroke="#241f3a" stroke-width="2.5"/>
+  </svg>`;
+}
+
+function renderPortraitInto(container, speaker, emotion = 'calm') {
+  if (!container) return;
+  const sp = speaker || 'matt';
+  const em = emotion || 'calm';
+  const url = `assets/characters/${sp}-${em}.webp`;
+  const key = `${sp}:${em}:${failedAssetUrls.has(url) ? 'svg' : 'img'}`;
+  if (container.dataset.portraitKey === key) return;
+  container.dataset.portraitKey = key;
+
+  if (failedAssetUrls.has(url)) {
+    container.innerHTML = makePortraitSvg(sp, em);
     return;
   }
-  try {
-    localStorage.setItem(CAMPAIGN_SAVE_KEY, JSON.stringify({
-      version: 2,
-      state: G.snapshot(),
-      levelEntrySnapshot: levelEntrySnapshot || G.snapshot(),
-      hintsUsed,
-    }));
-  } catch (_) { /* ignore storage quota errors */ }
-}
 
-function clearSavedCampaign() {
-  try {
-    localStorage.removeItem(CAMPAIGN_SAVE_KEY);
-  } catch (_) { /* ignore */ }
-}
-
-function resumeSavedCampaign() {
-  const saved = loadSavedCampaign();
-  if (!saved) return false;
-  activeModal = null;
-  hintsUsed = Number(saved.hintsUsed) || 0;
-  levelEntrySnapshot = saved.levelEntrySnapshot || saved.state;
-  G.restore(saved.state);
-  return true;
-}
-
-function startFreshCampaign(seed) {
-  clearSavedCampaign();
-  activeModal = null;
-  hintsUsed = 0;
-  G.reset(seed);
-  persistCampaign();
-}
-
-function setModal(next) {
-  const prev = activeModal;
-  if (prev === next) return;
-  if (!prev && next && document.activeElement instanceof HTMLElement) {
-    lastFocusedEl = document.activeElement;
-  }
-  activeModal = next;
-  if (activeModal === 'guide') setGuideTab('rules');
-  syncDOM();
-  if (activeModal) {
-    const host = activeModal === 'pause' ? ui.menu : activeModal === 'guide' ? ui.guide : ui.levelsModal;
-    const target = host.querySelector('button:not([hidden]):not(:disabled)');
-    if (target) target.focus();
-  } else if (G.status() !== 'playing') {
-    const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
-    if (primary) primary.focus();
-  } else if (lastFocusedEl && lastFocusedEl.isConnected) {
-    lastFocusedEl.focus();
-    lastFocusedEl = null;
-  }
-}
-
-function jumpToLevel(levelIndex, customSeed = null) {
-  const levels = window.GAME_RULES.config.levels || [];
-  const idx = Math.max(0, Math.min(levels.length - 1, levelIndex));
-  const seed = ((customSeed ?? (kernel.S ? kernel.S.seed : initialSeed)) >>> 0) || 1;
-  let rng = Math.imul(seed, 2654435761) >>> 0;
-  const rand = () => {
-    rng = (rng + 0x6d2b79f5) >>> 0;
-    let x = Math.imul(rng ^ (rng >>> 15), rng | 1);
-    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  container.innerHTML = '';
+  const img = document.createElement('img');
+  img.src = url;
+  img.alt = t(`speaker_${sp}`);
+  img.decoding = 'async';
+  img.onerror = () => {
+    failedAssetUrls.add(url);
+    container.dataset.portraitKey = `${sp}:${em}:svg`;
+    container.innerHTML = makePortraitSvg(sp, em);
   };
-  const next = {
-    _rng: rng,
-    seed,
-    turn: 0,
-    log: [],
-    ...window.GAME_RULES.makeLevelState(seed, idx, { rand }),
-  };
-  next._rng = rng;
-  activeModal = null;
-  hintsUsed = 0;
-  G.restore(next);
-  levelEntrySnapshot = G.snapshot();
+  container.appendChild(img);
 }
 
-// Card visual metadata (suit family & inline crisp comic SVG icon — color-coded by skill family, never spoiling answers)
+function makePanelFallbackSvg(panel) {
+  const speakers = (panel.bubbles || []).map((b) => ({ sp: b.speaker, em: b.emotion }));
+  const primary = speakers[0] || { sp: 'matt', em: 'calm' };
+  const secondary = speakers[1] || null;
+  const isNight = /night|boss|tornado|friday/i.test(panel.scene || '');
+  const bg = isNight ? '#31264d' : '#e3a94b';
+  const stripe = isNight ? '#553061' : '#ffe174';
+  const burst = /tornado|boss|overload/i.test(panel.scene || '') ? '#a7353a' : '#fff5cc';
+  const rightIcon = secondary
+    ? `<g transform="translate(172, 24) scale(0.92)">${makePortraitSvg(secondary.sp, secondary.em).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g>`
+    : `<rect x="180" y="34" width="90" height="72" rx="8" fill="#fff5cc" stroke="#241f3a" stroke-width="4"/>
+       <line x1="192" y1="54" x2="256" y2="54" stroke="#20584d" stroke-width="5" stroke-linecap="round"/>
+       <line x1="192" y1="70" x2="244" y2="70" stroke="#842950" stroke-width="5" stroke-linecap="round"/>
+       <line x1="192" y1="86" x2="250" y2="86" stroke="#241f3a" stroke-width="5" stroke-linecap="round"/>`;
+
+  return `<svg viewBox="0 0 300 170" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+    <rect width="300" height="170" fill="${bg}"/>
+    <polygon points="0,118 300,72 300,170 0,170" fill="${stripe}" opacity="0.65"/>
+    <polygon points="150,12 166,44 202,40 174,64 188,98 150,80 112,98 126,64 98,40 134,44" fill="${burst}" stroke="#241f3a" stroke-width="3" opacity="0.88"/>
+    <g transform="translate(30, 26) scale(1.12)">${makePortraitSvg(primary.sp, primary.em).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g>
+    ${rightIcon}
+  </svg>`;
+}
+
+// =========================================================
+// CARD VISUAL METADATA & INLINE SVG ICONS
+// =========================================================
 const CARD_META = {
   setup: { suit: 'flow', tag: 'ПОТОК', icon: 'gear' },
   grill: { suit: 'flow', tag: 'ПОТОК', icon: 'chat' },
   'grill-me': { suit: 'flow', tag: 'ПОТОК', icon: 'chat' },
   'to-spec': { suit: 'flow', tag: 'ПОТОК', icon: 'doc' },
   'to-tickets': { suit: 'flow', tag: 'ПОТОК', icon: 'graph' },
-  triage: { suit: 'rescue', tag: 'ОНРАМП', icon: 'inbox' },
-  diagnose: { suit: 'rescue', tag: 'ОНРАМП', icon: 'bug' },
-  arch: { suit: 'rescue', tag: 'ОНРАМП', icon: 'pillars' },
-  research: { suit: 'rescue', tag: 'ФОН · 8k', icon: 'lens' },
-  'wait-what': { suit: 'rescue', tag: 'СПАСЕНИЕ', icon: 'spark' },
-  prototype: { suit: 'detour', tag: 'ОБЪЕЗД', icon: 'branch' },
-  questionnaire: { suit: 'detour', tag: 'КОЛЛЕГА', icon: 'clip' },
+  triage: { suit: 'rescue', tag: 'ВХОД', icon: 'inbox' },
+  diagnose: { suit: 'rescue', tag: 'БАГ', icon: 'bug' },
+  arch: { suit: 'health', tag: 'ОБЗОР', icon: 'pillars' },
+  research: { suit: 'rescue', tag: 'ФОН', icon: 'lens' },
+  'wait-what': { suit: 'rescue', tag: 'ЯСНОСТЬ', icon: 'spark' },
+  prototype: { suit: 'detour', tag: 'МАКЕТ', icon: 'branch' },
+  questionnaire: { suit: 'detour', tag: 'АНКЕТА', icon: 'clip' },
   wizard: { suit: 'detour', tag: 'МАСТЕР', icon: 'term' },
   wayfinder: { suit: 'detour', tag: 'КАРТА', icon: 'compass' },
   implement: { suit: 'build', tag: 'СБОРКА', icon: 'bolt' },
-  'implement-spec': { suit: 'build', tag: 'ФРОНТ ×3', icon: 'bots' },
+  'implement-spec': { suit: 'build', tag: 'ВЕЕР ×3', icon: 'bots' },
   'retro-a': { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
   'retro-b': { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
-  retro: { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
+  'retro-c': { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
+  'retro-log': { suit: 'retro', tag: 'ЛОГ /retro', icon: 'star' },
 };
 
 const ICON_SVG = {
@@ -228,1981 +1103,3271 @@ const ICON_SVG = {
   star: '<path d="M12 2l2.9 6.2 6.8.9-5 4.7 1.3 6.7L12 17.2 6 20.5l1.3-6.7-5-4.7 6.8-.9L12 2z"/>',
 };
 
-const PHASE_ICON = {
-  handoff: '⇄',
-  compact: '⇥⇤',
+const BOUNDARY_GLYPH = {
   clear: '✦',
+  handoff: '⇄',
+  subagent: '◈',
+  compact: '⇥⇤',
 };
 
-// Rich animation & VFX state (strictly visual — never touches kernel RNG or rules state)
-const anim = {
-  t: 0,
-  lastTs: 0,
-  robotX: 160,
-  robotY: 320,
-  robotFromX: 160,
-  robotFromY: 320,
-  robotToX: 160,
-  robotToY: 320,
-  moveElapsed: 9999,
-  moveDur: 360,
-  landElapsed: 9999,
-  happyElapsed: 9999,
-  trail: [],
-  stampText: '',
-  stampOk: true,
-  stampElapsed: 9999,
-  shakeElapsed: 9999,
-  cascadeElapsed: 9999,
-  cascadeCount: 0,
-  popNodeId: '',
-  popElapsed: 9999,
-  clearWaveElapsed: 9999,
-  compactElapsed: 9999,
-  handoffElapsed: 9999,
-  handoffDir: 'out',
-  retroFlyElapsed: 9999,
-  glossaryBurstElapsed: 9999,
-  projectile: null,
-  shockwaves: [],
-  popups: [],
-  particles: [],
-  steamTimer: 0,
-  confettiTimer: 0,
+const BOUNDARY_HOTKEY = {
+  clear: 'C',
+  handoff: 'H',
+  subagent: 'S',
+  compact: 'K',
 };
 
-const ROLES = ['sky', 'surface', 'ink', 'accent', 'on-accent', 'danger', 'success', 'mid', 'night', 'ground'];
-const BOUNDARY_IDS = new Set(['clear', 'compact', 'handoff', 'wait']);
-
-function t(key, vars = {}) {
-  const raw = dict[key] ?? key;
-  return raw.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+// =========================================================
+// CAMPAIGN PERSISTENCE & INITIALIZATION
+// =========================================================
+function makeRng(seed) {
+  let rng = Math.imul(seed >>> 0, 2654435761) >>> 0;
+  return {
+    get state() { return rng; },
+    rand() {
+      rng = (rng + 0x6d2b79f5) >>> 0;
+      let x = Math.imul(rng ^ (rng >>> 15), rng | 1);
+      x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    },
+  };
 }
 
-function readPalette() {
-  const style = getComputedStyle(document.documentElement);
-  const p = {};
-  for (const role of ROLES) {
-    p[role] = style.getPropertyValue('--ga-' + role).trim();
+function validateAndMigrateSavedState(st) {
+  if (
+    !isPlainObject(st)
+    || !isPlainObject(st.mission)
+    || !Array.isArray(st.stack)
+    || !isPlainObject(st.shelf)
+    || !isPlainObject(st.trail)
+    || st.practiceMode
+  ) {
+    return null;
   }
-  p.cream = p['on-accent'];
-  p.creamBand = p.surface;
-  return p;
-}
-
-function getRetroUpgradeById(id) {
-  const list = window.GAME_RULES.config.retroUpgrades || [];
-  return list.find((u) => u.id === id) || null;
-}
-
-function retroChoiceUpgrade(S, actId) {
-  if (!S || !S.mission || !S.mission.retroChoices) return null;
-  const idx = actId === 'retro-b' ? 1 : 0;
-  return getRetroUpgradeById(S.mission.retroChoices[idx]);
-}
-
-function recommendedAction(S, legal) {
-  return window.GAME_RULES.recommendAction(S, legal);
-}
-
-function getStageObstacles(S) {
-  const m = S.mission;
-  const all = [
-    { id: 'obs-jargon', flag: m.jargonFog, done: m.jargonCleared, symptom: 'Жаргонный ступор', shortSymptom: 'Жаргон', doneLabel: '/wait-what', shortDone: '/wait-what' },
-    { id: 'obs-triage', flag: m.backlogChaos, done: m.triaged, symptom: 'Завал входящих', shortSymptom: 'Завал', doneLabel: '/triage', shortDone: '/triage' },
-    { id: 'obs-arch', flag: m.mudDebt, done: m.archCleaned, symptom: 'Ком грязи (долг)', shortSymptom: 'Грязь', doneLabel: '/improve-arch', shortDone: '/arch' },
-    { id: 'obs-bug', flag: m.bugActive, done: m.redLoopBuilt, symptom: 'Плавающий баг', shortSymptom: 'Баг', doneLabel: '/diagnosing-bugs', shortDone: '/diagnose' },
-    { id: 'obs-research', flag: m.externalUnknown, done: m.researched, symptom: 'Незнакомый API', shortSymptom: 'API ?', doneLabel: '/research', shortDone: '/research' },
-    { id: 'obs-questionnaire', flag: m.stakeholderBlocked, done: m.questionnaireDone, symptom: 'Ждёт стейкхолдер', shortSymptom: 'Коллега', doneLabel: '/to-questionnaire', shortDone: '/quest.' },
-    { id: 'obs-wayfinder', flag: m.epicScale, done: m.wayfound, symptom: 'Мега-эпик', shortSymptom: 'Эпик', doneLabel: '/wayfinder', shortDone: '/wayfinder' },
-    { id: 'obs-ui', flag: m.uiFog, done: m.prototyped && m.prototypeReturned, symptom: 'Туман UI', shortSymptom: 'Туман UI', doneLabel: '/prototype', shortDone: '/proto' },
-    { id: 'obs-wizard', flag: m.humanWall, done: m.wizardDone, symptom: 'Ручной шаг', shortSymptom: 'Ручн. шаг', doneLabel: '/wizard', shortDone: '/wizard' },
+  const numFields = [
+    st.seed, st.stage, st.totalStages, st.stagesCleared,
+    st.hoursLeft, st.hoursLimit, st.repoHealth, st.maxRepoHealth,
+    st.contextK, st.score, st.mission.num, st.mission.act, st.mission.difficulty,
   ];
-  return all.filter((o) => o.flag);
-}
-
-function getObstacleSlots(S) {
-  if (!layout) computeLayout();
-  const list = getStageObstacles(S);
-  const count = list.length;
-  if (count === 0) return { slots: [], map: {} };
-  const { stageBox, phone } = layout;
-  const padX = phone ? 8 : 16;
-  const gap = phone ? 5 : 8;
-  const availW = stageBox.w - padX * 2;
-
-  // On phone with >=4 obstacles, split cleanly into 2 rows so labels stay readable!
-  if (phone && count >= 4) {
-    const row1Count = Math.ceil(count / 2);
-    const row2Count = count - row1Count;
-    const h = 22;
-    const y2 = stageBox.y + stageBox.h - 15;
-    const y1 = y2 - h - 5;
-    const map = {};
-    const slots = [];
-    const placeRow = (items, y) => {
-      const n = items.length;
-      const w = Math.floor((availW - gap * (n - 1)) / n);
-      const totalW = n * w + (n - 1) * gap;
-      const startX = stageBox.x + (stageBox.w - totalW) / 2;
-      items.forEach((item, idx) => {
-        const slot = { ...item, x: startX + idx * (w + gap) + w / 2, y, w, h };
-        map[item.id] = slot;
-        slots.push(slot);
-      });
-    };
-    placeRow(list.slice(0, row1Count), y1);
-    placeRow(list.slice(row1Count), y2);
-    return { slots, map };
+  if (!numFields.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+  if (!Array.isArray(st.shelf.retroChips) || !Array.isArray(st.future)) return null;
+  for (const blk of st.stack) {
+    if (!isPlainObject(blk) || typeof blk.tokensK !== 'number' || !Number.isFinite(blk.tokensK)) return null;
   }
-
-  const y = stageBox.y + stageBox.h * (phone ? 0.895 : 0.885);
-  const h = phone ? 25 : 31;
-  const maxW = phone
-    ? Math.floor((availW - gap * (count - 1)) / count)
-    : Math.min(196, Math.floor((availW - gap * (count - 1)) / count));
-  const totalW = count * maxW + (count - 1) * gap;
-  const startX = stageBox.x + (stageBox.w - totalW) / 2;
-  const map = {};
-  const slots = list.map((item, idx) => {
-    const x = startX + idx * (maxW + gap) + maxW / 2;
-    const slot = { ...item, x, y, w: maxW, h };
-    map[item.id] = slot;
-    return slot;
-  });
-  return { slots, map };
-}
-
-function activePipelineOrder(S, phone) {
-  const m = S.mission;
-  if (!m.multiTicket) {
-    return phone ? ['setup', 'glossary', 'build'] : ['setup', 'glossary', 'build', 'retro'];
+  // Safe migration defaults for optional/newer fields
+  if (!Array.isArray(st.lastCascade)) st.lastCascade = [];
+  if (!Array.isArray(st.playedScenarios)) st.playedScenarios = [];
+  if (!Array.isArray(st.playedSkills)) st.playedSkills = [];
+  if (!Array.isArray(st.levelLog)) st.levelLog = [];
+  if (!Array.isArray(st.runLog)) st.runLog = [];
+  if (!Array.isArray(st.moveHistory)) st.moveHistory = [];
+  if (!Array.isArray(st.handSlots)) st.handSlots = [];
+  if (!Array.isArray(st.shelf.denisBombs)) st.shelf.denisBombs = [];
+  if (!Array.isArray(st.shelf.archCandidates)) st.shelf.archCandidates = [];
+  if (!isPlainObject(st.synergyState)) st.synergyState = { usesThisStage: {}, triggeredThisStep: [] };
+  if (!isPlainObject(st.settings)) st.settings = { hideBadgesFromAct1: false };
+  if (typeof st.hardcoreQualified !== 'boolean') {
+    st.hardcoreQualified = Boolean(st.settings.hideBadgesFromAct1);
   }
-  const base = m.uiFog
-    ? ['setup', 'glossary', 'prototype', 'spec', 'tickets', 'build']
-    : ['setup', 'glossary', 'spec', 'tickets', 'build'];
-  if (!phone) base.push('retro');
-  return base;
-}
+  st.repoHealth = Math.max(0, Math.min(100, Math.round(st.repoHealth)));
+  st.maxRepoHealth = Math.max(1, Math.min(100, Math.round(st.maxRepoHealth)));
+  st.hoursLeft = Math.max(0, Math.round(st.hoursLeft));
+  st.hoursLimit = Math.max(1, Math.round(st.hoursLimit));
+  st.contextK = Math.max(0, Math.round(st.contextK));
+  st.score = Math.round(st.score);
 
-function resolveNode(S, nodeId) {
-  if (!layout) computeLayout();
-  if (layout.nodes[nodeId]) return layout.nodes[nodeId];
-  const { map } = getObstacleSlots(S);
-  if (map[nodeId]) return map[nodeId];
-  return layout.nodes.glossary || layout.nodes.setup;
-}
-
-function currentRobotNode(S) {
-  const m = S.mission;
-  if (m.retroWindow) return layout && layout.phone ? 'build' : 'retro';
-  if (!S.repo.configured) return 'setup';
-  if (m.jargonFog && !m.jargonCleared) return 'obs-jargon';
-  if (m.backlogChaos && !m.triaged) return 'obs-triage';
-  if (m.mudDebt && !m.archCleaned) return 'obs-arch';
-  if (m.bugActive && !m.redLoopBuilt) return 'obs-bug';
-  if (m.externalUnknown && !m.researched) return 'obs-research';
-  if (m.stakeholderBlocked && !m.questionnaireDone) return 'obs-questionnaire';
-  if (m.epicScale && !m.wayfound) return 'obs-wayfinder';
-  if (!m.grilled) return 'glossary';
-  if (m.uiFog && !m.prototyped) return m.handoffReady ? 'prototype' : 'glossary';
-  if (m.uiFog && !m.prototypeReturned) return 'prototype';
-  if (m.multiTicket && !m.specDone) return m.uiFog ? 'prototype' : 'glossary';
-  if (m.multiTicket && !m.ticketsDone) return 'spec';
-  if (m.humanWall && !m.wizardDone) return 'obs-wizard';
-  if (m.multiTicket && m.ticketsDone) return 'tickets';
-  return 'build';
-}
-
-function targetNodeForAction(actId) {
-  switch (actId) {
-    case 'setup': return 'setup';
-    case 'grill':
-    case 'grill-me': return 'glossary';
-    case 'handoff':
-    case 'prototype': return 'prototype';
-    case 'to-spec': return 'spec';
-    case 'to-tickets': return 'tickets';
-    case 'implement':
-    case 'implement-spec': return 'build';
-    case 'retro':
-    case 'retro-a':
-    case 'retro-b': return 'retro';
-    case 'wait-what': return 'obs-jargon';
-    case 'triage': return 'obs-triage';
-    case 'diagnose': return 'obs-bug';
-    case 'arch': return 'obs-arch';
-    case 'research': return 'obs-research';
-    case 'questionnaire': return 'obs-questionnaire';
-    case 'wayfinder': return 'obs-wayfinder';
-    case 'wizard': return 'obs-wizard';
-    default: return 'build';
+  try {
+    if (GAME_RULES.status(st) !== 'playing') return null;
+    // Dry-run view model generation so incomplete/corrupt saves never throw during boot render!
+    getViewModel(st);
+  } catch {
+    return null;
   }
+  return st;
 }
 
-function computeLayout() {
-  const w = Math.round(document.documentElement.clientWidth || window.innerWidth);
-  const safeBottom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tg-safe-bottom')) || 0;
-  const viewH = Math.round(
-    (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tg-vh')) || window.innerHeight) - safeBottom
-  );
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const phone = w <= 720;
-  const compactPhone = phone && viewH <= 640;
-  const shortScreen = !phone && viewH <= 540;
-  const wideScreen = !phone && w >= 1560;
-
-  const pad = phone ? 6 : 12;
-  const mastH = Math.max(phone ? 86 : 58, Math.ceil(ui.mast.offsetHeight || 0));
-  const topBarH = (phone ? 6 : 10) + mastH;
-
-  const S = kernel.S;
-  const m = S && S.mission ? S.mission : { multiTicket: true, uiFog: false };
-  const obsCount = S && S.mission ? getStageObstacles(S).length : 0;
-
-  let stageY;
-  let stageH;
-  let cardsBox;
-  let phaseBox;
-  let totalH = viewH;
-
-  if (phone) {
-    // Stack #mission-callout and #news cleanly ABOVE the pipeline canvas box so they never cover nodes
-    let cursorY = topBarH + 6;
-    if (!ui.missionBox.hidden) {
-      ui.missionBox.style.top = `${cursorY}px`;
-      cursorY += Math.ceil(ui.missionBox.offsetHeight || 50) + 5;
-    }
-    if (!ui.news.hidden) {
-      ui.news.style.top = `${cursorY}px`;
-      cursorY += Math.ceil(ui.news.offsetHeight || 34) + 5;
-    }
-    stageY = cursorY;
-
-    const legal = G.status() === 'playing' ? G.legalActions() : [];
-    const skillCount = Math.max(1, legal.filter((a) => !BOUNDARY_IDS.has(a.id)).length);
-    const phaseCount = Math.max(1, legal.filter((a) => BOUNDARY_IDS.has(a.id) && a.id !== 'wait').length);
-    const skillRows = Math.ceil(skillCount / 2);
-
-    const headH = 20;
-    const innerPad = 6;
-    const gap = 8;
-    const cardH = compactPhone ? 104 : 114;
-    const phaseBtnH = 46;
-
-    const cardsH = headH + innerPad * 2 + skillRows * cardH + Math.max(0, skillRows - 1) * gap;
-    // 3 phase buttons in 1 compact row on phone (or 1-2 centered in retro window)
-    const phaseRows = phaseCount > 3 ? 2 : 1;
-    const phaseH = headH + innerPad * 2 + phaseRows * phaseBtnH + Math.max(0, phaseRows - 1) * gap;
-    const deckGap = 8;
-    const deckH = cardsH + phaseH + deckGap;
-
-    const minStageH = obsCount >= 4 ? 204 : (compactPhone ? 168 : 186);
-    const availStageH = viewH - stageY - deckH - pad * 2;
-    stageH = Math.max(minStageH, availStageH);
-
-    const deckY = stageY + stageH + pad;
-    cardsBox = { x: pad, y: deckY, w: w - pad * 2, h: cardsH };
-    phaseBox = { x: pad, y: deckY + cardsH + deckGap, w: w - pad * 2, h: phaseH };
-    totalH = Math.max(viewH, phaseBox.y + phaseBox.h + pad + 8 + safeBottom);
-
-    ui.stage.style.height = `${totalH}px`;
-    ui.canvas.style.height = `${totalH}px`;
-  } else {
-    ui.stage.style.height = '';
-    ui.canvas.style.height = '';
-    const deckH = shortScreen
-      ? Math.max(170, Math.round(viewH * 0.42))
-      : wideScreen
-        ? Math.max(258, Math.min(300, Math.round(viewH * 0.31)))
-        : Math.max(236, Math.min(264, Math.round(viewH * 0.31)));
-    stageY = topBarH + 10;
-    stageH = Math.max(180, viewH - stageY - deckH - pad * 2);
-    ui.missionBox.style.top = `${stageY + 12}px`;
-    ui.news.style.top = `${stageY + 12}px`;
-
-    const deckY = stageY + stageH + pad;
-    const phaseW = shortScreen
-      ? Math.min(280, Math.round(w * 0.30))
-      : wideScreen
-        ? Math.min(300, Math.max(250, Math.round(w * 0.19)))
-        : Math.min(264, Math.max(216, Math.round(w * 0.21)));
-    cardsBox = { x: pad, y: deckY, w: w - pad * 3 - phaseW, h: deckH };
-    phaseBox = { x: cardsBox.x + cardsBox.w + pad, y: deckY, w: phaseW, h: deckH };
-  }
-
-  const stageBox = { x: pad, y: stageY, w: w - pad * 2, h: stageH };
-
-  if (!layout || layout.w !== w || layout.h !== totalH || layout.dpr !== dpr) {
-    ui.canvas.width = Math.round(w * dpr);
-    ui.canvas.height = Math.round(totalH * dpr);
-    palette = readPalette();
-    dirty = true;
-  }
-
-  const sx = stageBox.x;
-  const sy = stageBox.y;
-  const sw = stageBox.w;
-  const sh = stageBox.h;
-  const nodes = {};
-
-  if (phone) {
-    const nh = compactPhone ? 38 : 42;
-    const hasTwoObsRows = obsCount >= 4;
-    if (!m.multiTicket) {
-      // Clean single-row 3-node layout on single-ticket levels (plenty of room for robot below!)
-      const midY = sy + Math.round(sh * (obsCount > 0 ? 0.36 : 0.44));
-      const nw = Math.min(112, Math.round(sw * 0.29));
-      nodes.setup = { x: sx + sw * 0.18, y: midY, w: nw, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
-      nodes.glossary = { x: sx + sw * 0.50, y: midY, w: nw, h: nh, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY' };
-      nodes.build = { x: sx + sw * 0.82, y: midY, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
-      nodes.retro = nodes.build;
-    } else {
-      // Generous vertical separation between Row 1 and Row 2 so robot never overlaps node titles!
-      const row1Y = sy + Math.round(sh * (hasTwoObsRows ? 0.19 : obsCount > 0 ? 0.21 : 0.27));
-      const row2Y = sy + Math.round(sh * (hasTwoObsRows ? 0.52 : obsCount > 0 ? 0.61 : 0.72));
-      const nw = Math.min(112, Math.round(sw * 0.295));
-      if (m.uiFog) {
-        nodes.setup = { x: sx + sw * 0.18, y: row1Y, w: nw, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
-        nodes.glossary = { x: sx + sw * 0.50, y: row1Y, w: nw, h: nh, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY' };
-        nodes.prototype = { x: sx + sw * 0.82, y: row1Y, w: nw, h: nh, label: 'ПРОТОТИП', sub: 'prototype/' };
-        nodes.spec = { x: sx + sw * 0.18, y: row2Y, w: nw, h: nh, label: 'СПЕКА+ШВЫ', sub: 'SPEC' };
-        nodes.tickets = { x: sx + sw * 0.50, y: row2Y, w: nw, h: nh, label: 'ТИКЕТЫ', sub: 'граф срезов' };
-        nodes.build = { x: sx + sw * 0.82, y: row2Y, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
-      } else {
-        // 5 nodes without floating PROTOTYPE: 2 centered on top, 3 on bottom
-        nodes.setup = { x: sx + sw * 0.30, y: row1Y, w: nw * 1.06, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
-        nodes.glossary = { x: sx + sw * 0.70, y: row1Y, w: nw * 1.06, h: nh, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY' };
-        nodes.spec = { x: sx + sw * 0.18, y: row2Y, w: nw, h: nh, label: 'СПЕКА+ШВЫ', sub: 'SPEC' };
-        nodes.tickets = { x: sx + sw * 0.50, y: row2Y, w: nw, h: nh, label: 'ТИКЕТЫ', sub: 'граф срезов' };
-        nodes.build = { x: sx + sw * 0.82, y: row2Y, w: nw, h: nh, label: 'СБОРКА+PR', sub: 'TDD·Ревью' };
-      }
-      nodes.retro = nodes.build;
-    }
-  } else {
-    const midY = sy + Math.round(sh * (m.uiFog ? 0.58 : 0.54));
-    const detourY = sy + Math.round(sh * 0.28);
-    const nw = Math.min(144, Math.round(sw * 0.112));
-    const nh = 68;
-    if (!m.multiTicket) {
-      // Streamlined single-ticket pipeline (no fake SPEC / TICKETS nodes!)
-      nodes.setup = { x: sx + sw * 0.14, y: midY, w: nw * 1.04, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
-      nodes.glossary = { x: sx + sw * 0.40, y: midY, w: nw * 1.12, h: nh + 4, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY+ADR' };
-      nodes.build = { x: sx + sw * 0.68, y: midY, w: nw * 1.12, h: nh + 24, label: 'СБОРКА + PR', sub: 'TDD · Ревью' };
-      nodes.retro = { x: sx + sw * 0.89, y: midY, w: nw * 0.72, h: nh, label: '/retro', sub: 'до /clear' };
-    } else {
-      nodes.setup = { x: sx + sw * 0.085, y: midY, w: nw * 0.92, h: nh, label: 'НАСТРОЙКА', sub: 'docs/agents' };
-      nodes.glossary = { x: sx + sw * 0.27, y: midY, w: nw * 1.04, h: nh + 4, label: 'ГЛОССАРИЙ', sub: 'GLOSSARY+ADR' };
-      if (m.uiFog) {
-        nodes.prototype = { x: sx + sw * 0.405, y: detourY, w: nw * 1.02, h: nh, label: 'ПРОТОТИП', sub: 'prototype/' };
-      }
-      nodes.spec = { x: sx + sw * 0.50, y: midY, w: nw, h: nh, label: 'СПЕКА + ШВЫ', sub: 'SPEC · seams' };
-      nodes.tickets = { x: sx + sw * 0.68, y: midY, w: nw * 1.04, h: nh, label: 'ГРАФ ТИКЕТОВ', sub: 'tracer-bullet' };
-      nodes.build = { x: sx + sw * 0.84, y: midY, w: nw * 0.96, h: nh + 24, label: 'СБОРКА + PR', sub: 'TDD · Ревью' };
-      nodes.retro = { x: sx + sw * 0.945, y: midY, w: nw * 0.58, h: nh, label: '/retro', sub: 'до /clear' };
-    }
-  }
-
-  layout = { w, h: totalH, viewH, dpr, phone, compactPhone, shortScreen, wideScreen, stageBox, cardsBox, phaseBox, nodes };
-  return layout;
+function loadSavedCampaign() {
+  const data = loadJson(CAMPAIGN_SAVE_KEY, null);
+  if (!isPlainObject(data) || data.version !== 3) return null;
+  const validState = validateAndMigrateSavedState(data.state);
+  if (!validState) return null;
+  const validEntry = data.levelEntrySnapshot ? validateAndMigrateSavedState(data.levelEntrySnapshot) : null;
+  return {
+    ...data,
+    state: validState,
+    levelEntrySnapshot: validEntry || validState,
+  };
 }
 
-function syncAudioMood() {
-  const S = kernel.S;
-  if (!S) return;
+function clearSavedCampaign() {
+  try {
+    localStorage.removeItem(CAMPAIGN_SAVE_KEY);
+  } catch { /* ignore */ }
+}
+
+function persistCampaign() {
+  if (hasSeedParam || !kernel.S || kernel.S.practiceMode || (kernel.S.run && kernel.S.run.active) || (kernel.S.daily && kernel.S.daily.active) || (kernel.S.boss && kernel.S.boss.active)) return;
   const st = G.status();
-  const smartTension = Math.max(0, (S.tokens - 85) / 65);
-  const stabTension = Math.max(0, (45 - S.stability) / 45);
-  soundEngine.setMood({
-    active: S.repo.configured,
-    glossary: S.repo.glossary,
-    tension: Math.min(1, Math.max(smartTension, stabTension)),
-    retro: Boolean(S.mission && S.mission.retroWindow),
-    stage: S.stage,
-    paused: activeModal !== null,
-    ended: st !== 'playing',
+  if (st === 'won') {
+    clearSavedCampaign();
+    return;
+  }
+  const state = st === 'lost' ? levelEntrySnapshot : G.snapshot();
+  if (!state) return;
+  saveJson(CAMPAIGN_SAVE_KEY, {
+    version: 3,
+    state,
+    levelEntrySnapshot: levelEntrySnapshot || state,
+    hintsUsed,
   });
 }
 
-function spawnParticles(x, y, colors, count = 16, shape = 'square') {
+function startDailyGrill(dateStr = null, { keepDuel = false } = {}) {
+  const targetDate = dateStr ? normalizeDailyDate(dateStr) : getTodayDateStr();
+  if (!keepDuel && !(activeDuelChallenge && activeDuelChallenge.mode === 'daily' && targetDate === normalizeDailyDate(activeDuelChallenge.date))) {
+    activeDuelChallenge = null;
+  }
+  const info = getDailyInfo(targetDate);
+  const rng = makeRng(info.seed);
+  const next = {
+    _rng: rng.state,
+    seed: info.seed,
+    turn: 0,
+    log: [],
+    ...GAME_RULES.makeDailyState(info.dateStr, { rand: () => rng.rand() }, {
+      hideBadgesFromAct1: true,
+    }),
+  };
+  next._rng = rng.state;
+  activeModal = null;
+  activeComic = null;
+  activeTour = null;
+  ui.comicOverlay.hidden = true;
+  ui.tourOverlay.hidden = true;
+  hintData = null;
+  hintsUsed = 0;
+  victoryRecordedForRun = false;
+  G.restore(next);
+  levelEntrySnapshot = G.snapshot();
+  syncDOM();
+}
+
+function startBossFight(customSeed = null) {
+  activeDuelChallenge = null;
+  const s = ((customSeed ?? generateFreshRunSeed()) >>> 0) || 42;
+  const rng = makeRng(s);
+  const next = {
+    _rng: rng.state,
+    seed: s,
+    turn: 0,
+    log: [],
+    ...GAME_RULES.makeBossState(s, { rand: () => rng.rand() }, {
+      hideBadgesFromAct1: meta.hideBadgesFromAct1,
+      campaignSummary: meta.lastCampaignSummary,
+    }),
+  };
+  next._rng = rng.state;
+  saveMeta({ bossUnlocked: true });
+  mattPokeCount = 0;
+  lastBossExchangeSeq = -1;
+  activeModal = null;
+  activeComic = null;
+  activeTour = null;
+  ui.comicOverlay.hidden = true;
+  ui.tourOverlay.hidden = true;
+  hintData = null;
+  hintsUsed = 0;
+  victoryRecordedForRun = false;
+  soundEngine.playCue('boss_round');
+  G.restore(next);
+  levelEntrySnapshot = G.snapshot();
+  syncDOM();
+}
+
+const MATT_POKE_LINES = [
+  'Эй, не тыкай в ментора — я тут вообще-то очки протираю.',
+  'Ещё раз ткнёшь — сам будешь объяснять Денису разницу между /clear и /compact.',
+  'Ого, настойчивый! Ещё два клика — и я надеваю злодейский плащ.',
+  'Последнее предупреждение! Следующий клик открывает секретную арену файтинга!',
+];
+
+function handleMattPortraitPoke(container) {
+  if (!container || activeModal || activeComic || activeTour || G.status() !== 'playing') return;
+  if (kernel.S && kernel.S.boss && kernel.S.boss.active) return;
+  const key = container.dataset.portraitKey || '';
+  if (!key.startsWith('matt:')) return;
+  mattPokeCount += 1;
+  soundEngine.playClick();
+  if (mattPokeCount >= 5) {
+    startBossFight();
+    return;
+  }
+  const line = MATT_POKE_LINES[mattPokeCount - 1] || MATT_POKE_LINES[0];
+  ui.news.dataset.tone = 'tradeoff';
+  renderPortraitInto(ui.newsPortrait, 'matt', mattPokeCount >= 3 ? 'boss' : 'skeptic');
+  ui.newsStamp.textContent = `ПАСХАЛКА · ${mattPokeCount}/5`;
+  ui.newsBark.textContent = mattPokeCount >= 3 ? 'Снимаю очки...' : 'Эй, полегче!';
+  ui.newsConsequence.textContent = line;
+}
+
+function generateFreshRunSeed() {
+  return (((Date.now() & 0xfffff) ^ Math.floor(Math.random() * 0xfffff)) >>> 0) || 101;
+}
+
+function startFreeRun(customSeed = null, personaId = null, { allowDuelPersona = false, keepDuel = false } = {}) {
+  const chosenPersona = personaId || meta.selectedPersona || 'default';
+  const personaObj = PERSONAS.find((p) => p.id === chosenPersona);
+  const unlocked = Boolean(personaObj && isPersonaUnlocked(personaObj));
+  const finalPersonaId = personaObj && (unlocked || allowDuelPersona) ? personaObj.id : 'default';
+  if (unlocked) {
+    saveMeta({ selectedPersona: finalPersonaId });
+  }
+  const s = ((customSeed ?? generateFreshRunSeed()) >>> 0) || 1;
+  if (!keepDuel && !(activeDuelChallenge && activeDuelChallenge.mode === 'run' && Number(s) === Number(activeDuelChallenge.seed) && finalPersonaId === (activeDuelChallenge.personaId || 'default'))) {
+    activeDuelChallenge = null;
+  }
+  const rng = makeRng(s);
+  const next = {
+    _rng: rng.state,
+    seed: s,
+    turn: 0,
+    log: [],
+    ...GAME_RULES.makeRunState(s, { rand: () => rng.rand() }, {
+      hideBadgesFromAct1: meta.hideBadgesFromAct1,
+      personaId: finalPersonaId,
+    }),
+  };
+  next._rng = rng.state;
+  activeModal = null;
+  activeComic = null;
+  activeTour = null;
+  ui.comicOverlay.hidden = true;
+  ui.tourOverlay.hidden = true;
+  hintData = null;
+  hintsUsed = 0;
+  victoryRecordedForRun = false;
+  G.restore(next);
+  levelEntrySnapshot = G.snapshot();
+  syncDOM();
+}
+
+function startFreshCampaign(seed, { incrementRun = false } = {}) {
+  activeDuelChallenge = null;
+  if (kernel.S && Array.isArray(kernel.S.playedScenarios)) {
+    recordPlayedScenarios(kernel.S.playedScenarios);
+  }
+  if (incrementRun) {
+    saveMeta({ campaignRunCount: (Number(meta.campaignRunCount) || 0) + 1 });
+  }
+  clearSavedCampaign();
+  activeModal = null;
+  activeComic = null;
+  hintData = null;
+  hintsUsed = 0;
+  victoryRecordedForRun = false;
+
+  const s = (seed >>> 0) || 1;
+  const rng = makeRng(s);
+  const next = {
+    _rng: rng.state,
+    seed: s,
+    turn: 0,
+    log: [],
+    ...GAME_RULES.makeCampaignState(s, { rand: () => rng.rand() }, {
+      campaignRunCount: meta.campaignRunCount,
+      recentScenarios: meta.recentScenarios,
+      hideBadgesFromAct1: meta.hideBadgesFromAct1,
+    }),
+  };
+  next._rng = rng.state;
+  G.restore(next);
+  levelEntrySnapshot = G.snapshot();
+  persistCampaign();
+  maybeOpenStripForCurrentState();
+}
+
+function resumeSavedCampaign() {
+  const saved = loadSavedCampaign();
+  if (!saved) return false;
+  try {
+    activeDuelChallenge = null;
+    activeModal = null;
+    activeComic = null;
+    hintData = null;
+    hintsUsed = Number(saved.hintsUsed) || 0;
+    victoryRecordedForRun = false;
+    levelEntrySnapshot = isPlainObject(saved.levelEntrySnapshot) ? saved.levelEntrySnapshot : saved.state;
+    G.restore(saved.state);
+    setSettings(kernel.S, { hideBadgesFromAct1: Boolean(meta.hideBadgesFromAct1) });
+    syncDOM();
+    return true;
+  } catch {
+    clearSavedCampaign();
+    return false;
+  }
+}
+
+function jumpToStage(stageIndex, customSeed = null) {
+  activeDuelChallenge = null;
+  const idx = Math.max(0, Math.min(STAGE_SLOTS.length - 1, stageIndex));
+  const s = ((customSeed ?? (kernel.S ? kernel.S.seed : initialSeed)) >>> 0) || 1;
+  const rng = makeRng(s);
+  const next = {
+    _rng: rng.state,
+    seed: s,
+    turn: 0,
+    log: [],
+    ...GAME_RULES.makeLevelState(s, idx, { rand: () => rng.rand() }, {
+      campaignRunCount: meta.campaignRunCount,
+      recentScenarios: meta.recentScenarios,
+      hideBadgesFromAct1: meta.hideBadgesFromAct1,
+    }),
+  };
+  next._rng = rng.state;
+  activeModal = null;
+  activeComic = null;
+  hintData = null;
+  hintsUsed = 0;
+  victoryRecordedForRun = false;
+  G.restore(next);
+  levelEntrySnapshot = G.snapshot();
+}
+
+function campaignProgressStage() {
+  const saved = loadSavedCampaign();
+  const savedNum = saved ? saved.state.mission.num : 0;
+  const S = kernel.S;
+  const liveNum = S && !S.practiceMode && G.status() !== 'won' ? S.mission.num : 0;
+  return Math.max(savedNum, liveNum);
+}
+
+function requestFreshCampaign(seed, opts = {}) {
+  const num = campaignProgressStage();
+  if (num <= 1 || G.status() === 'won') {
+    startFreshCampaign(seed, opts);
+    return;
+  }
+  pendingConfirm = () => startFreshCampaign(seed, opts);
+  ui.confirmText.textContent = t('confirmNewCampaign', { n: num });
+  setModal('confirm');
+}
+
+// =========================================================
+// COMIC STRIPS (5 MILESTONES, ANTI-BOREDOM RULES)
+// =========================================================
+const EPILOGUE_PANEL3_ART = {
+  architect: 'assets/cutscenes/strip_victory_epilogue-p3-architect.webp',
+  night_sprinter: 'assets/cutscenes/strip_victory_epilogue-p3-night_sprinter.webp',
+  adrenaline_firefighter: 'assets/cutscenes/strip_victory_epilogue-p3-adrenaline_firefighter.webp',
+  king_of_duct_tape: 'assets/cutscenes/strip_victory_epilogue-p3-king_of_duct_tape.webp',
+};
+
+function buildComicPanels(stripId, archetypeId = 'architect') {
+  const stripDict = dict.strips && dict.strips[stripId];
+  if (!stripDict) return null;
+  const panels = (stripDict.panels || []).map((p) => ({
+    ...p,
+    imgUrl: `assets/cutscenes/${stripId}-p${p.num}.webp`,
+  }));
+  if (stripId === 'strip_victory_epilogue' && stripDict.endings) {
+    const endKey = stripDict.endings[archetypeId] ? archetypeId : 'architect';
+    const ep = stripDict.endings[endKey];
+    panels.push({
+      ...ep,
+      imgUrl: EPILOGUE_PANEL3_ART[endKey] || EPILOGUE_PANEL3_ART.architect,
+    });
+  }
+  return {
+    stripId,
+    title: stripDict.title || stripId,
+    day: stripDict.day || '',
+    panels,
+  };
+}
+
+function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false } = {}) {
+  const data = buildComicPanels(stripId, archetypeId);
+  if (!data || !data.panels.length) return;
+  unlockStrip(stripId);
+  activeComic = {
+    ...data,
+    archetypeId,
+    isRewatch,
+    currentIdx: isRewatch ? data.panels.length - 1 : 0,
+  };
+  soundEngine.playCue('comic');
+  renderComicOverlay();
+  syncAudioMood();
+  syncDialogFocusAndInert();
+}
+
+function closeComicStrip() {
+  if (!activeComic) return;
+  const closedStripId = activeComic.stripId;
+  const wasRewatch = Boolean(activeComic.isRewatch);
+  markStripSeen(closedStripId);
+  activeComic = null;
+  ui.comicOverlay.hidden = true;
+  syncAudioMood();
+  syncDOM();
+  if (closedStripId === 'strip_act1_open' && !wasRewatch) {
+    maybeAutoStartTour();
+  }
+}
+
+// =========================================================
+// INTERACTIVE 4-STEP SPOTLIGHT TOUR (MATT)
+// =========================================================
+function getTourSteps() {
+  if (Array.isArray(dict.tourSteps) && dict.tourSteps.length > 0) {
+    return dict.tourSteps;
+  }
+  return [
+    {
+      target: '#mission-callout',
+      title: '1. Задача и пошаговые ходы',
+      text: 'Ты ведёшь задачу от идеи до релиза по шагам. Здесь команда приносит проблему — читай, что болит. В Акте 1 есть теги, дальше — без них.',
+    },
+    {
+      target: '#shift-pill',
+      title: '2. Дневная и Ночная смена',
+      text: 'Днём ты прожариваешь смысл и кладёшь план на Полку. Как план готов, включается Ночная смена — Бот и субагенты собирают код.',
+    },
+    {
+      target: '#board',
+      title: '3. Контекст Бота и Полка репо',
+      text: 'В блоке «Контекст Бота» — память чата (выше 100k Бот устаёт, /clear смывает в 0k). В «Полке репо» — файлы, которые переживут /clear.',
+    },
+    {
+      target: '#mast',
+      title: '4. Ресурсы и помощь Мэтта',
+      text: 'Следи за Умной зоной (до 100k), Здоровьем репо и Часами. Запутаешься — жми «Спросить Мэтта» (P) или «Правила ?», сами советы не всплывают.',
+    },
+    {
+      target: '#objects',
+      title: '5. Твои ходы: карты и /clear',
+      text: 'На карте цена в токенах и часах; нажми «?» — увидишь правило. Рядом — /clear и переходы. Первая ошибка на Этапе 1 бесплатна!',
+    },
+  ];
+}
+
+function maybeAutoStartTour() {
+  if (activeTour || activeComic || activeModal) return;
+  if (fastMode || query.has('level') || query.get('mode') === 'run' || query.get('mode') === 'daily' || isTourSeen()) return;
+  const S = kernel.S;
+  if (!S || (S.run && S.run.active) || (S.daily && S.daily.active)) return;
+  const view = getViewModel(S);
+  if (view.campaign.practiceMode || meta.campaignRunCount > 0 || view.campaign.stageNum !== 1) return;
+  startSpotlightTour();
+}
+
+function startSpotlightTour() {
+  const steps = getTourSteps();
+  if (!steps.length) return;
+  hideCardInfo();
+  activeModal = null;
+  activeTour = { steps, currentIdx: 0 };
+  syncDOM();
+  renderTourStep();
+  ui.tourNext.focus();
+}
+
+function closeSpotlightTour() {
+  if (!activeTour) return;
+  markTourSeen();
+  activeTour = null;
+  ui.tourOverlay.hidden = true;
+  syncAudioMood();
+  syncDOM();
+}
+
+function advanceTourStep(delta = 1) {
+  if (!activeTour) return;
+  const next = activeTour.currentIdx + delta;
+  if (next < 0) return;
+  if (next >= activeTour.steps.length) {
+    closeSpotlightTour();
+    return;
+  }
+  activeTour.currentIdx = next;
+  soundEngine.playClick();
+  renderTourStep();
+}
+
+function positionTourElements() {
+  if (!activeTour) return;
+  const step = activeTour.steps[activeTour.currentIdx];
+  const target = step ? document.querySelector(step.target) : null;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const pad = 6;
+
+  let r = { top: vh * 0.25, left: 16, width: vw - 32, height: 120, bottom: vh * 0.25 + 120, right: vw - 16 };
+  if (target) {
+    r = target.getBoundingClientRect();
+  }
+
+  const spotTop = Math.max(4, Math.min(vh - 40, r.top - pad));
+  const spotLeft = Math.max(4, Math.min(vw - 40, r.left - pad));
+  const spotRight = Math.min(vw - 4, r.right + pad);
+  const spotBottom = Math.min(vh - 4, r.bottom + pad);
+  const spotW = Math.max(36, spotRight - spotLeft);
+  const spotH = Math.max(36, spotBottom - spotTop);
+
+  ui.tourSpotlight.style.top = `${Math.round(spotTop)}px`;
+  ui.tourSpotlight.style.left = `${Math.round(spotLeft)}px`;
+  ui.tourSpotlight.style.width = `${Math.round(spotW)}px`;
+  ui.tourSpotlight.style.height = `${Math.round(spotH)}px`;
+
+  // Measure card and position safely inside viewport
+  const cardW = Math.min(410, vw - 16);
+  const cardH = Math.min(vh - 16, ui.tourCard.offsetHeight || 195);
+  let cardLeft = spotLeft + spotW / 2 - cardW / 2;
+  cardLeft = Math.max(8, Math.min(vw - cardW - 8, cardLeft));
+
+  let cardTop;
+  if (spotBottom + 14 + cardH <= vh - 8) {
+    cardTop = spotBottom + 14;
+  } else if (spotTop - 14 - cardH >= 8) {
+    cardTop = spotTop - 14 - cardH;
+  } else {
+    // Tall highlighted area (e.g. #board): dock safely inside viewport bottom
+    cardTop = Math.max(8, vh - cardH - 10);
+  }
+
+  ui.tourCard.style.left = `${Math.round(cardLeft)}px`;
+  ui.tourCard.style.top = `${Math.round(cardTop)}px`;
+}
+
+function renderTourStep() {
+  if (!activeTour) {
+    ui.tourOverlay.hidden = true;
+    return;
+  }
+  const step = activeTour.steps[activeTour.currentIdx];
+  const total = activeTour.steps.length;
+  const cur = activeTour.currentIdx;
+
+  ui.tourOverlay.hidden = false;
+  renderPortraitInto(ui.tourPortrait, 'matt', 'explain');
+  ui.tourCounter.textContent = t('tourStepOf', { n: cur + 1, total });
+  ui.tourTitle.textContent = step.title;
+  ui.tourText.textContent = step.text;
+  ui.tourPrev.disabled = cur <= 0;
+  ui.tourNext.textContent = cur >= total - 1 ? t('tourDone') : t('tourNext');
+
+  const target = document.querySelector(step.target);
+  if (target && window.innerWidth <= 900 && typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+  positionTourElements();
+  syncAudioMood();
+  syncDialogFocusAndInert();
+}
+
+function advanceComicPanel(delta = 1) {
+  if (!activeComic) return;
+  const next = activeComic.currentIdx + delta;
+  if (next < 0) return;
+  if (next >= activeComic.panels.length) {
+    closeComicStrip();
+    return;
+  }
+  activeComic.currentIdx = next;
+  if (activeComic.stripId === 'strip_boss_matt_twist' && next === activeComic.panels.length - 1) {
+    soundEngine.playCue('twist_crown');
+  } else {
+    soundEngine.playCue('comic');
+  }
+  renderComicOverlay();
+  syncAudioMood();
+}
+
+function maybeOpenStripForCurrentState() {
+  const S = kernel.S;
+  if (!S || (S.run && S.run.active) || (S.daily && S.daily.active)) return;
+  const view = getViewModel(S);
+  const strip = view.campaign.activeStrip;
+  if (!strip || !strip.id) return;
+  unlockStrip(strip.id);
+
+  // Strict anti-boredom auto-show rules: ONLY on first playthrough (checked against run's starting campaignRunCount, F4),
+  // never in practice, Free Run, Daily Grill, or fast mode!
+  if (view.campaign.practiceMode) return;
+  if (fastMode || query.has('level') || query.get('mode') === 'run' || query.get('mode') === 'daily') return;
+  const runStartCount = Number(view.campaign.campaignRunCount ?? S.campaignRunCount ?? 0) || 0;
+  if (runStartCount > 0) return;
+  if (seenStrips.has(strip.id)) return;
+
+  const arch = view.campaign.epilogue ? view.campaign.epilogue.id : 'architect';
+  openComicStrip(strip.id, { archetypeId: arch, isRewatch: false });
+}
+
+function renderComicOverlay() {
+  if (!activeComic) {
+    ui.comicOverlay.hidden = true;
+    return;
+  }
+  ui.comicOverlay.hidden = false;
+  ui.comicDay.textContent = activeComic.day;
+  ui.comicTitle.textContent = activeComic.title;
+  const total = activeComic.panels.length;
+  const cur = activeComic.currentIdx;
+  ui.comicCounter.textContent = t('comicPanelOf', { n: cur + 1, total });
+  ui.comicPrev.disabled = cur <= 0;
+  ui.comicNext.textContent = cur >= total - 1 ? t('comicFinish') : t('comicNext');
+
+  ui.comicPanels.innerHTML = '';
+  ui.comicPanels.dataset.count = String(total);
+  activeComic.panels.forEach((panel, idx) => {
+    const card = document.createElement('article');
+    card.className = 'comic-panel';
+    if (idx === cur) card.classList.add('is-active');
+    else if (idx > cur) card.classList.add('is-future');
+
+    const art = document.createElement('div');
+    art.className = 'comic-art-box';
+    const numBadge = document.createElement('span');
+    numBadge.className = 'comic-panel-num';
+    numBadge.textContent = String(idx + 1);
+    art.appendChild(numBadge);
+
+    if (panel.slug) {
+      const slugBox = document.createElement('span');
+      slugBox.className = 'comic-slug-box';
+      slugBox.textContent = panel.slug;
+      art.appendChild(slugBox);
+    }
+
+    if (failedAssetUrls.has(panel.imgUrl)) {
+      const wrap = document.createElement('div');
+      wrap.style.width = '100%';
+      wrap.style.height = '100%';
+      wrap.innerHTML = makePanelFallbackSvg(panel);
+      art.appendChild(wrap);
+    } else {
+      const img = document.createElement('img');
+      img.src = panel.imgUrl;
+      img.alt = panel.caption || activeComic.title;
+      img.decoding = 'async';
+      img.onerror = () => {
+        failedAssetUrls.add(panel.imgUrl);
+        img.remove();
+        const wrap = document.createElement('div');
+        wrap.style.width = '100%';
+        wrap.style.height = '100%';
+        wrap.innerHTML = makePanelFallbackSvg(panel);
+        art.appendChild(wrap);
+      };
+      art.appendChild(img);
+    }
+
+    if (panel.sfx) {
+      const sfxEl = document.createElement('span');
+      sfxEl.className = 'comic-sfx-burst';
+      sfxEl.setAttribute('aria-hidden', 'true');
+      sfxEl.textContent = panel.sfx;
+      art.appendChild(sfxEl);
+    }
+
+    const bubblesWrap = document.createElement('div');
+    bubblesWrap.className = 'comic-bubbles';
+    (panel.bubbles || []).forEach((b, bIdx) => {
+      const bub = document.createElement('div');
+      const tailPos = b.tail || 'left';
+      bub.className = `speech-bubble speaker-${b.speaker}${bIdx === 0 ? ` has-tail tail-${tailPos}` : ''}`;
+      const body = document.createElement('div');
+      body.className = 'bubble-content';
+      const speakerLabel = b.role
+        ? `${t('speaker_' + b.speaker)} · ${b.role}`
+        : t('speaker_' + b.speaker);
+      body.innerHTML =
+        `<span class="bubble-speaker">${escapeHtml(speakerLabel)}</span>`
+        + `<p class="bubble-text">${escapeHtml(b.text)}</p>`;
+      bub.append(body);
+      bubblesWrap.appendChild(bub);
+    });
+
+    card.append(art, bubblesWrap);
+    ui.comicPanels.appendChild(card);
+  });
+  const activePanelEl = ui.comicPanels.querySelector('.comic-panel.is-active');
+  if (activePanelEl && typeof activePanelEl.scrollIntoView === 'function') {
+    activePanelEl.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  }
+}
+
+// =========================================================
+// LIGHTWEIGHT CONFETTI & STAGE VFX CANVAS
+// =========================================================
+const fxCtx = ui.canvas.getContext('2d');
+const particles = [];
+let confettiTimer = 0;
+let lastFrameTs = 0;
+
+function spawnBurst(colors, count = 18) {
   if (reducedMotion.matches || fastMode) return;
-  const list = Array.isArray(colors) ? colors : [colors];
+  const w = window.innerWidth;
+  const h = window.innerHeight;
   for (let i = 0; i < count; i++) {
-    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-    const speed = 85 + Math.random() * 145;
-    anim.particles.push({
-      x, y,
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+    const speed = 90 + Math.random() * 170;
+    particles.push({
+      x: w * 0.5,
+      y: h * 0.42,
       vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 65,
-      size: 5 + Math.random() * 6,
-      color: list[i % list.length],
+      vy: Math.sin(angle) * speed - 90,
+      size: 6 + Math.random() * 6,
+      color: colors[i % colors.length],
       life: 0,
-      maxLife: 480 + Math.random() * 340,
+      maxLife: 560 + Math.random() * 340,
       rot: Math.random() * Math.PI,
       vrot: (Math.random() - 0.5) * 10,
-      shape: i % 3 === 0 ? 'star' : shape,
     });
   }
 }
 
-function addPopup(x, y, text, bg, color = palette['on-accent']) {
+function triggerStackFx(className) {
   if (reducedMotion.matches || fastMode) return;
-  anim.popups.push({
-    x, y, text, bg, color,
-    elapsed: 0, dur: 920,
-    rot: (Math.random() - 0.5) * 0.22,
+  ui.stackSpace.classList.remove('fx-clear', 'fx-compact', 'fx-tornado');
+  void ui.stackSpace.offsetWidth;
+  ui.stackSpace.classList.add(className);
+  setTimeout(() => ui.stackSpace.classList.remove(className), 520);
+}
+
+function renderFxCanvas(now) {
+  const dt = lastFrameTs ? Math.min(64, now - lastFrameTs) : 16;
+  lastFrameTs = now;
+
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const tw = Math.round(w * dpr);
+  const th = Math.round(h * dpr);
+  if (ui.canvas.width !== tw || ui.canvas.height !== th) {
+    ui.canvas.width = tw;
+    ui.canvas.height = th;
+  }
+
+  fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fxCtx.clearRect(0, 0, w, h);
+
+  if (!reducedMotion.matches && !fastMode && G.status() === 'won' && !activeComic) {
+    confettiTimer += dt;
+    if (confettiTimer > 110) {
+      confettiTimer = 0;
+      const colors = ['#ffe174', '#842950', '#20584d', '#e3a94b', '#fff5cc'];
+      for (let i = 0; i < 2; i++) {
+        particles.push({
+          x: Math.random() * w,
+          y: -10,
+          vx: (Math.random() - 0.5) * 80,
+          vy: 110 + Math.random() * 110,
+          size: 7 + Math.random() * 5,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          life: 0,
+          maxLife: 2400,
+          rot: Math.random() * Math.PI,
+          vrot: (Math.random() - 0.5) * 8,
+        });
+      }
+    }
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life += dt;
+    p.x += (p.vx * dt) / 1000;
+    p.y += (p.vy * dt) / 1000;
+    p.vy += (280 * dt) / 1000;
+    p.rot += (p.vrot * dt) / 1000;
+    if (p.life >= p.maxLife) {
+      particles.splice(i, 1);
+      continue;
+    }
+    const alpha = Math.max(0, 1 - p.life / p.maxLife);
+    fxCtx.save();
+    fxCtx.globalAlpha = alpha;
+    fxCtx.translate(p.x, p.y);
+    fxCtx.rotate(p.rot);
+    fxCtx.fillStyle = p.color;
+    fxCtx.strokeStyle = '#241f3a';
+    fxCtx.lineWidth = 1.5;
+    fxCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+    fxCtx.strokeRect(-p.size / 2, -p.size / 2, p.size, p.size);
+    fxCtx.restore();
+  }
+
+  // Keep __GA_ART_STAGE__ updated for harness compatibility
+  const S = kernel.S;
+  if (S) {
+    const rect = ui.botPortrait.getBoundingClientRect();
+    window.__GA_ART_STAGE__ = {
+      version: 1,
+      actors: [{
+        id: 'agent-bot',
+        x: Math.round(rect.left + rect.width / 2),
+        y: Math.round(rect.top + rect.height / 2),
+        w: Math.round(rect.width || 58),
+        h: Math.round(rect.height || 58),
+        pose: S.botEmotion || 'smart',
+        visible: true,
+      }],
+    };
+  }
+
+  requestAnimationFrame(renderFxCanvas);
+}
+
+// =========================================================
+// AUDIO MOOD & SFX CUES
+// =========================================================
+function syncAudioMood() {
+  const S = kernel.S;
+  if (!S) return;
+  const st = G.status();
+  const isBoss = Boolean(S.boss && S.boss.active);
+  const isRun = Boolean(S.run && S.run.active);
+  const isDaily = Boolean(S.daily && S.daily.active);
+  const smartTension = isBoss ? 0 : Math.max(0, (S.contextK - 90) / 60);
+  const healthTension = isBoss ? 0 : Math.max(0, (45 - S.repoHealth) / 45);
+  const isTwistComic = Boolean(activeComic && activeComic.stripId === 'strip_boss_matt_twist');
+  const reading = Boolean(
+    (!isTwistComic && activeComic !== null)
+    || activeTour !== null
+    || (activeModal !== null && activeModal !== 'menu')
+  );
+
+  soundEngine.setMood({
+    mode: isBoss ? 'boss' : isDaily ? 'daily' : isRun ? 'run' : 'campaign',
+    act: (S.mission && S.mission.act) || 1,
+    stage: S.stage || 0,
+    shift: S.shift || 'day',
+    zone: (S.zone && S.zone.id) || 'smart',
+    tension: Math.min(1, Math.max(smartTension, healthTension)),
+    active: Boolean(S.shelf && S.shelf.docsAgents),
+    glossary: Boolean(S.shelf && S.shelf.glossary),
+    retro: Boolean(S.mission && S.mission.retroWindow),
+    runPhase: isRun ? (S.run.phase || 'stage') : 'stage',
+    runDay: isRun ? (S.run.day || 1) : 0,
+    overtimeDay: isRun ? (S.run.overtimeDay || 0) : 0,
+    bossPhase: isBoss ? (S.boss.phase || 1) : 0,
+    bossSuperReady: isBoss && S.boss.superCharge >= 100,
+    bossHpRatio: isBoss ? (S.boss.bossHp / Math.max(1, S.boss.bossMaxHp)) : 1,
+    twistComic: isTwistComic,
+    twistPanel: isTwistComic ? (activeComic.currentIdx || 0) : 0,
+    reading,
+    paused: activeModal === 'menu',
+    ended: st !== 'playing',
+    outcome: st,
   });
 }
 
-function addShockwave(x, y, color, maxR = 96) {
-  if (reducedMotion.matches || fastMode) return;
-  anim.shockwaves.push({ x, y, elapsed: 0, dur: 420, maxR, color });
-}
-
-function comicSFXWord(actId, ok, notice) {
-  if (!ok) {
-    if (notice === 'smartZoneOverflow') return 'ПЕРЕГРЕВ!';
-    return 'БЗЗЗ!';
+function cueKindForOutcome(view, actId) {
+  if (view.boss && view.boss.active) {
+    const ex = view.boss.lastExchange;
+    if (view.status === 'won' || (ex && ex.kind === 'ko')) return 'boss_ko';
+    if (view.status === 'lost') return 'lost';
+    if (ex && ex.kind === 'super') return 'boss_super';
+    if (ex && ex.kind === 'guard') return 'boss_guard';
+    if (ex && (ex.kind === 'hit' || ex.kind === 'trap')) return 'boss_hurt';
+    return 'boss_hit';
   }
-  switch (actId) {
-    case 'setup': return 'ЩЁЛК!';
-    case 'grill': return 'ЭВРИКА!';
-    case 'handoff': return 'ВЖУХ!';
-    case 'prototype': return 'БОИНГ!';
-    case 'to-spec': return 'КЛАЦ!';
-    case 'to-tickets': return 'ЧЁТКО!';
-    case 'clear': return 'СВЕЖО 0k!';
-    case 'compact': return 'СЖАТО!';
-    case 'implement':
-    case 'implement-spec': return 'БАМ! PR!';
-    case 'retro':
-    case 'retro-a':
-    case 'retro-b': return 'АПГРЕЙД!';
-    case 'triage':
-    case 'diagnose':
-    case 'arch': return 'ЧИСТО!';
-    case 'wait-what': return 'ЯСНО!';
-    case 'research': return 'ФАКТЫ 8k!';
-    case 'questionnaire': return 'АНКЕТА!';
-    case 'wayfinder': return 'МАРШРУТ!';
-    case 'wizard': return 'МАСТЕР.SH!';
-    default: return '';
-  }
-}
-
-function cueKindForOutcome(S, actId) {
-  if (G.status() === 'won') return 'won';
-  if (G.status() === 'lost') return 'lost';
-  if (!S.ok) return S.lastNotice === 'smartZoneOverflow' ? 'overflow' : 'miss';
+  if (actId === 'enter_overtime') return 'overtime';
+  if (view.status === 'won') return 'won';
+  if (view.status === 'lost') return 'lost';
+  if (view.feedback.notice === 'tacticalTornado') return 'tornado';
+  if (view.feedback.notice === 'reviewBounced') return 'bounce';
+  if (!view.feedback.ok) return 'miss';
   if (actId === 'setup') return 'setup';
-  if (actId === 'grill' || actId === 'wayfinder') return 'glossary';
+  if (actId === 'grill' || actId === 'grill-me' || actId === 'wayfinder') return 'glossary';
   if (actId === 'handoff' || actId === 'research') return 'handoff';
+  if (actId === 'subagent') return 'subagent';
   if (actId === 'prototype' || actId === 'wizard') return 'prototype';
   if (actId === 'to-spec' || actId === 'to-tickets' || actId === 'questionnaire') return 'tickets';
   if (actId === 'clear' || actId === 'wait-what') return 'clear';
   if (actId === 'compact') return 'compact';
   if (actId === 'triage' || actId === 'diagnose' || actId === 'arch') return 'onramp';
-  if (actId === 'retro' || actId === 'retro-a' || actId === 'retro-b') return 'retro';
+  if (actId === 'retro-a' || actId === 'retro-b' || actId === 'retro-log') return 'retro';
   if (actId === 'wait') return 'wait';
-  if (S.lastCascade && S.lastCascade.length >= 3) return 'cascade';
+  if (view.feedback.cascade && view.feedback.cascade.length >= 2) return 'cascade';
   return 'good';
 }
 
-function robotAnchorForNode(node) {
-  const isObstacle = node && typeof node.id === 'string' && node.id.startsWith('obs-');
-  if (layout.phone) {
-    // Sit neatly beside/below without overlapping row 2 node titles
-    const isRow2 = layout.nodes.spec && Math.abs(node.y - layout.nodes.spec.y) < 12;
-    if (isObstacle) {
-      return { x: node.x, y: node.y - node.h * 0.5 - 16 };
-    }
-    if (isRow2) {
-      return { x: node.x, y: node.y - node.h * 0.5 - 15 };
-    }
-    return { x: node.x, y: node.y + node.h * 0.5 + 16 };
-  }
-  const offset = 26;
-  return {
-    x: node.x,
-    y: isObstacle ? (node.y - node.h * 0.5 - offset - 8) : (node.y + node.h * 0.5 + offset),
-  };
+// =========================================================
+// CARD TOOLTIP (HOVER + CLICK-PIN SEPARATION) & MOBILE TOAST
+// =========================================================
+let infoOwner = null;
+let infoPinned = false;
+let suppressHoverUntilMove = false;
+let lastPointerX = null;
+let lastPointerY = null;
+let mobileToastTimer = null;
+
+function isTouchPrimary() {
+  return matchMedia('(hover: none), (pointer: coarse)').matches;
 }
 
-function triggerMoveVisuals(S, actId, prevStab, sourceEl) {
-  if (!layout) computeLayout();
-  const nodeId = targetNodeForAction(actId);
-  const node = resolveNode(S, nodeId);
-  const anchor = robotAnchorForNode(node);
-
-  if (!reducedMotion.matches && !fastMode && sourceEl) {
-    const r = sourceEl.getBoundingClientRect();
-    const scrollY = window.scrollY || 0;
-    anim.projectile = {
-      fromX: r.left + r.width / 2,
-      fromY: r.top + scrollY + r.height / 2,
-      toX: node.x,
-      toY: node.y,
-      elapsed: 0,
-      dur: 210,
-      color: S.ok ? palette.accent : palette.danger,
-      label: t(`act_${actId}_cmd`),
-    };
-  }
-
-  anim.robotFromX = anim.robotX;
-  anim.robotFromY = anim.robotY;
-  anim.robotToX = anchor.x;
-  anim.robotToY = anchor.y;
-  anim.moveElapsed = fastMode || reducedMotion.matches ? anim.moveDur : 0;
-  anim.landElapsed = fastMode || reducedMotion.matches ? 999 : 0;
-  anim.trail = [];
-  if (fastMode || reducedMotion.matches) {
-    anim.robotX = anim.robotToX;
-    anim.robotY = anim.robotToY;
-  }
-
-  anim.popNodeId = nodeId;
-  anim.popElapsed = 0;
-  anim.stampText = S.lastStamp || '';
-  anim.stampOk = Boolean(S.ok);
-  anim.stampElapsed = 0;
-
-  const sfxWord = comicSFXWord(actId, S.ok, S.lastNotice);
-  const stabDelta = S.stability - prevStab;
-
-  if (!S.ok) {
-    anim.shakeElapsed = 0;
-    addShockwave(node.x, node.y, palette.danger, 108);
-    spawnParticles(anim.robotToX, anim.robotToY - 12, [palette.danger, palette.ink, palette.surface], 20);
-    if (sfxWord) addPopup(node.x + 28, node.y - 36, sfxWord, palette.danger);
-    if (stabDelta < 0) addPopup(node.x - 32, node.y - 14, `${stabDelta}% Глубина`, palette.ink, palette.surface);
-  } else {
-    anim.happyElapsed = 0;
-    addShockwave(node.x, node.y, S.lastCascade.length ? palette.success : palette.accent, 96);
-    spawnParticles(node.x, node.y, [palette.success, palette.surface, palette.accent, palette['on-accent']], 18);
-    if (sfxWord) addPopup(node.x + 26, node.y - 36, sfxWord, palette.accent);
-    if (stabDelta > 0) addPopup(node.x - 36, node.y - 16, `+${stabDelta}% Глубина`, palette.success);
-  }
-
-  if (S.ok && (actId === 'clear' || actId === 'wait-what')) anim.clearWaveElapsed = 0;
-  if (S.ok && actId === 'compact') anim.compactElapsed = 0;
-  if (S.ok && actId === 'handoff') {
-    anim.handoffElapsed = 0;
-    anim.handoffDir = S.lastHandoffDir || 'out';
-  }
-  if (S.ok && (actId === 'retro' || actId === 'retro-a' || actId === 'retro-b')) anim.retroFlyElapsed = 0;
-  if (S.ok && actId === 'grill') anim.glossaryBurstElapsed = 0;
-  if (S.lastCascade && S.lastCascade.length >= 3) {
-    anim.cascadeElapsed = 0;
-    anim.cascadeCount = actId === 'implement-spec' ? 3 : 1;
-    spawnParticles(layout.nodes.build.x, layout.nodes.build.y, [palette.success, palette.surface, palette.accent, palette.ground], 28, 'star');
-  }
+function canUseHoverTooltip(e) {
+  if (window.innerWidth <= 780) return false;
+  if (isTouchPrimary() || (e && e.pointerType === 'touch')) return false;
+  if (suppressHoverUntilMove || infoPinned || activeModal || activeTour || activeComic) return false;
+  return true;
 }
 
-function stepAction(id, sourceEl = null) {
-  if (activeModal !== null || G.status() !== 'playing') return;
-  const prevStab = kernel.S.stability;
-  const prevStage = kernel.S.stage;
-  const prevCleared = kernel.S.stagesCleared;
-  const prevLevelNum = kernel.S.mission ? kernel.S.mission.num : 1;
-  soundEngine.playClick();
-  if (!G.step(id)) return;
-  hintActive = false;
-  hintCountedThisTurn = false;
+function showCardInfo(actId, anchor, { pin = false } = {}) {
+  const when = dict[`learn_${actId}_when`];
+  if (!when) return;
+  const notWhen = dict[`learn_${actId}_not`] || '';
+  const flavorKey = actId === 'diagnose' ? 'diagnosing-bugs' : actId;
+  const flavor = SKILL_FLAVOR[flavorKey] || '';
+  const metaSkill = SKILLS[actId];
+  const cmd = metaSkill ? metaSkill.cmd : t(`act_${actId}_cmd`);
+  const ru = t(`act_${actId}_ru`);
+  const modelNote = metaSkill && metaSkill.modelInvoked
+    ? `<div class="ci-row ci-model"><b>Авто-скилл (model-invoked):</b> агент умеет вызывать сам, но ты можешь сыграть картой вручную.</div>`
+    : '';
+  ui.cardInfo.innerHTML =
+    `<div class="ci-head"><span class="ci-cmd">${escapeHtml(cmd)}</span><span class="ci-ru">${escapeHtml(ru)}</span></div>`
+    + `<div class="ci-row ci-when"><b>${escapeHtml(t('cardInfoWhen'))}</b> ${escapeHtml(when)}</div>`
+    + (notWhen ? `<div class="ci-row ci-not"><b>${escapeHtml(t('cardInfoNot'))}</b> ${escapeHtml(notWhen)}</div>` : '')
+    + modelNote
+    + (flavor ? `<p class="c-info-flavor">${escapeHtml(flavor)}</p>` : '');
+
+  if (infoOwner && infoOwner.classList && infoOwner.classList.contains('c-info-trigger')) {
+    infoOwner.setAttribute('aria-expanded', 'false');
+  }
+  ui.cardInfo.hidden = false;
+  infoOwner = anchor;
+  if (pin) infoPinned = true;
+  if (anchor && anchor.classList && anchor.classList.contains('c-info-trigger')) {
+    anchor.setAttribute('aria-expanded', String(infoPinned));
+  }
+
+  const r = anchor.getBoundingClientRect();
+  const realW = Math.min(320, ui.cardInfo.offsetWidth || 300, window.innerWidth - 16);
+  const realH = ui.cardInfo.offsetHeight || 100;
+  let left = r.left + r.width / 2 - realW / 2;
+  left = Math.max(8, Math.min(window.innerWidth - realW - 8, left));
+  let top = r.top - realH - 10;
+  if (top < 8) top = Math.min(window.innerHeight - realH - 8, r.bottom + 10);
+  top = Math.max(8, Math.min(window.innerHeight - realH - 8, top));
+  ui.cardInfo.style.left = `${Math.round(left)}px`;
+  ui.cardInfo.style.top = `${Math.round(top)}px`;
+}
+
+function hideCardInfo() {
+  if (infoOwner && infoOwner.classList && infoOwner.classList.contains('c-info-trigger')) {
+    infoOwner.setAttribute('aria-expanded', 'false');
+  }
+  ui.cardInfo.hidden = true;
+  infoOwner = null;
+  infoPinned = false;
+}
+
+function showStackHoverPreview(actId) {
+  if (!ui.stackZonePreview || !kernel.S) return;
   const S = kernel.S;
-  const st = G.status();
-  // Only mark level cleared after stage truly advances/completes (never prematurely before /retro!)
-  if (st !== 'lost' && S.stagesCleared > prevCleared) {
-    markLevelCleared(prevLevelNum);
+  if (S.mission && S.mission.retroWindow) {
+    ui.stackZonePreview.hidden = true;
+    return;
   }
-  if (!S.practiceMode && S.stage !== prevStage && st === 'playing') {
-    levelEntrySnapshot = G.snapshot();
+  const addK = GAME_RULES.tokenCost(S, actId);
+  if (!addK || addK <= 0) {
+    ui.stackZonePreview.hidden = true;
+    return;
   }
-  persistCampaign();
-  triggerMoveVisuals(S, id, prevStab, sourceEl);
-  soundEngine.playCue(cueKindForOutcome(S, id));
-  syncAudioMood();
-  dirty = true;
-  syncDOM();
+  const curK = S.contextK || 0;
+  const nextK = Math.min(172, curK + addK);
+  const smartMax = S.smartZoneLimit || 100;
+  const leftPct = Math.min(100, (curK / 172) * 100);
+  const widthPct = Math.max(1.5, ((nextK - curK) / 172) * 100);
+  ui.stackZonePreview.style.left = `${leftPct.toFixed(2)}%`;
+  ui.stackZonePreview.style.width = `${widthPct.toFixed(2)}%`;
+  ui.stackZonePreview.dataset.zone = nextK > 145 ? 'dumb' : (nextK > smartMax ? 'risk' : 'smart');
+  ui.stackZonePreview.hidden = false;
 }
 
-function setNode(parent, tag, cls, text) {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  parent.append(el);
-  return el;
+function clearStackHoverPreview() {
+  if (ui.stackZonePreview) ui.stackZonePreview.hidden = true;
 }
 
-function buildMeters(S) {
-  ui.stats.replaceChildren();
-  const playing = G.status() === 'playing';
-  const overWarn = playing && S.tokens >= 110;
-  const stabWarn = playing && S.stability <= 35;
-  const turnWarn = playing && S.turnsLeft <= 5 && !(S.mission && S.mission.retroWindow);
-
-  const mTok = setNode(ui.stats, 'div', 'measure');
-  mTok.setAttribute('data-ga-meter', 'tokens');
-  mTok.setAttribute('data-ga-min', '0');
-  mTok.setAttribute('data-ga-max', String(S.smartZoneLimit));
-  mTok.setAttribute('data-ga-threshold', String(S.smartZoneLimit));
-  mTok.setAttribute('data-ga-fail', 'above');
-  mTok.setAttribute('data-ga-meter-label', t('meterSmartZone'));
-  mTok.setAttribute('data-ga-level', overWarn ? 'danger' : 'ok');
-  const hTok = setNode(mTok, 'div', 'measure-head');
-  setNode(hTok, 'span', '', layout.phone ? 'Зона' : 'Smart Zone');
-  const vTok = setNode(hTok, 'span', 'measure-val', `${S.tokens}k/${S.smartZoneLimit}k`);
-  if (overWarn) setNode(vTok, 'b', '', layout.phone ? '!' : t('warnLowStab')).setAttribute('data-ga-warning', '');
-  const barTok = setNode(mTok, 'div', 'measure-bar');
-  const fillTok = setNode(barTok, 'div', 'measure-fill' + (overWarn ? ' warn' : ''));
-  fillTok.style.width = `${Math.min(100, Math.round((S.tokens / S.smartZoneLimit) * 100))}%`;
-
-  const mStab = setNode(ui.stats, 'div', 'measure');
-  mStab.setAttribute('data-ga-meter', 'stability');
-  mStab.setAttribute('data-ga-min', '0');
-  mStab.setAttribute('data-ga-max', '100');
-  mStab.setAttribute('data-ga-threshold', '0');
-  mStab.setAttribute('data-ga-fail', 'below');
-  mStab.setAttribute('data-ga-meter-label', t('meterStability'));
-  mStab.setAttribute('data-ga-level', stabWarn ? 'danger' : 'ok');
-  const hStab = setNode(mStab, 'div', 'measure-head');
-  setNode(hStab, 'span', '', layout.phone ? 'Глубина' : 'Глубина модулей');
-  const vStab = setNode(hStab, 'span', 'measure-val', `${S.stability}%`);
-  if (stabWarn) setNode(vStab, 'b', '', layout.phone ? '!' : t('warnLowStab')).setAttribute('data-ga-warning', '');
-  const barStab = setNode(mStab, 'div', 'measure-bar');
-  const fillStab = setNode(barStab, 'div', 'measure-fill' + (stabWarn ? ' warn' : ''));
-  fillStab.style.width = `${S.stability}%`;
-
-  const mTurn = setNode(ui.stats, 'div', 'measure measure-pill');
-  mTurn.setAttribute('data-ga-meter', 'turnsLeft');
-  mTurn.setAttribute('data-ga-min', '0');
-  mTurn.setAttribute('data-ga-max', String(S.turnLimit));
-  mTurn.setAttribute('data-ga-threshold', '0');
-  mTurn.setAttribute('data-ga-fail', 'below');
-  mTurn.setAttribute('data-ga-meter-label', t('meterTurns'));
-  mTurn.setAttribute('data-ga-level', turnWarn ? 'danger' : 'ok');
-  mTurn.textContent = `Ходы: ${S.turnsLeft}`;
-  if (turnWarn) setNode(mTurn, 'b', '', layout.phone ? '!' : t('warnDeadline')).setAttribute('data-ga-warning', '');
-
-  if (S.repo.retroChips.length > 0) {
-    const chipNames = S.repo.retroChips
-      .map((cid) => getRetroUpgradeById(cid))
-      .filter(Boolean)
-      .map((u) => `${u.name}: ${u.effect}`)
-      .join('\n');
-    const retroPill = setNode(
-      ui.stats,
-      'div',
-      'measure measure-retro',
-      layout.phone ? `★${S.repo.retroChips.length}` : `/retro×${S.repo.retroChips.length}`
-    );
-    if (chipNames) retroPill.title = `Активные чипы /retro:\n${chipNames}`;
-  }
-}
-
-function cardFooterInfo(S, actId, recId) {
-  const cost = window.GAME_RULES.tokenCost(S, actId);
-  if (hintActive && actId === recId) {
-    return { text: 'СОВЕТ МЭТТА!', tone: 'go' };
-  }
-  if (cost > 0 && S.tokens + cost > S.smartZoneLimit) {
-    return { text: '⚠ >150k!', tone: 'warn' };
-  }
-  if (actId === 'retro-a' || actId === 'retro-b') {
-    return { text: 'Бесплатный ход · навсегда', tone: 'ok' };
-  }
-  if (actId === 'implement' || actId === 'implement-spec') {
-    return { text: '▸ /tdd · ревью · /pr', tone: 'neutral' };
-  }
-  if (actId === 'wait-what') {
-    const trim = S.repo.retroChips.includes('glossary-lint') ? 26 : 18;
-    return { text: `−${trim}k шума`, tone: 'neutral' };
-  }
-  if (actId === 'research') {
-    return { text: `Субагент (${cost}k)`, tone: 'neutral' };
-  }
-  if (actId === 'questionnaire' || actId === 'wizard') {
-    return { text: 'Человек-в-цикле', tone: 'neutral' };
-  }
-  if (actId === 'wayfinder') {
-    return { text: 'Карта эпика → спека', tone: 'neutral' };
-  }
-  return null;
-}
-
-function renderLevelsModal(S) {
-  if (activeModal !== 'levels') return;
-  const savedCamp = loadSavedCampaign();
-  if (savedCamp && S.practiceMode) {
-    ui.resumeCampaignBtn.hidden = false;
-    ui.resumeCampaignBtn.textContent = t('resumeCampaignBtn', { n: savedCamp.state.mission.num });
-  } else {
-    ui.resumeCampaignBtn.hidden = true;
-  }
-
-  ui.levelsGrid.replaceChildren();
-  const levels = window.GAME_RULES.config.levels || [];
-  levels.forEach((lvl, idx) => {
-    const isCurrent = S.stage === idx;
-    const isCleared = clearedLevels.has(lvl.num);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'ga-button lvl-card' + (isCurrent ? ' current' : '') + (isCleared ? ' cleared' : '');
-    btn.setAttribute('data-level-index', String(idx));
-
-    const left = setNode(btn, 'div', 'lvl-left');
-    setNode(left, 'span', 'lvl-num', String(lvl.num).padStart(2, '0'));
-    const info = setNode(left, 'div', 'lvl-info');
-    setNode(info, 'div', 'lvl-name', t(`lvl_${lvl.id}_short`));
-    setNode(info, 'div', 'lvl-tags', t(`lvl_${lvl.id}_tags`));
-
-    const right = setNode(btn, 'div', 'lvl-right');
-    setNode(right, 'span', 'lvl-stars', '★'.repeat(lvl.difficulty));
-    if (isCurrent || isCleared) {
-      setNode(right, 'span', 'lvl-badge', isCurrent ? 'ТЕКУЩИЙ' : '✓ ПРОЙДЕН');
-    }
-
-    btn.addEventListener('click', () => {
-      soundEngine.playClick();
-      jumpToLevel(idx);
-    });
-    ui.levelsGrid.append(btn);
+function attachHoverTip(el, actId) {
+  el.addEventListener('pointerenter', (e) => {
+    showStackHoverPreview(actId);
+    if (!canUseHoverTooltip(e)) return;
+    showCardInfo(actId, el, { pin: false });
+  });
+  el.addEventListener('pointerleave', () => {
+    clearStackHoverPreview();
+    if (!infoPinned && infoOwner === el) hideCardInfo();
   });
 }
 
-function makeCardSvg(iconName) {
-  const path = ICON_SVG[iconName] || ICON_SVG.spark;
-  return `<svg class="c-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+function hideMobileToast() {
+  clearTimeout(mobileToastTimer);
+  ui.mobileToast.hidden = true;
 }
 
+function maybeShowMobileToast(view) {
+  if (view.boss && view.boss.active) {
+    ui.mobileToast.hidden = true;
+    return;
+  }
+  const newsRect = ui.news.getBoundingClientRect();
+  const newsOffscreen = newsRect.bottom < 24 || newsRect.top > window.innerHeight - 24;
+  if (window.innerWidth > 780 && !newsOffscreen) return;
+
+  const { feedback, resources } = view;
+  const isTradeoff = feedback.notice === 'grillMeStackOnly' || feedback.notice === 'compactSaved';
+  const tone = !feedback.ok ? 'danger' : isTradeoff ? 'tradeoff' : 'success';
+  const safeHealthToast = Math.max(0, Math.min(100, Math.round(Number(resources.repoHealth) || 0)));
+  ui.mobileToast.dataset.tone = tone;
+  ui.mobileToast.innerHTML =
+    `<div class="mtoast-head">`
+    + `<span class="mtoast-stamp">${escapeHtml(feedback.stamp || '')}</span>`
+    + `<span class="mtoast-stats">${escapeHtml(resources.tokensLabel)} · ${safeHealthToast}% · ${escapeHtml(resources.hoursLabel)}</span>`
+    + `</div>`
+    + `<p class="mtoast-text">${escapeHtml(feedback.consequence || (feedback.bark ? feedback.bark.text : ''))}</p>`;
+  ui.mobileToast.hidden = false;
+  clearTimeout(mobileToastTimer);
+  mobileToastTimer = setTimeout(() => { ui.mobileToast.hidden = true; }, 3600);
+}
+
+function syncOutcomeRecords(view) {
+  if (!view || (view.status !== 'won' && view.status !== 'lost')) return;
+  if (victoryRecordedForRun) return;
+  victoryRecordedForRun = true;
+  const isBoss = Boolean(view.boss && view.boss.active);
+  const isDaily = Boolean(view.daily && view.daily.active);
+  const isRun = Boolean(view.run && view.run.active);
+  const eligibleForSRank = view.status === 'won' && (isDaily || isRun || (!isBoss && !view.campaign.practiceMode));
+  if (eligibleForSRank && view.rank && view.rank.rank === 'S') unlockTrophy('s_rank');
+  if (view.trail && (view.trail.onTheEdgeCount || 0) >= 3) unlockTrophy('on_the_edge');
+  if (isBoss) {
+    if (view.status === 'won') {
+      saveMeta({ bossUnlocked: true, bossDefeated: true });
+      unlockStrip('strip_boss_matt_twist');
+      unlockTrophy('boss_ko');
+      if (view.boss.vibecodeTriggered) unlockTrophy('survived_vibecode');
+      if (view.boss.hardcoreQualified) unlockTrophy('no_badges_clear');
+    }
+  } else if (isDaily) {
+    recordDailyOutcome(view.daily, view.status === 'won', view.resources.repoHealth);
+    if (dailyHistory.wins >= 3 || dailyHistory.streak >= 3) unlockTrophy('daily_streak_3');
+  } else if (isRun) {
+    updateRunRecord(view.run, view.status === 'won');
+    if (view.status === 'won') unlockTrophy('run_winner');
+    if ((view.run.completedNodes || []).length >= 8) unlockTrophy('overtime_8');
+  } else if (view.status === 'won') {
+    markStageCleared(view.campaign.stageNum);
+    if (!view.campaign.practiceMode) {
+      recordPlayedScenarios((kernel.S && kernel.S.playedScenarios) || []);
+      const nextSummary = {
+        archetypeId: view.campaign.epilogue ? view.campaign.epilogue.id : 'architect',
+        archetypeTitle: view.campaign.epilogue ? view.campaign.epilogue.title : 'Архитектор чистого репо',
+        tornadoHits: (view.trail && view.trail.tornadoHits) || 0,
+        clearedStages: view.campaign.stagesCleared,
+      };
+      saveMeta({
+        campaignRunCount: (Number(meta.campaignRunCount) || 0) + 1,
+        bossUnlocked: true,
+        lastCampaignSummary: nextSummary,
+      });
+      unlockTrophy('zen_master');
+      if (view.campaign.hardcoreQualified) unlockTrophy('no_badges_clear');
+      if (view.campaign.epilogue && view.campaign.epilogue.id === 'architect') unlockTrophy('architect_pure');
+      if (view.campaign.epilogue && view.campaign.epilogue.id === 'king_of_duct_tape') unlockTrophy('king_duct_tape');
+    }
+  }
+}
+
+function recordCodexFromView(view, actId = '') {
+  const seen = [];
+  if (actId) {
+    if (actId.startsWith('retro')) seen.push('retro');
+    else seen.push(actId);
+  }
+  if (kernel.S && kernel.S.turn > 0) seen.push('continue');
+  for (const a of (view.actions.all || [])) {
+    if (a.id.startsWith('retro')) seen.push('retro');
+    else seen.push(a.id);
+  }
+  if (view.mission && view.mission.retroWindow) seen.push('retro');
+  if (view.synergies && view.synergies.length > 0) seen.push('retro');
+  if (view.feedback && Array.isArray(view.feedback.cascade)) {
+    for (const c of view.feedback.cascade) {
+      if (c === 'tdd' || c === 'code-review' || c === 'pr') seen.push(c);
+    }
+  }
+  markCodexSeen(seen);
+}
+
+// =========================================================
+// ACTION EXECUTION
+// =========================================================
+function isRetroChipSelectionId(actId) {
+  return actId === 'retro-a' || actId === 'retro-b' || actId === 'retro-c' || actId === 'retro-log';
+}
+
+function selectRetroCard(actId, shelfFull) {
+  hideCardInfo();
+  if (shelfFull && isRetroChipSelectionId(actId)) {
+    pendingRetroReplaceChoice = actId;
+    soundEngine.playClick();
+    syncDOM();
+    return;
+  }
+  stepAction(actId);
+}
+
+function stepAction(actIdOrObj, extra = null) {
+  if (activeModal !== null || activeComic !== null || activeTour !== null || G.status() !== 'playing') return;
+  const actId = typeof actIdOrObj === 'string' ? actIdOrObj : (actIdOrObj && actIdOrObj.id);
+  if (!actId) return;
+  suppressHoverUntilMove = true;
+  hideCardInfo();
+  clearStackHoverPreview();
+  pendingRetroReplaceChoice = null;
+  tgHaptic('light');
+  const prevStage = kernel.S.stage;
+  const prevRetro = Boolean(kernel.S.mission && kernel.S.mission.retroWindow);
+  const prevShift = kernel.S.shift;
+  const prevBossPhase = kernel.S.boss && kernel.S.boss.active ? kernel.S.boss.phase : 0;
+  const prevBossSuper = kernel.S.boss && kernel.S.boss.active ? kernel.S.boss.superCharge : 0;
+
+  let payload = actIdOrObj;
+  if (extra && typeof extra === 'object' && Number.isInteger(extra.replaceSlot)) {
+    payload = { id: actId, replaceSlot: extra.replaceSlot };
+  }
+  const ok = G.step(payload);
+  if (!ok) return;
+
+  hintData = null;
+  hintCountedThisTurn = false;
+
+  const S = kernel.S;
+  const view = getViewModel(S);
+
+  // Audio + Telegram Haptics + physical stack/canvas VFX
+  soundEngine.playCue(cueKindForOutcome(view, actId));
+  if (!view.feedback.ok || view.feedback.notice === 'tacticalTornado') {
+    tgHaptic('error');
+  } else if (actId === 'clear' || view.status === 'won' || view.mission.retroWindow) {
+    tgHaptic('success');
+  }
+  if (view.boss && view.boss.active && view.status === 'playing') {
+    if (prevBossPhase === 1 && view.boss.phase >= 2) {
+      setTimeout(() => soundEngine.playCue('boss_phase2'), 120);
+    }
+    if (prevBossSuper < 100 && view.boss.superCharge >= 100) {
+      setTimeout(() => soundEngine.playCue('boss_super_ready'), 160);
+    }
+  } else if (view.status === 'playing' && prevShift === 'day' && S.shift === 'night') {
+    setTimeout(() => soundEngine.playCue('shift_night'), 140);
+  }
+  if (actId === 'clear') {
+    triggerStackFx('fx-clear');
+    spawnBurst(['#ffffff', '#8ed9c5', '#20584d'], 18);
+  } else if (actId === 'compact') {
+    triggerStackFx('fx-compact');
+  } else if (actId === 'implement-spec' && view.feedback.ok) {
+    spawnBurst(['#ffe174', '#38b69a', '#842950'], 24);
+  } else if (view.feedback.notice === 'tacticalTornado') {
+    triggerStackFx('fx-tornado');
+    spawnBurst(['#d94238', '#ffe174', '#1b1713'], 26);
+    ui.stage.classList.remove('fx-hitstop');
+    void ui.stage.offsetWidth;
+    ui.stage.classList.add('fx-hitstop');
+  }
+
+  if (actId === 'grill' && view.feedback.ok) {
+    spawnBurst(['#ffe174', '#20584d', '#fff5cc'], 16);
+  } else if (view.status === 'won') {
+    spawnBurst(['#ffe174', '#842950', '#20584d', '#e3a94b'], 28);
+  }
+
+  recordCodexFromView(view, actId);
+  if (!view.run.active && !(view.daily && view.daily.active) && S.stage !== prevStage) {
+    markStageCleared(prevStage + 1);
+    levelEntrySnapshot = G.snapshot();
+    hintsUsed = 0;
+  }
+  syncOutcomeRecords(view);
+
+  persistCampaign();
+  syncDOM();
+  if (!view.run.active || view.run.phase === 'stage') {
+    maybeShowMobileToast(view);
+  }
+
+  // Check if a milestone comic strip or secret boss twist strip should auto-open
+  if (view.boss && view.boss.active && view.status === 'won' && !fastMode) {
+    openComicStrip('strip_boss_matt_twist', { isRewatch: false });
+  } else if (!view.run.active && !(view.daily && view.daily.active) && !(view.boss && view.boss.active) && (S.stage !== prevStage || view.status === 'won')) {
+    maybeOpenStripForCurrentState();
+  }
+
+  // Optional debrief modal right after clearing stage with mistakes, before picking /retro chip
+  if (!prevRetro && S.mission && S.mission.retroWindow && !fastMode && !activeComic) {
+    const misses = (S.levelLog || []).filter((e) => !e.ok).length;
+    if (misses > 0) {
+      renderDebriefInto(ui.debriefBody, S);
+      ui.debriefTitle.textContent = (view.daily && view.daily.active)
+        ? `Разбор · Гриль дня ${Math.min(view.daily.stagesCleared + 1, view.daily.totalStages)}/${view.daily.totalStages}`
+        : view.run.active
+          ? `Разбор · День ${view.run.day}`
+          : t('debriefTitle', { n: S.mission.num });
+      setModal('debrief');
+    }
+  }
+}
+
+// =========================================================
+// DEBRIEF & MODALS
+// =========================================================
+function renderDebriefInto(container, S, { useFullRunLog = false } = {}) {
+  container.innerHTML = '';
+  const log = useFullRunLog && S && Array.isArray(S.runLog) && S.runLog.length > 0
+    ? S.runLog
+    : ((S && Array.isArray(S.levelLog)) ? S.levelLog : []);
+  if (!log.length) return;
+  const bad = log.filter((e) => !e.ok);
+  const sum = document.createElement('p');
+  sum.className = 'debrief-summary';
+  sum.textContent = t('debriefSummary', {
+    moves: formatMoves(log.length),
+    mistakes: formatMistakes(bad.length),
+    hints: hintsUsed,
+  });
+  container.appendChild(sum);
+
+  if (bad.length === 0) {
+    const clean = document.createElement('p');
+    clean.className = 'debrief-clean';
+    clean.textContent = t('debriefClean');
+    container.appendChild(clean);
+    return;
+  }
+
+  const ul = document.createElement('ul');
+  ul.className = 'debrief-list';
+  for (const e of bad.slice(-4)) {
+    const li = document.createElement('li');
+    li.className = 'db-bad';
+    const cmd = SKILLS[e.action] ? SKILLS[e.action].cmd : e.action;
+    const recCmd = e.rec && SKILLS[e.rec] ? SKILLS[e.rec].cmd : e.rec;
+    li.innerHTML =
+      `<span class="db-mark">✗</span>`
+      + `<div><span class="db-cmd">${escapeHtml(cmd)}</span>`
+      + (recCmd ? ` · <span class="db-better">${escapeHtml(t('debriefBetter'))} ${escapeHtml(recCmd)}</span>` : '')
+      + (e.rolledBack ? ` <span class="db-undone">(${escapeHtml(t('debriefUndone'))})</span>` : '')
+      + `</div>`;
+    ul.appendChild(li);
+  }
+  container.appendChild(ul);
+}
+
+const FOCUSABLE_SELECTOR = [
+  'button:not([disabled]):not([hidden])',
+  'a[href]:not([hidden])',
+  'input:not([disabled]):not([hidden])',
+  'select:not([disabled]):not([hidden])',
+  'textarea:not([disabled]):not([hidden])',
+  'summary:not([hidden])',
+  '[tabindex]:not([tabindex="-1"]):not([disabled]):not([hidden])',
+].join(', ');
+
+function getActiveDialogEl() {
+  if (activeTour && !ui.tourOverlay.hidden) return ui.tourOverlay;
+  if (activeComic && !ui.comicOverlay.hidden) return ui.comicOverlay;
+  if (activeModal) {
+    const hosts = {
+      pause: ui.menu,
+      guide: ui.guide,
+      levels: ui.levelsModal,
+      comics: ui.comicsModal,
+      modes: ui.modesModal,
+      codex: ui.codexModal,
+      trophies: ui.trophiesModal,
+      debrief: ui.debriefModal,
+      confirm: ui.confirmModal,
+    };
+    const host = hosts[activeModal];
+    if (host && !host.hidden) return host;
+  }
+  if (!ui.end.hidden) return ui.end;
+  if (!ui.reviewChoiceModal.hidden) return ui.reviewChoiceModal;
+  if (!ui.overtimeModal.hidden) return ui.overtimeModal;
+  return null;
+}
+
+function getFocusableIn(container) {
+  if (!container) return [];
+  return [...container.querySelectorAll(FOCUSABLE_SELECTOR)].filter((el) => {
+    if (el.closest('[hidden]') || el.closest('[inert]')) return false;
+    return el.offsetParent !== null || el === document.activeElement;
+  });
+}
+
+function syncDialogFocusAndInert() {
+  const activeDialog = getActiveDialogEl();
+  const allDialogs = [
+    ui.tourOverlay,
+    ui.comicOverlay,
+    ui.reviewChoiceModal,
+    ui.overtimeModal,
+    ui.end,
+    ui.menu,
+    ui.guide,
+    ui.levelsModal,
+    ui.comicsModal,
+    ui.modesModal,
+    ui.codexModal,
+    ui.trophiesModal,
+    ui.debriefModal,
+    ui.confirmModal,
+  ];
+
+  if (ui.appShell) {
+    ui.appShell.inert = Boolean(activeDialog);
+    if (activeDialog) ui.appShell.setAttribute('aria-hidden', 'true');
+    else ui.appShell.removeAttribute('aria-hidden');
+  }
+  for (const dlg of allDialogs) {
+    if (!dlg) continue;
+    dlg.inert = Boolean(activeDialog && dlg !== activeDialog);
+  }
+
+  if (activeDialog !== lastActiveDialogEl) {
+    const prevDialog = lastActiveDialogEl;
+    lastActiveDialogEl = activeDialog;
+    if (activeDialog) {
+      if (!prevDialog && document.activeElement instanceof HTMLElement && (!ui.appShell || ui.appShell.contains(document.activeElement))) {
+        lastFocusedEl = document.activeElement;
+      }
+      const focusables = getFocusableIn(activeDialog);
+      const preferred = activeDialog.querySelector('button[data-primary]:not([disabled]):not([hidden])');
+      const target = (preferred && focusables.includes(preferred)) ? preferred : focusables[0];
+      if (target) target.focus({ preventScroll: true });
+    } else if (prevDialog) {
+      if (lastFocusedEl && lastFocusedEl.isConnected && !lastFocusedEl.disabled && !lastFocusedEl.closest('[hidden]')) {
+        lastFocusedEl.focus();
+      } else {
+        const fallback = ui.appShell && getFocusableIn(ui.appShell)[0];
+        if (fallback) fallback.focus();
+      }
+      lastFocusedEl = null;
+    }
+  }
+}
+
+function setModal(next) {
+  const prev = activeModal;
+  if (prev === next) return;
+  hideCardInfo();
+  hideMobileToast();
+  if (!prev && next && document.activeElement instanceof HTMLElement) {
+    lastFocusedEl = document.activeElement;
+  }
+  activeModal = next;
+  if (activeModal === 'guide') setGuideTab('rules');
+  syncDOM();
+  if (activeModal === 'guide') updateGuideScrollHint();
+}
+
+function renderLevelsModal(view) {
+  const saved = loadSavedCampaign();
+  const canResume = Boolean(saved && (view.campaign.practiceMode || view.status !== 'playing'));
+  ui.resumeCampaignBtn.hidden = !canResume;
+  if (canResume) {
+    ui.resumeCampaignBtn.textContent = t('resumeCampaignBtn', { n: saved.state.mission.num });
+  }
+  ui.startCampaignBtn.textContent = meta.campaignRunCount > 0 ? t('startReplayBtn') : t('startCampaignBtn');
+
+  ui.levelsGrid.innerHTML = '';
+  for (const act of ACTS) {
+    const h = document.createElement('div');
+    h.className = 'act-group-heading';
+    h.textContent = `${act.title} — ${act.subtitle}`;
+    ui.levelsGrid.appendChild(h);
+
+    const slots = STAGE_SLOTS.filter((s) => s.act === act.act);
+    for (const slot of slots) {
+      const isCurrent = slot.num === view.campaign.stageNum;
+      const isCleared = clearedStages.has(slot.num);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ga-button lvl-card';
+      if (isCurrent) btn.classList.add('current');
+      if (isCleared) btn.classList.add('cleared');
+
+      const badgeText = isCurrent
+        ? (view.campaign.practiceMode ? 'ТРЕНИРОВКА' : 'СЕЙЧАС')
+        : (isCleared ? 'ПРОЙДЕН' : 'ОТКРЫТЬ');
+
+      const scenario = (GAME_RULES.config.scenarios || []).find((sc) => sc.id === slot.curatedScenarioId);
+      const name = scenario ? scenario.title : slot.id;
+      const tags = `${slot.day} · ${formatTokens(slot.startTokens)} · ${formatHours(slot.hoursBudget)}`;
+
+      btn.innerHTML =
+        `<div class="lvl-left">`
+        + `<span class="lvl-num">${slot.num}</span>`
+        + `<div class="lvl-info"><div class="lvl-name">${escapeHtml(name)}</div><div class="lvl-tags">${escapeHtml(tags)}</div></div>`
+        + `</div>`
+        + `<span class="lvl-badge">${badgeText}</span>`;
+      btn.addEventListener('click', () => {
+        soundEngine.playClick();
+        jumpToStage(slot.num - 1, (kernel.S ? kernel.S.seed : initialSeed) + slot.num);
+      });
+      ui.levelsGrid.appendChild(btn);
+    }
+  }
+}
+
+function renderComicsModal(view) {
+  ui.comicsList.innerHTML = '';
+  const ordered = [
+    'strip_act1_open',
+    'strip_act2_shift',
+    'strip_act3_wayfinder',
+    'strip_friday_boss',
+    'strip_victory_epilogue',
+  ];
+  if (unlockedStrips.has('strip_boss_matt_twist') || meta.bossDefeated) {
+    ordered.push('strip_boss_matt_twist');
+  }
+  const epilogueArch = view.campaign.epilogue ? view.campaign.epilogue.id : 'architect';
+
+  for (const id of ordered) {
+    const metaStrip = COMIC_STRIPS[id];
+    const dictStrip = dict.strips && dict.strips[id];
+    if (!metaStrip || !dictStrip) continue;
+
+    // Unlock strips up to current stage or already unlocked in storage
+    const unlocked = unlockedStrips.has(id)
+      || (metaStrip.trigger === 'stage_start' && view.campaign.stageNum >= metaStrip.stageNum)
+      || (metaStrip.trigger === 'campaign_won' && (view.status === 'won' || meta.campaignRunCount > 0));
+
+    const row = document.createElement('div');
+    row.className = 'comic-row-item' + (unlocked ? '' : ' locked');
+
+    const thumb = document.createElement('div');
+    thumb.className = 'comic-row-thumb';
+    const thumbImg = document.createElement('img');
+    thumbImg.src = `assets/cutscenes/${id}-p1.webp`;
+    thumbImg.alt = dictStrip.title;
+    thumbImg.decoding = 'async';
+    thumbImg.onerror = () => { thumbImg.remove(); };
+    thumb.appendChild(thumbImg);
+
+    const info = document.createElement('div');
+    info.className = 'comic-row-meta';
+    const subMeta = id === 'strip_boss_matt_twist'
+      ? dictStrip.day
+      : `${dictStrip.day} · Этап ${metaStrip.stageNum}`;
+    info.innerHTML = `<strong>${escapeHtml(dictStrip.title)}</strong><span>${escapeHtml(subMeta)}</span>`;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ga-button tab-btn comic-watch-btn';
+    if (unlocked) {
+      btn.dataset.primary = '';
+      btn.textContent = t('comicsWatch');
+      btn.addEventListener('click', () => {
+        soundEngine.playClick();
+        setModal(null);
+        openComicStrip(id, { archetypeId: epilogueArch, isRewatch: true });
+      });
+    } else {
+      btn.disabled = true;
+      btn.textContent = t('comicsLocked', { n: metaStrip.stageNum });
+    }
+
+    row.append(thumb, info, btn);
+    ui.comicsList.appendChild(row);
+  }
+}
+
+function renderModesModal(view) {
+  const today = getTodayDateStr();
+  const dailyInfo = getDailyInfo(today);
+  const inDaily = Boolean(view.daily && view.daily.active);
+  const inRun = Boolean(view.run && view.run.active);
+  const inBoss = Boolean(view.boss && view.boss.active);
+  const inCampaign = !inDaily && !inRun && !inBoss;
+  const saved = loadSavedCampaign();
+
+  ui.modesGrid.innerHTML = '';
+
+  const cards = [
+    {
+      cls: 'mode-campaign',
+      active: inCampaign,
+      badge: '10 ЭТАПОВ · 3 АКТА',
+      title: 'Кампания «Неделя до прода»',
+      desc: t('modesCampaignDesc'),
+      meta: saved ? `Сохранён Этап ${saved.state.mission.num}/10` : `Пройдено этапов: ${clearedStages.size}/10`,
+      btnText: saved && !inCampaign ? t('resumeCampaignBtn', { n: saved.state.mission.num }) : t('modesPlayCampaign'),
+      onClick: () => {
+        setModal(null);
+        if (!inCampaign) {
+          if (!resumeSavedCampaign()) startFreshCampaign(initialSeed);
+        }
+      },
+    },
+    {
+      cls: 'mode-run',
+      active: inRun,
+      badge: 'РОГАЛИК · СИД',
+      title: 'Свободный забег ⚡',
+      desc: t('modesRunDesc'),
+      meta: runRecord.bestDays > 0
+        ? `Рекорд: ${formatDays(runRecord.bestDays)} (сид #${runRecord.bestSeed})`
+        : '5 дней с развилками + Овертайм',
+      btnText: t('modesPlayRun'),
+      onClick: () => startFreeRun(),
+    },
+    {
+      cls: 'mode-daily',
+      active: inDaily,
+      badge: `ДЕНЬ #${dailyInfo.dayNumber} · ${today}`,
+      title: 'Гриль дня 🔥',
+      desc: t('modesDailyDesc', { date: today, mod: dailyInfo.modifier.title }),
+      meta: dailyHistory.streak > 0
+        ? `Серия: ${formatDays(dailyHistory.streak)} · Побед: ${dailyHistory.wins}`
+        : `Модификатор: ${dailyInfo.modifier.title}`,
+      btnText: t('modesPlayDaily'),
+      onClick: () => startDailyGrill(today),
+    },
+  ];
+
+  if (meta.campaignRunCount > 0 || meta.bossUnlocked || meta.bossDefeated || inBoss) {
+    cards.push({
+      cls: 'mode-boss',
+      active: inBoss,
+      badge: '🥊 ПАСХАЛКА · ФАЙТИНГ',
+      title: 'Секретный босс: Тёмный Мэтт',
+      desc: t('modesBossDesc'),
+      meta: meta.bossDefeated ? 'Пояс взят · Автор Правил!' : 'Смена жанра: бой 1-на-1 с Ультой и твистом',
+      btnText: t('modesPlayBoss'),
+      onClick: () => startBossFight(),
+    });
+  }
+
+  for (const c of cards) {
+    const el = document.createElement('article');
+    el.className = `mode-card ${c.cls}${c.active ? ' is-active' : ''}`;
+    el.innerHTML =
+      `<span class="mode-card-badge">${escapeHtml(c.badge)}</span>`
+      + `<h3>${escapeHtml(c.title)}</h3>`
+      + `<p>${escapeHtml(c.desc)}</p>`
+      + `<div class="mode-card-meta">${escapeHtml(c.meta)}</div>`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ga-button';
+    if (c.cls === 'mode-daily') btn.dataset.primary = '';
+    btn.textContent = c.btnText;
+    btn.addEventListener('click', () => {
+      soundEngine.playClick();
+      c.onClick();
+    });
+
+    // Round 11 (Q2-A / Q9-A): Persona selector inside Free Run mode card!
+    if (c.cls === 'mode-run') {
+      const pWrap = document.createElement('div');
+      pWrap.className = 'persona-picker';
+      for (const p of PERSONAS) {
+        const unlocked = isPersonaUnlocked(p);
+        const pb = document.createElement('button');
+        pb.type = 'button';
+        pb.className = `ga-button persona-btn${meta.selectedPersona === p.id ? ' is-selected' : ''}${unlocked ? '' : ' is-locked'}`;
+        pb.disabled = !unlocked;
+        pb.title = unlocked ? `${p.bonus} ${p.tradeoff}` : p.unlockHint;
+        pb.innerHTML = `<span class="pb-name">${unlocked ? '' : '🔒 '}${escapeHtml(p.name)}</span><span class="pb-sub">${escapeHtml(unlocked ? p.role : p.unlockHint)}</span>`;
+        pb.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!unlocked) return;
+          soundEngine.playClick();
+          saveMeta({ selectedPersona: p.id });
+          renderModesModal(view);
+        });
+        pWrap.appendChild(pb);
+      }
+      el.appendChild(pWrap);
+    }
+
+    el.appendChild(btn);
+    ui.modesGrid.appendChild(el);
+  }
+}
+
+function renderTrophiesModal() {
+  if (!ui.trophiesGrid) return;
+  const unlockedCount = TROPHIES.filter((tr) => hasTrophy(tr.id)).length;
+  if (ui.menuTrophiesBtn) {
+    ui.menuTrophiesBtn.textContent = `Трофеи и награды 🏆 (${unlockedCount}/${TROPHIES.length})`;
+  }
+
+  // Rewards bar: Golden Bot skin + 7-Day Daily Archive
+  if (ui.trophiesRewardsBar) {
+    const hasGolden = hasTrophy('survived_vibecode');
+    const hasArchive = hasTrophy('daily_streak_3');
+    const archiveDates = [];
+    const todayIso = getTodayDateStr();
+    const baseMs = Date.parse(`${todayIso}T00:00:00Z`) || Date.now();
+    for (let i = 1; i <= 7; i++) {
+      const dt = new Date(baseMs - i * 86400000);
+      archiveDates.push(dt.toISOString().slice(0, 10));
+    }
+    ui.trophiesRewardsBar.innerHTML =
+      `<div class="reward-row">`
+      + `<button type="button" class="ga-button tab-btn" id="toggle-golden-bot" ${hasGolden ? '' : 'disabled'}>`
+      + `${hasGolden ? (meta.goldenBot ? '✨ Золотой скин Бота: ВКЛ' : '✨ Золотой скин Бота: ВЫКЛ') : '🔒 Золотой скин Бота (трофей «Выжил после Вайбкода*»)'}`
+      + `</button>`
+      + `</div>`
+      + (hasArchive
+        ? `<div class="archive-row"><span class="archive-label">🔥 7-дневный Архив Грилей:</span>`
+          + archiveDates.map((d) => `<button type="button" class="ga-button tab-btn archive-day-btn" data-daily-date="${d}">${d.slice(5)}</button>`).join('')
+          + `</div>`
+        : `<div class="archive-row is-locked">🔒 7-дневный Архив Грилей откроется за трофей «3 дня на Гриле»</div>`);
+
+    const gBtn = ui.trophiesRewardsBar.querySelector('#toggle-golden-bot');
+    if (gBtn && hasGolden) {
+      gBtn.addEventListener('click', () => {
+        soundEngine.playClick();
+        saveMeta({ goldenBot: !meta.goldenBot });
+        renderTrophiesModal();
+        syncDOM();
+      });
+    }
+    ui.trophiesRewardsBar.querySelectorAll('.archive-day-btn').forEach((ab) => {
+      ab.addEventListener('click', () => {
+        soundEngine.playClick();
+        startDailyGrill(ab.dataset.dailyDate);
+      });
+    });
+  }
+
+  ui.trophiesGrid.innerHTML = '';
+  for (const tr of TROPHIES) {
+    const done = hasTrophy(tr.id);
+    const card = document.createElement('article');
+    card.className = `trophy-card${done ? ' is-unlocked' : ' is-locked'}`;
+    card.innerHTML =
+      `<div class="trophy-head"><span class="trophy-icon">${done ? tr.icon : '🔒'}</span><strong>${escapeHtml(tr.title)}</strong></div>`
+      + `<p class="trophy-desc">${escapeHtml(tr.desc)}</p>`
+      + `<div class="trophy-reward">${done ? '✓ ' : ''}${escapeHtml(tr.reward)}</div>`;
+    ui.trophiesGrid.appendChild(card);
+  }
+}
+
+function renderCodexModal() {
+  const showAll = ui.codexShowAll.checked;
+  ui.codexTabs.innerHTML = '';
+
+  const tabs = [
+    { id: 'all', label: t('codexTabAll') },
+    ...CODEX_CATEGORIES,
+  ];
+  for (const tab of tabs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ga-button codex-tab-btn';
+    btn.setAttribute('role', 'tab');
+    const selected = codexActiveCategory === tab.id;
+    btn.setAttribute('aria-selected', String(selected));
+    if (selected) btn.dataset.primary = '';
+    btn.textContent = tab.label;
+    btn.addEventListener('click', () => {
+      soundEngine.playClick();
+      codexActiveCategory = tab.id;
+      renderCodexModal();
+    });
+    ui.codexTabs.appendChild(btn);
+  }
+
+  const list = SKILL_CODEX.filter((item) => {
+    if (codexActiveCategory !== 'all' && item.category !== codexActiveCategory) return false;
+    if (!showAll && !codexSeen.has(item.id)) return false;
+    return true;
+  });
+
+  ui.codexGrid.innerHTML = '';
+  if (!list.length) {
+    ui.codexGrid.innerHTML = `<div class="shelf-empty">В этой категории ещё нет открытых карточек. Включи «Показать все 25», чтобы увидеть полный справочник.</div>`;
+    return;
+  }
+
+  for (const item of list) {
+    const seen = codexSeen.has(item.id);
+    const card = document.createElement('article');
+    card.className = `codex-card${seen ? '' : ' is-unseen'}`;
+    const badges = [
+      `<span class="codex-badge ${seen ? 'seen' : ''}">${escapeHtml(seen ? t('codexSeenBadge') : t('codexUnseenBadge'))}</span>`,
+    ];
+    if (item.modelInvoked) badges.push(`<span class="codex-badge model">model-invoked</span>`);
+    if (item.requiresSetup) badges.push(`<span class="codex-badge setup">${escapeHtml(t('codexSetupBadge'))}</span>`);
+
+    card.innerHTML =
+      `<div class="codex-card-head">`
+      + `<div><div class="codex-cmd">${escapeHtml(item.cmd)}</div><div class="codex-title">${escapeHtml(item.title)}</div></div>`
+      + `<div class="codex-badges">${badges.join('')}</div>`
+      + `</div>`
+      + `<p class="codex-field"><strong>${escapeHtml(t('codexFieldSymptom'))}</strong> ${escapeHtml(item.symptom)}</p>`
+      + `<p class="codex-field"><strong>${escapeHtml(t('codexFieldShelf'))}</strong> ${escapeHtml(item.shelfEffect)}</p>`
+      + `<p class="codex-field"><strong>${escapeHtml(t('codexFieldAvoid'))}</strong> ${escapeHtml(item.avoidWhen)}</p>`
+      + (item.flavor ? `<p class="codex-flavor">${escapeHtml(item.flavor)}</p>` : '')
+      + `<pre class="codex-prompt">${escapeHtml(item.promptExample)}</pre>`;
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'ga-button codex-copy-btn';
+    copyBtn.textContent = `${t('copyCmdBtn')}: ${item.cmd}`;
+    copyBtn.addEventListener('click', async () => {
+      soundEngine.playClick();
+      const ok = await copyToClipboard(item.cmd);
+      if (ok) {
+        copyBtn.textContent = t('copiedCmdBtn');
+      } else {
+        selectElementText(card.querySelector('.codex-prompt') || card.querySelector('.codex-cmd'));
+        copyBtn.textContent = t('copyFailedBtn');
+      }
+      setTimeout(() => { copyBtn.textContent = `${t('copyCmdBtn')}: ${item.cmd}`; }, 2200);
+    });
+    card.appendChild(copyBtn);
+    ui.codexGrid.appendChild(card);
+  }
+}
+
+function renderTomorrowPlanInto(container, plan) {
+  if (!plan) {
+    container.hidden = true;
+    container.innerHTML = '';
+    return;
+  }
+  container.hidden = false;
+  container.innerHTML = '';
+
+  const head = document.createElement('div');
+  head.className = 'tp-head';
+  const port = document.createElement('div');
+  port.className = 'portrait-frame portrait-sm';
+  renderPortraitInto(port, 'matt', 'explain');
+  const hCopy = document.createElement('div');
+  hCopy.innerHTML = `<h3>${escapeHtml(t('tomorrowPlanTitle'))}</h3><p class="tp-summary">${escapeHtml(plan.summary)}</p>`;
+  head.append(port, hCopy);
+  container.appendChild(head);
+
+  const recsWrap = document.createElement('div');
+  recsWrap.className = 'tp-recs';
+  for (const rec of (plan.recommendations || [])) {
+    const rc = document.createElement('div');
+    rc.className = 'tp-rec-card';
+    rc.innerHTML =
+      `<div class="tp-rec-cmd">${escapeHtml(rec.cmd)} — ${escapeHtml(rec.title)}</div>`
+      + `<p class="tp-rec-reason">${escapeHtml(rec.reason)}</p>`
+      + `<pre class="codex-prompt">${escapeHtml(rec.promptExample)}</pre>`;
+    const cBtn = document.createElement('button');
+    cBtn.type = 'button';
+    cBtn.className = 'ga-button codex-copy-btn';
+    cBtn.textContent = `${t('copyCmdBtn')}: ${rec.cmd}`;
+    cBtn.addEventListener('click', async () => {
+      soundEngine.playClick();
+      const ok = await copyToClipboard(rec.cmd);
+      if (ok) {
+        cBtn.textContent = t('copiedCmdBtn');
+      } else {
+        selectElementText(rc.querySelector('.codex-prompt') || rc.querySelector('.tp-rec-cmd'));
+        cBtn.textContent = t('copyFailedBtn');
+      }
+      setTimeout(() => { cBtn.textContent = `${t('copyCmdBtn')}: ${rec.cmd}`; }, 2200);
+    });
+    rc.appendChild(cBtn);
+    recsWrap.appendChild(rc);
+  }
+  container.appendChild(recsWrap);
+
+  const agentsBtn = document.createElement('button');
+  agentsBtn.type = 'button';
+  agentsBtn.className = 'ga-button codex-copy-btn tp-agents-btn';
+  agentsBtn.textContent = t('copyAgentsMdBtn');
+  agentsBtn.addEventListener('click', async () => {
+    soundEngine.playClick();
+    const md = buildAgentsMdSnippet(plan, kernel.S);
+    const ok = await copyToClipboard(md);
+    agentsBtn.textContent = ok ? t('copyAgentsMdDone') : t('copyFailedBtn');
+    setTimeout(() => { agentsBtn.textContent = t('copyAgentsMdBtn'); }, 2400);
+  });
+  container.appendChild(agentsBtn);
+
+  const det = document.createElement('details');
+  det.className = 'boundary-cheat';
+  const treeSteps = (plan.boundaryTree && plan.boundaryTree.length) ? plan.boundaryTree : PHASE_BOUNDARY_TREE;
+  det.innerHTML =
+    `<summary>${escapeHtml(t('boundaryTreeSummary'))}</summary>`
+    + `<ol class="boundary-tree-list">`
+    + treeSteps.map((st) => `<li><b>${escapeHtml(st.cmd)}</b> (${escapeHtml(st.title)}) — ${escapeHtml(st.whenYes)}</li>`).join('')
+    + `</ol>`;
+  container.appendChild(det);
+}
+
+function renderBossArena(view) {
+  const b = view.boss;
+  if (!b || !b.active) {
+    ui.bossArena.hidden = true;
+    return;
+  }
+  ui.bossArena.hidden = false;
+  ui.bossArena.dataset.bossPhase = String(b.phase || 1);
+  ui.bossArena.classList.toggle('is-emerald-grid', Boolean(b.emeraldGridFlash || b.phase >= 2));
+  ui.bossArena.classList.toggle('is-hardcore', Boolean(b.hideSpoilerBadges));
+
+  ui.bossPlayerHpNum.textContent = `${b.playerHp}/${b.playerMaxHp}`;
+  ui.bossPlayerHpFill.style.width = `${Math.max(0, Math.round((b.playerHp / b.playerMaxHp) * 100))}%`;
+  ui.bossEnemyHpNum.textContent = `${b.bossHp}/${b.bossMaxHp}`;
+  ui.bossEnemyHpFill.style.width = `${Math.max(0, Math.round((b.bossHp / b.bossMaxHp) * 100))}%`;
+
+  ui.bossSuperFill.style.width = `${Math.min(100, b.superCharge)}%`;
+  ui.bossSuperFill.classList.toggle('is-full', b.superCharge >= 100);
+  if (b.combo >= 2) {
+    ui.bossComboPill.hidden = false;
+    ui.bossComboPill.textContent = `КОМБО ×${b.combo}`;
+  } else {
+    ui.bossComboPill.hidden = true;
+  }
+
+  ui.bossRoundPill.textContent = `РАУНД ${b.round}`;
+  ui.bossPhasePill.textContent = b.phase >= 2 ? 'ФАЗА 2 · РЕЖИМ never (КД 1 ход)' : 'ФАЗА 1 · АВТОР ПРАВИЛ';
+  const touchBoss = isTouchPrimary() || window.innerWidth <= 780;
+  if (ui.bossControlsTitle) {
+    ui.bossControlsTitle.textContent = touchBoss
+      ? 'Выбери контр-приём скиллом'
+      : 'Выбери контр-приём скиллом (1–7 · Space — Ульта)';
+  }
+
+  renderPortraitInto(ui.bossPlayerPortrait, 'bot', view.bot.emotion || 'focus');
+  renderPortraitInto(ui.bossEnemyPortrait, 'matt', b.bossHp <= 0 ? 'approve' : 'boss');
+
+  const ex = b.lastExchange || { kind: 'intro', callout: 'РАУНД 1 · БОЙ!', seq: 0 };
+  ui.bossCalloutBurst.dataset.kind = ex.kind || 'intro';
+  ui.bossCalloutBurst.textContent = ex.callout || 'РАУНД 1 · БОЙ!';
+
+  if (ex.seq !== lastBossExchangeSeq) {
+    lastBossExchangeSeq = ex.seq;
+    ui.bossArena.classList.remove('fx-shake');
+    ui.fighterPlayer.classList.remove('fx-lunge-right', 'fx-hurt');
+    ui.fighterBoss.classList.remove('fx-lunge-left', 'fx-hurt');
+    void ui.bossArena.offsetWidth;
+    if (ex.kind === 'counter' || ex.kind === 'super' || ex.kind === 'ko') {
+      ui.fighterPlayer.classList.add('fx-lunge-right');
+      ui.fighterBoss.classList.add('fx-hurt');
+      ui.bossArena.classList.add('fx-shake');
+    } else if (ex.kind === 'hit' || ex.kind === 'trap') {
+      if (ex.kind === 'hit') ui.fighterBoss.classList.add('fx-lunge-left');
+      ui.fighterPlayer.classList.add('fx-hurt');
+      ui.bossArena.classList.add('fx-shake');
+    } else if (ex.kind === 'guard') {
+      ui.fighterBoss.classList.add('fx-lunge-left');
+    }
+  }
+
+  const atk = b.currentAttack || { name: '', badge: '', telegraph: '' };
+  const telegraphCard = document.getElementById('boss-telegraph-card');
+  if (telegraphCard) telegraphCard.classList.toggle('is-feint', Boolean(atk.isFeint && !b.hideSpoilerBadges));
+  ui.bossAttackBadge.hidden = Boolean(b.hideSpoilerBadges);
+  ui.bossAttackBadge.textContent = b.hideSpoilerBadges ? '' : (atk.badge || '');
+  ui.bossAttackName.textContent = atk.name || '';
+  ui.bossAttackText.textContent = atk.telegraph || '';
+  ui.bossTauntLine.textContent = b.taunt ? `«${b.taunt}»` : '';
+
+  const recHintId = hintData ? hintData.actionId : '';
+  const isPlaying = view.status === 'playing';
+  ui.bossMovesGrid.innerHTML = '';
+  for (const mv of (b.moves || [])) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ga-button boss-move-btn';
+    if (mv.id === 'boss_super') btn.classList.add('is-super');
+    if (mv.guard) btn.classList.add('is-guard');
+    if (mv.trap) btn.classList.add('is-trap');
+    if (mv.phaseLocked) btn.classList.add('is-phase-locked');
+    if (mv.locked) btn.classList.add('is-locked');
+    if (recHintId && recHintId === mv.id && !mv.locked) btn.classList.add('is-hint');
+    btn.dataset.gaAction = mv.id;
+    btn.disabled = !isPlaying || Boolean(mv.locked);
+    const pillHtml = mv.phaseLocked
+      ? `<span class="hk-pill is-locked-pill">🔒 Фаза 2</span>`
+      : mv.locked
+        ? `<span class="hk-pill is-locked-pill">🔒 КД</span>`
+        : `<span class="hk-pill">${escapeHtml(mv.key)}</span>`;
+    const subText = mv.phaseLocked
+      ? 'Откроется в Фазе 2 (≤135 HP)'
+      : mv.locked
+        ? 'Режим never: перезарядка 1 ход'
+        : mv.sub;
+    btn.innerHTML =
+      `<div class="boss-move-top">`
+      + `<span class="boss-move-label">${escapeHtml(mv.label)}</span>`
+      + pillHtml
+      + `</div>`
+      + `<span class="boss-move-sub">${escapeHtml(subText)}</span>`
+      + (mv.flavor && !mv.locked ? `<span class="boss-move-flavor">${escapeHtml(mv.flavor)}</span>` : '');
+    btn.addEventListener('click', () => stepAction(mv.id));
+    ui.bossMovesGrid.appendChild(btn);
+  }
+}
+
+// =========================================================
+// MAIN VIEW RENDERER (DRIVEN BY getViewModel(S))
+// =========================================================
 function syncDOM() {
   const S = kernel.S;
-  const m = S.mission;
-  const st = G.status();
-  const legal = G.legalActions();
-  const recId = st === 'playing' ? recommendedAction(S, legal) : '';
+  if (!S) return;
+  const view = getViewModel(S);
+  const { resources, shift, campaign, run, daily, boss, mission, bot, feedback, actions, stack, shelf, synergies } = view;
+  const isDaily = Boolean(daily && daily.active);
+  const isBoss = Boolean(boss && boss.active);
+  const dailyStageNum = isDaily ? Math.min(daily.stagesCleared + 1, daily.totalStages) : 1;
+  recordCodexFromView(view);
+  syncOutcomeRecords(view);
 
-  const totalCamp = S.campaignTotal || (window.GAME_RULES.config.levels || []).length || 10;
-  ui.stageBadge.textContent = S.practiceMode ? `ТРЕН. ${m.num}/${totalCamp} ▾` : `УР. ${m.num}/${totalCamp} ▾`;
-  ui.stageBadge.classList.toggle('practice-badge', Boolean(S.practiceMode));
+  // Stage theme attributes: Day/Night shift + Context Zone + Run Map mode
+  ui.stage.dataset.shift = shift.id;
+  ui.stage.dataset.zone = resources.zone.id;
+  ui.stage.classList.toggle('in-run-map', Boolean(run.active && run.phase === 'map' && view.status === 'playing'));
+  ui.stage.classList.toggle('in-boss-fight', isBoss);
+  ui.stage.classList.toggle('is-golden-bot', Boolean(meta.goldenBot && hasTrophy('survived_vibecode')));
 
-  const isPhoneNow = (document.documentElement.clientWidth || window.innerWidth) <= 720;
-  ui.hintBtn.textContent = isPhoneNow
-    ? (hintActive ? '★' : 'Совет')
-    : (hintActive ? t('hintActiveBtn') : t('hintBtn'));
-  ui.hintBtn.setAttribute('aria-pressed', String(hintActive));
-  ui.hintBtn.setAttribute('aria-label', t('hintBtn'));
-  ui.musicBtn.textContent = isPhoneNow
-    ? (soundEngine.musicEnabled ? '♪' : '♪×')
-    : (soundEngine.musicEnabled ? t('musicOn') : t('musicOff'));
-  ui.musicBtn.setAttribute('aria-pressed', String(soundEngine.musicEnabled));
-  ui.musicBtn.setAttribute('aria-label', soundEngine.musicEnabled ? t('musicOn') : t('musicOff'));
-
-  ui.soundBtn.textContent = isPhoneNow
-    ? (soundEngine.sfxEnabled ? 'Звук' : 'Тихо')
-    : (soundEngine.sfxEnabled ? t('soundOn') : t('soundOff'));
-  ui.soundBtn.setAttribute('aria-pressed', String(soundEngine.sfxEnabled));
-  ui.soundBtn.setAttribute('aria-label', soundEngine.sfxEnabled ? t('soundOn') : t('soundOff'));
-
-  ui.pauseBtn.textContent = isPhoneNow ? 'II' : t('pause');
-  ui.pauseBtn.setAttribute('aria-label', t('pause'));
-  ui.guideBtn.textContent = isPhoneNow ? '?' : t('guideBtn');
-  ui.guideBtn.setAttribute('aria-label', t('guideBtn'));
-
-  const isOpeningNotice = S.lastNotice === 'opening' || S.lastNotice === 'levelJumped';
-  const showNews = st === 'playing' && (hintActive || Boolean(S.lastAction) || !S.ok || (S.lastNotice && !isOpeningNotice));
-  ui.missionBox.hidden = st !== 'playing';
-  ui.news.hidden = !showNews;
-  ui.missionBox.classList.toggle('retro-mode', Boolean(m.retroWindow));
-  if (m.retroWindow) {
-    ui.missionKicker.textContent = t('mission_retro_title');
-    ui.missionText.textContent = t('mission_retro_hint');
-  } else {
-    ui.missionKicker.textContent = t(`mission_${m.kind}_title`, { n: m.num });
-    ui.missionText.textContent = t(`mission_${m.kind}_hint`);
-  }
-
-  const hintKey = recId === 'handoff' && m.prototyped && !m.prototypeReturned ? 'hint_handoffBack' : `hint_${recId}`;
-  const lastEvt = S.events && S.events[0] ? S.events[0] : {};
-  if (hintActive && recId && dict[hintKey]) {
-    ui.news.textContent = t(hintKey);
-    ui.news.setAttribute('data-tone', 'hint');
-  } else {
-    ui.news.textContent = t(`news_${S.lastNotice}`, { n: m.num, chip: lastEvt.chipName || '' });
-    ui.news.setAttribute('data-tone', S.ok ? 'success' : 'danger');
-  }
-  if (S.lastAction) ui.news.setAttribute('data-ga-confirmed', S.lastAction);
-  else ui.news.removeAttribute('data-ga-confirmed');
-
-  // Measure banner heights first, then compute layout accurately!
-  computeLayout();
-  buildMeters(S);
-
-  ui.objects.replaceChildren();
-  if (st === 'playing') {
-    const skillActs = legal.filter((a) => !BOUNDARY_IDS.has(a.id));
-    // Hide idle 'wait' ("Пропуск") from player UI — keep only Matt Pocock's real phase boundary controls!
-    const phaseOrder = ['handoff', 'compact', 'clear'];
-    const phaseActs = legal
-      .filter((a) => BOUNDARY_IDS.has(a.id) && a.id !== 'wait')
-      .sort((a, b) => phaseOrder.indexOf(a.id) - phaseOrder.indexOf(b.id));
-
-    const cb = layout.cardsBox;
-    const pb = layout.phaseBox;
-    const headH = layout.phone ? 20 : 28;
-    const innerPad = layout.phone ? 6 : 12;
-
-    const cols = layout.phone ? Math.min(2, Math.max(1, skillActs.length)) : Math.max(1, skillActs.length);
-    const rows = layout.phone ? Math.ceil(skillActs.length / cols) : 1;
-    const gap = layout.phone ? 8 : 12;
-    const availW = cb.w - innerPad * 2 - gap * (cols - 1);
-    const rawCardW = availW / cols;
-    const maxCardW = !layout.phone && skillActs.length <= 2 ? 320 : rawCardW;
-    const cardW = Math.min(rawCardW, maxCardW);
-    const totalCardsW = cardW * cols + gap * (cols - 1);
-    const cardsStartX = layout.phone ? (cb.x + innerPad) : (cb.x + Math.round((cb.w - totalCardsW) / 2));
-    const cardH = (cb.h - headH - innerPad * 2 - gap * (rows - 1)) / rows;
-
-    // Subtle natural fan angles for desktop playing cards
-    const fanAngles = skillActs.length === 4 ? [-1.5, -0.5, 0.5, 1.5]
-      : skillActs.length === 3 ? [-1.2, 0, 1.2]
-        : skillActs.length === 2 ? [-1.0, 1.0]
-          : [0];
-    const fanDrop = skillActs.length === 4 ? [3, 0, 0, 3]
-      : skillActs.length === 3 ? [2, 0, 2]
-        : [0, 0];
-
-    skillActs.forEach((act, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      const x = Math.round(cardsStartX + col * (cardW + gap));
-      const y = Math.round(cb.y + headH + innerPad + row * (cardH + gap));
-      const hint = cardFooterInfo(S, act.id, recId);
-      const isRec = hintActive && act.id === recId;
-      const baseCost = window.GAME_RULES.config.baseCosts[act.id] ?? 0;
-      const discounted = act.cost > 0 && act.cost < baseCost;
-      const hot = act.cost > 0 && S.tokens + act.cost > S.smartZoneLimit;
-      const meta = CARD_META[act.id] || { suit: 'flow', tag: 'СКИЛЛ', icon: 'spark' };
-      const isRetroCard = act.id === 'retro-a' || act.id === 'retro-b';
-      const retroUp = isRetroCard ? retroChoiceUpgrade(S, act.id) : null;
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `ga-button playing-card suit-${meta.suit}` + (hot ? ' risk' : '') + (isRec ? ' hinted' : '');
-      btn.setAttribute('data-ga-action', act.id);
-      btn.setAttribute('data-ga-world-object', act.id);
-      if (isRec) btn.setAttribute('data-primary', '');
-      btn.style.left = `${x}px`;
-      btn.style.top = `${y}px`;
-      btn.style.width = `${Math.round(cardW)}px`;
-      btn.style.height = `${Math.round(cardH)}px`;
-      if (!layout.phone) {
-        btn.style.setProperty('--card-rot', `${fanAngles[idx] || 0}deg`);
-        btn.style.setProperty('--card-y', `${fanDrop[idx] || 0}px`);
-      }
-
-      // 1. Suit Banner with Emblem Icon + Suit Tag + Corner Cost Gem
-      const banner = setNode(btn, 'div', 'c-banner');
-      const suitLeft = setNode(banner, 'div', 'c-suit-left');
-      const iconWrap = setNode(suitLeft, 'span', 'c-emblem');
-      iconWrap.innerHTML = makeCardSvg(meta.icon);
-      const suitTagText = act.id === 'research' ? `ФОН · ${act.cost}k` : meta.tag;
-      setNode(suitLeft, 'span', 'c-suit-tag', suitTagText);
-
-      if (act.cost > 0) {
-        const pill = setNode(banner, 'span', 'c-cost' + (hot ? ' hot' : discounted ? ' disc' : ''), `${act.cost}k`);
-        pill.title = discounted ? `Скидка с ${baseCost}k` : `Расход Smart Zone: ${act.cost}k`;
-      } else if (isRetroCard || act.id === 'wait-what') {
-        setNode(banner, 'span', 'c-cost free', '0k');
-      }
-
-      // 2. Title Plate
-      const titlePlate = setNode(btn, 'div', 'c-title-plate');
-      if (isRetroCard && retroUp) {
-        setNode(titlePlate, 'div', 'c-cmd', retroUp.name);
-        setNode(titlePlate, 'div', 'c-ru', '/retro · постоянный чип');
-      } else {
-        setNode(titlePlate, 'div', 'c-cmd', t(`act_${act.id}_cmd`));
-        setNode(titlePlate, 'div', 'c-ru', t(`act_${act.id}_ru`));
-      }
-
-      // 3. Inset Rule Box (ВХ → ВЫХ or /retro perk description)
-      const io = setNode(btn, 'div', 'c-io');
-      if (isRetroCard && retroUp) {
-        setNode(io, 'div', 'c-retro-effect', retroUp.effect);
-      } else {
-        const inRow = setNode(io, 'div', 'io-line');
-        setNode(inRow, 'span', 'io-badge', 'ВХ');
-        setNode(inRow, 'span', 'io-val', t(`act_${act.id}_in`));
-        const outRow = setNode(io, 'div', 'io-line');
-        setNode(outRow, 'span', 'io-badge out', 'ВЫХ');
-        const outText = act.id === 'wait-what'
-          ? `ясность −${S.repo.retroChips.includes('glossary-lint') ? 26 : 18}k`
-          : act.id === 'research'
-            ? `досье .md (${act.cost}k!)`
-            : t(`act_${act.id}_out`);
-        setNode(outRow, 'span', 'io-val', outText);
-      }
-
-      // 4. Card Footer Rail (special badge + corner card index 1-4)
-      if (hint || !layout.phone) {
-        const foot = setNode(btn, 'div', 'c-foot' + (!hint ? ' hk-only' : ''));
-        if (hint) {
-          const statusCls = hint.tone === 'go' ? 'foot-go' : hint.tone === 'warn' ? 'foot-warn' : hint.tone === 'ok' ? 'foot-ok' : 'foot-neutral';
-          const footEl = setNode(foot, 'span', statusCls, hint.text);
-          if (isRec) footEl.setAttribute('data-ga-prompt', act.id);
-        }
-        if (!layout.phone) setNode(foot, 'span', 'hk-pill', String(idx + 1));
-      }
-
-      btn.addEventListener('click', () => stepAction(act.id, btn));
-      ui.objects.append(btn);
-    });
-
-    // Phase Boundary Switches (fixed ergonomic height — never stretched to giant voids!)
-    const pCols = layout.phone ? Math.min(3, Math.max(1, phaseActs.length)) : 1;
-    const pGap = layout.phone ? 6 : 8;
-    const pW = (pb.w - innerPad * 2 - pGap * (pCols - 1)) / pCols;
-    const maxSwitchH = layout.phone ? 46 : 54;
-    const naturalPH = layout.phone
-      ? maxSwitchH
-      : Math.min(maxSwitchH, Math.max(44, (pb.h - headH - innerPad * 2 - pGap * Math.max(0, phaseActs.length - 1)) / Math.max(1, phaseActs.length)));
-    const hotkeys = { handoff: 'H', compact: 'K', clear: 'C' };
-
-    phaseActs.forEach((act, idx) => {
-      const col = idx % pCols;
-      const row = Math.floor(idx / pCols);
-      const x = Math.round(pb.x + innerPad + col * (pW + pGap));
-      const y = Math.round(pb.y + headH + innerPad + row * (naturalPH + pGap));
-      const isRec = hintActive && act.id === recId;
-      const compactPct = S.repo.retroChips.includes('compact-tuning') ? '−70%' : '−58%';
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ga-button phase-switch' + (isRec ? ' hinted' : '');
-      btn.setAttribute('data-ga-action', act.id);
-      btn.setAttribute('data-ga-world-object', act.id);
-      if (isRec) btn.setAttribute('data-primary', '');
-      btn.style.left = `${x}px`;
-      btn.style.top = `${y}px`;
-      btn.style.width = `${Math.round(pW)}px`;
-      btn.style.height = `${Math.round(naturalPH)}px`;
-
-      const leftWrap = setNode(btn, 'div', 'p-left');
-      setNode(leftWrap, 'span', 'p-glyph', PHASE_ICON[act.id] || '•');
-      const labels = setNode(leftWrap, 'div', 'p-labels');
-      setNode(labels, 'div', 'c-cmd', t(`act_${act.id}_cmd`));
-      const ruSub = act.id === 'compact'
-        ? `Сжать (${compactPct})`
-        : (m.retroWindow && act.id === 'clear' ? 'Пропустить ретро' : t(`act_${act.id}_ru`));
-      setNode(labels, 'div', 'c-ru', ruSub);
-      if (!layout.phone || isRec) {
-        const tagEl = setNode(btn, 'span', 'hk-pill', isRec ? `${hotkeys[act.id]} · СОВЕТ` : hotkeys[act.id]);
-        if (isRec) tagEl.setAttribute('data-ga-prompt', act.id);
-      }
-
-      btn.addEventListener('click', () => stepAction(act.id, btn));
-      ui.objects.append(btn);
-    });
-  }
-
-  // Modal & End screen layering: hide #end temporarily while #guide / #levels-modal / #menu is open!
-  const shouldShowEnd = st !== 'playing' && activeModal === null;
-  if (st !== 'playing') {
-    ui.end.classList.toggle('lost', st === 'lost');
-    const isPracticeWin = st === 'won' && Boolean(S.practiceMode);
-    ui.endSeal.textContent = isPracticeWin
-      ? `УРОВЕНЬ ${m.num} ГОТОВ!`
-      : st === 'won'
-        ? `${S.totalStages}/${S.totalStages} PR ГОТОВЫ!`
-        : `СБОЙ НА УР. ${m.num}`;
-    ui.endTitle.textContent = isPracticeWin
-      ? t('practiceWonTitle', { n: m.num })
-      : st === 'won'
-        ? t('wonTitle')
-        : t('lostTitle');
-    const causeKey = isPracticeWin
-      ? 'practiceCauseWin'
-      : st === 'won'
-        ? 'causeWin'
-        : S.lastCause === 'overflow' ? 'causeOverflow'
-        : S.lastCause === 'misalignment' ? 'causeMisalignment'
-        : S.lastCause === 'mud' ? 'causeMud'
-        : S.lastCause === 'deadline' ? 'causeDeadline'
-        : 'causeStability';
-    ui.endCause.textContent = t(causeKey, { n: m.num });
-
-    const savedCamp = loadSavedCampaign();
-    const showNext = isPracticeWin && m.num < totalCamp;
-    const showRetry = st === 'lost' && (S.stage > 0 || S.practiceMode);
-    const showResumeCamp = Boolean(S.practiceMode && savedCamp);
-
-    ui.nextLevelBtn.hidden = !showNext;
-    ui.retryLevelBtn.hidden = !showRetry;
-    ui.endResumeCampaignBtn.hidden = !showResumeCamp;
-    if (showResumeCamp) {
-      ui.endResumeCampaignBtn.textContent = t('resumeCampaignBtn', { n: savedCamp.state.mission.num });
+  // Duel banner when opened via ?challenge=<base64> (bound strictly to matching seed+persona or date!)
+  if (ui.duelBanner) {
+    const showDuel = isDuelMatchingView(activeDuelChallenge, view);
+    ui.duelBanner.hidden = !showDuel;
+    if (showDuel) {
+      const pObj = PERSONAS.find((p) => p.id === (activeDuelChallenge.personaId || 'default'));
+      const guestNote = activeDuelChallenge.mode === 'run' && pObj && !isPersonaUnlocked(pObj)
+        ? ` · ${pObj.name} (гостевой доступ)`
+        : (activeDuelChallenge.mode === 'run' && pObj && pObj.id !== 'default' ? ` · ${pObj.name}` : '');
+      const targetStr = activeDuelChallenge.mode === 'daily'
+        ? `Гриль #${activeDuelChallenge.dayNumber || daily.dayNumber} · цель: ${activeDuelChallenge.score} оч. (Ранг ${activeDuelChallenge.rank || 'A'}, HP ${activeDuelChallenge.hp}%)`
+        : `Сид #${activeDuelChallenge.seed}${guestNote} · цель: ${activeDuelChallenge.days} дн. / ${activeDuelChallenge.score} оч.`;
+      ui.duelBanner.innerHTML = `<span>⚔️ <strong>ВЫЗОВ КОЛЛЕГИ:</strong> ${escapeHtml(targetStr)}</span>`;
     }
-    ui.nextLevelBtn.removeAttribute('data-primary');
-    ui.retryLevelBtn.removeAttribute('data-primary');
-    ui.endResumeCampaignBtn.removeAttribute('data-primary');
-    ui.restartBtn.removeAttribute('data-primary');
+  }
 
-    if (showNext) {
-      ui.nextLevelBtn.textContent = t('nextLevelBtn', { n: m.num + 1 });
-      ui.nextLevelBtn.setAttribute('data-primary', '');
-    } else if (showRetry) {
-      ui.retryLevelBtn.textContent = t('retryLevel', { n: m.num });
-      ui.retryLevelBtn.setAttribute('data-primary', '');
-    } else if (showResumeCamp) {
-      ui.endResumeCampaignBtn.setAttribute('data-primary', '');
+  // 1. Top HUD (#mast)
+  ui.modesBtn.classList.toggle('in-run', Boolean(run.active));
+  ui.modesBtn.classList.toggle('in-daily', isDaily);
+  if (isBoss) {
+    ui.stageBadge.textContent = '🥊 БОСС-АРЕНА · VS МЭТТ';
+    ui.stageBadge.classList.add('practice-badge');
+    ui.shiftPill.textContent = boss.phase >= 2 ? '⚡ ФАЗА 2 · РЕЖИМ never' : '🥊 ФАЙТИНГ 1-НА-1';
+  } else if (isDaily) {
+    ui.stageBadge.textContent = t('dailyBadge', { n: daily.dayNumber });
+    ui.stageBadge.classList.add('practice-badge');
+    ui.shiftPill.textContent = `🔥 ${daily.dateStr} · ${dailyStageNum}/${daily.totalStages} · ${shift.label}`;
+  } else if (run.active) {
+    ui.stageBadge.textContent = run.isOvertime
+      ? t('runBadgeOvertime', { n: run.day })
+      : t('runBadgeDay', { n: run.day });
+    ui.stageBadge.classList.add('practice-badge');
+    ui.shiftPill.textContent = run.phase === 'map'
+      ? `🗺 Сид #${run.seed} · Выбор узла`
+      : shift.id === 'night'
+        ? `☾ ${shift.label} · ${shift.subtitle}`
+        : `☀ ${shift.label} · ${shift.subtitle}`;
+  } else {
+    ui.stageBadge.textContent = campaign.practiceMode
+      ? `${t('stageBadgePractice', { n: campaign.stageNum })} ▾`
+      : `${t('stageBadgeCampaign', { n: campaign.stageNum, total: campaign.totalStages })} ▾`;
+    ui.stageBadge.classList.toggle('practice-badge', campaign.practiceMode);
+    ui.shiftPill.textContent = shift.id === 'night'
+      ? `☾ ${shift.label} · ${shift.subtitle}`
+      : `☀ ${shift.label} · ${shift.subtitle}`;
+  }
+
+  const isTouchUi = isTouchPrimary() || window.innerWidth <= 780;
+  ui.hintBtn.setAttribute('aria-pressed', String(Boolean(hintData)));
+  ui.hintBtn.textContent = isBoss
+    ? (hintData ? t('bossAskBotActive') : t(isTouchUi ? 'bossAskBotBtnTouch' : 'bossAskBotBtn'))
+    : (hintData ? t('askMattActive') : t('askMattBtn'));
+  ui.hintBtn.disabled = run.active && run.phase !== 'stage';
+
+  // 3 Honest Resource Meters (validated numbers + dynamic zone label, Overtime 85k threshold & neutral map hours!)
+  const safeHealth = Math.max(0, Math.min(100, Math.round(Number(resources.repoHealth) || 0)));
+  const safeSmartMax = Math.max(40, Math.round(Number(resources.smartMax) || 100));
+  const safeRiskMax = Math.max(safeSmartMax + 10, Math.round(Number(resources.riskMax) || 145));
+  const safeContextK = Math.max(0, Math.round(Number(resources.contextK) || 0));
+  const inRunMapNow = Boolean(!isBoss && run.active && run.phase === 'map' && view.status === 'playing');
+  const zoneLevel = resources.zone.id === 'dumb' ? 'danger' : resources.zone.id === 'risk' ? 'warn' : 'ok';
+  const healthLevel = safeHealth <= 35 ? 'danger' : safeHealth <= 60 ? 'warn' : 'ok';
+  const hoursLevel = inRunMapNow ? 'ok' : (resources.hoursLeft <= 2 ? 'danger' : resources.hoursLeft <= 4 ? 'warn' : 'ok');
+  const contextPct = Math.min(100, Math.round((safeContextK / 172) * 100));
+  const zoneHudLabel = resources.zone.id === 'dumb' ? 'Торнадо!' : resources.zone.label;
+  const zoneHudValue = resources.zone.id === 'smart'
+    ? `${resources.tokensLabel} / ${safeSmartMax}k`
+    : resources.zone.id === 'risk'
+      ? `${resources.tokensLabel} / ${safeRiskMax}k`
+      : `${resources.tokensLabel} > ${safeRiskMax}k`;
+  const hoursDisplayVal = inRunMapNow ? 'Выбор узла' : resources.hoursLabel;
+
+  ui.stats.hidden = isBoss;
+  ui.stats.innerHTML =
+    `<div class="measure" data-ga-level="${zoneLevel}">`
+    + `<div class="measure-head"><span class="measure-name">${escapeHtml(zoneHudLabel)}</span><span class="measure-val">${escapeHtml(zoneHudValue)}</span></div>`
+    + `<div class="measure-bar"><div class="measure-fill ${resources.zone.id === 'dumb' ? 'danger' : resources.zone.id === 'risk' ? 'risk' : ''}" style="width:${contextPct}%"></div></div>`
+    + `</div>`
+    + `<div class="measure" data-ga-level="${healthLevel}">`
+    + `<div class="measure-head"><span class="measure-name">${escapeHtml(t('meterRepoHealth'))}</span><span class="measure-val">${safeHealth}%</span></div>`
+    + `<div class="measure-bar"><div class="measure-fill ${healthLevel === 'danger' ? 'danger' : healthLevel === 'warn' ? 'risk' : ''}" style="width:${safeHealth}%"></div></div>`
+    + `</div>`
+    + `<div class="measure measure-hours" data-ga-level="${hoursLevel}">`
+    + `<div class="measure-head"><span class="measure-name">${escapeHtml(t('meterHours'))}</span></div>`
+    + `<div class="measure-val">${escapeHtml(hoursDisplayVal)}</div>`
+    + `</div>`;
+
+  // Round 11 P1 fix: Update BOTH smart zone tick label AND background segment widths for 85k/75k/65k!
+  const smartPct = Math.round((safeSmartMax / 172) * 10000) / 100;
+  const riskPct = Math.round(((safeRiskMax - safeSmartMax) / 172) * 10000) / 100;
+  const dumbPct = Math.max(5, Math.round((100 - smartPct - riskPct) * 100) / 100);
+  if (ui.zoneSegSmart) ui.zoneSegSmart.style.width = `${smartPct}%`;
+  if (ui.zoneSegRisk) ui.zoneSegRisk.style.width = `${riskPct}%`;
+  if (ui.zoneSegDumb) ui.zoneSegDumb.style.width = `${dumbPct}%`;
+  if (ui.tickSmart) {
+    ui.tickSmart.textContent = `${safeSmartMax}k`;
+    ui.tickSmart.style.left = `${smartPct}%`;
+  }
+
+  // Mobile sticky compact stats bar (Round 11 P1 fix: position: fixed!)
+  if (ui.mobileStickyBar) {
+    const showSticky = !isBoss && !inRunMapNow && window.innerWidth <= 780;
+    ui.mobileStickyBar.hidden = !showSticky;
+    ui.stage.classList.toggle('has-mobile-sticky', showSticky);
+    if (showSticky) {
+      ui.mobileStickyBar.dataset.zone = resources.zone.id;
+      const rankChip = view.rank ? `<span class="msb-pill msb-rank">★ ${escapeHtml(view.rank.rank)}</span>` : '';
+      ui.mobileStickyBar.innerHTML =
+        `<span class="msb-pill msb-zone">${escapeHtml(resources.tokensLabel)}/${safeSmartMax}k</span>`
+        + `<span class="msb-pill msb-hp" data-level="${healthLevel}">♥ ${safeHealth}%</span>`
+        + `<span class="msb-pill msb-hrs" data-level="${hoursLevel}">⏱ ${escapeHtml(resources.hoursLabel)}</span>`
+        + rankChip;
+    }
+  }
+
+  // 2. Portrait Mission Callout (#mission-callout)
+  ui.missionBox.classList.toggle('retro-mode', mission.retroWindow);
+  // F12 fix: Keep Rank & Caprice pills synced in BOTH normal stage and /retro window!
+  if (ui.missionScalePill) {
+    const showScale = !inRunMapNow && !mission.retroWindow;
+    ui.missionScalePill.hidden = !showScale;
+    if (showScale) {
+      ui.missionScalePill.textContent = mission.bugOnly
+        ? 'Баг · 1 окно'
+        : (mission.multiTicket ? `Несколько срезов (${mission.ticketsTotal || 2})` : '1 срез');
+    }
+  }
+  if (ui.missionRankPill && view.rank) {
+    ui.missionRankPill.hidden = inRunMapNow;
+    ui.missionRankPill.dataset.rank = view.rank.rank;
+    ui.missionRankPill.textContent = `Ранг ${view.rank.rank} · ${Math.round(Number(view.rank.score) || 0)}`;
+  }
+  if (ui.missionCapricePill) {
+    const cap = mission.caprice;
+    ui.missionCapricePill.hidden = !cap || inRunMapNow;
+    if (cap) {
+      ui.missionCapricePill.classList.toggle('is-done', Boolean(mission.capriceDone));
+      ui.missionCapricePill.textContent = `${mission.capriceDone ? '✓' : '★'} Каприз: ${cap.title}`;
+      ui.missionCapricePill.title = cap.desc;
+    }
+  }
+  if (mission.retroWindow) {
+    renderPortraitInto(ui.missionPortrait, 'matt', 'approve');
+    ui.missionDay.textContent = isDaily
+      ? `Гриль дня #${daily.dayNumber} · ${dailyStageNum}/${daily.totalStages}`
+      : run.active
+        ? (run.isOvertime ? `Овертайм · День ${run.day}` : `Забег · День ${run.day}/5`)
+        : `Акт ${campaign.act} · ${campaign.day}`;
+    ui.missionDomain.textContent = mission.domainLabel;
+    ui.missionSpeaker.textContent = t('speaker_matt');
+    ui.missionTitle.textContent = mission.retroCleared
+      ? t('retroLogHandHeading')
+      : t('retroHandHeading');
+    const retroOfferCount = Math.max(2, (mission.retroChoices || []).length);
+    ui.missionText.textContent = mission.retroCleared
+      ? 'Стек уже очищен, но /retro прочитает лог сессии и выдаст 1 синергию среды (0 часов).'
+      : `Контекст ещё жив до /clear — выбери 1 из ${retroOfferCount} активных синергий среды (0 часов).`;
+    ui.dailyModBanner.hidden = true;
+    ui.dailyModBanner.innerHTML = '';
+    ui.midEventBanner.hidden = true;
+    ui.midEventBanner.innerHTML = '';
+    ui.missionSymptoms.hidden = true;
+    ui.missionSymptoms.innerHTML = '';
+  } else {
+    const intro = mission.intro || { speaker: 'lena', emotion: 'pitch', text: '' };
+    renderPortraitInto(ui.missionPortrait, intro.speaker, intro.emotion);
+    ui.missionDay.textContent = isDaily
+      ? `Гриль дня #${daily.dayNumber} · ${dailyStageNum}/${daily.totalStages}`
+      : run.active
+        ? (run.isOvertime ? `Овертайм · День ${run.day}` : `Забег · День ${run.day}/5`)
+        : `Акт ${campaign.act} · ${campaign.day}`;
+    ui.missionDomain.textContent = mission.domainLabel;
+    ui.missionSpeaker.textContent = t(`speaker_${intro.speaker}`);
+    ui.missionTitle.textContent = mission.title;
+    ui.missionText.textContent = intro.text;
+
+    if (isDaily && daily.modifier) {
+      ui.dailyModBanner.hidden = false;
+      const stripHtml = daily.moveStrip
+        ? `<span class="daily-strip-pill" title="Лента твоих ходов в Гриле дня">Ходы: ${escapeHtml(daily.moveStrip)}</span>`
+        : '';
+      const streakHtml = dailyHistory.streak > 0
+        ? `<span class="daily-streak-pill">${escapeHtml(t('dailyStreakLabel', { days: formatDays(dailyHistory.streak) }))}</span>`
+        : '';
+      const culpritHtml = daily.modifier.culprit
+        ? `<span class="daily-culprit">${escapeHtml(daily.modifier.culprit)}</span>`
+        : '';
+      ui.dailyModBanner.innerHTML =
+        `<span class="daily-mod-tag">🔥 ${escapeHtml(daily.modifier.title)}</span>`
+        + `<span>${escapeHtml(daily.modifier.desc)}</span>`
+        + culpritHtml + stripHtml + streakHtml;
     } else {
-      ui.restartBtn.setAttribute('data-primary', '');
+      ui.dailyModBanner.hidden = true;
+      ui.dailyModBanner.innerHTML = '';
     }
 
-    ui.tally.replaceChildren();
-    const maxChips = (window.GAME_RULES.config.retroUpgrades || []).length || 10;
-    const stats = [
-      [S.practiceMode ? 'Тренировка' : 'Уровни', S.practiceMode ? `Ур. ${m.num}/${totalCamp}` : `${S.stagesCleared}/${S.totalStages}`],
-      ['Очки', String(S.score)],
-      ['Чипы /retro', `${S.repo.retroChips.length}/${maxChips}`],
-      ['Подсказки', String(hintsUsed)],
-    ];
-    for (const [k, v] of stats) {
-      const box = setNode(ui.tally, 'div', 'tally-item');
-      setNode(box, 'strong', '', v);
-      box.append(k);
+    // Mid-stage event banner (oauth_wall / jargon_burst)
+    if (mission.activeMidEvent && !mission.pendingReviewChoice && !(run.active && run.phase === 'map')) {
+      const ev = mission.activeMidEvent;
+      ui.midEventBanner.hidden = false;
+      ui.midEventBanner.innerHTML =
+        `<div class="mid-event-portrait"></div>`
+        + `<div class="mid-event-body"><span class="mid-event-title">⚡ ${escapeHtml(ev.title)}</span> <span>${escapeHtml(ev.text)}</span></div>`;
+      renderPortraitInto(ui.midEventBanner.querySelector('.mid-event-portrait'), ev.speaker, ev.emotion);
+    } else {
+      ui.midEventBanner.hidden = true;
+      ui.midEventBanner.innerHTML = '';
+    }
+
+    // STRICT RULE: symptom badges rendered ONLY when view.campaign.showSymptomBadges === true!
+    if (campaign.showSymptomBadges && mission.activeSymptoms.length > 0) {
+      ui.missionSymptoms.hidden = false;
+      ui.missionSymptoms.innerHTML = mission.activeSymptoms
+        .map((sym) => `<span class="symptom-tag">⚠ ${escapeHtml(sym.label)}</span>`)
+        .join('');
+    } else {
+      ui.missionSymptoms.hidden = true;
+      ui.missionSymptoms.innerHTML = '';
     }
   }
-  ui.end.hidden = !shouldShowEnd;
-  if (shouldShowEnd && !endWasVisible) {
-    const primaryEnd = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
-    if (primaryEnd) primaryEnd.focus();
+
+  // Tutorial & Weekly Trail notes
+  const notes = [];
+  if (mission.tutorial && !mission.retroWindow) {
+    const shieldUsed = Boolean(
+      mission.tutorialShieldUsed
+      || (S.mission && Array.isArray(S.mission.tutorialMisses) && S.mission.tutorialMisses.length > 0)
+    );
+    notes.push(`<span class="note-pill${shieldUsed ? ' trail-warn' : ''}">${escapeHtml(t(shieldUsed ? 'tutorialShieldUsedNote' : 'tutorialNote'))}</span>`);
   }
-  endWasVisible = shouldShowEnd;
+  if (!campaign.showSymptomBadges && !mission.retroWindow) {
+    notes.push(`<span class="note-pill">${escapeHtml(t('noBadgesHint'))}</span>`);
+  }
+  for (const tr of (mission.trailEffects || [])) {
+    notes.push(`<span class="note-pill trail-warn">⚡ ${escapeHtml(tr.label)}</span>`);
+  }
+  if (notes.length > 0) {
+    ui.missionNotes.hidden = false;
+    ui.missionNotes.innerHTML = notes.join('');
+  } else {
+    ui.missionNotes.hidden = true;
+    ui.missionNotes.innerHTML = '';
+  }
+
+  // 3. Feedback / Consequences Strip (#news) — R14 Matt Hint overrides only when explicitly toggled
+  if (hintData) {
+    ui.news.removeAttribute('data-ga-confirmed');
+    ui.news.dataset.tone = 'hint';
+    renderPortraitInto(ui.newsPortrait, hintData.speaker, hintData.emotion);
+    ui.newsStamp.textContent = 'СОВЕТ МЭТТА';
+    ui.newsBark.textContent = hintData.bark;
+    ui.newsConsequence.textContent = hintData.text;
+    ui.newsCascade.hidden = true;
+    ui.newsCascade.innerHTML = '';
+  } else {
+    const isIntroDuplicate = !mission.retroWindow && (
+      feedback.notice === 'opening'
+      || feedback.notice === 'levelJumped'
+      || (mission.intro && feedback.consequence && feedback.consequence === mission.intro.text)
+    );
+    if (isIntroDuplicate) {
+      ui.news.removeAttribute('data-ga-confirmed');
+      ui.news.dataset.tone = 'neutral';
+      renderPortraitInto(ui.newsPortrait, 'matt', 'calm');
+      if (isDaily) {
+        ui.newsStamp.textContent = t('dailyBadge', { n: daily.dayNumber });
+        ui.newsBark.textContent = 'Общий вызов дня — держи Умную зону!';
+        ui.newsConsequence.textContent = `Этап ${dailyStageNum}/${daily.totalStages}: учитывай модификатор «${daily.modifier.title}» и следи за Полкой.`;
+      } else if (run.active) {
+        ui.newsStamp.textContent = run.isOvertime
+          ? t('runBadgeOvertime', { n: run.day })
+          : t('runBadgeDay', { n: run.day });
+        if (run.phase === 'map') {
+          ui.newsBark.textContent = 'Оцени риск и награду обеих веток.';
+          ui.newsConsequence.textContent = 'Выбери узел маршрута на карте ниже — файлы Полки и синергии переносятся до конца забега.';
+        } else {
+          ui.newsBark.textContent = t('stageStartBark');
+          ui.newsConsequence.textContent = run.isOvertime
+            ? `Овертайм · День ${run.day}: читай симптомы по речи, Стеку и Полке и береги репо.`
+            : `День ${run.day}/5: ярлыки сняты — читай симптомы по речи, Стеку и Полке, затем выбери ход.`;
+        }
+      } else {
+        ui.newsStamp.textContent = `ЭТАП ${campaign.stageNum} · ${shift.label.toUpperCase()}`;
+        ui.newsBark.textContent = t('stageStartBark');
+        ui.newsConsequence.textContent = campaign.showSymptomBadges
+          ? t('stageStartConsequence', { n: campaign.stageNum })
+          : t('stageStartNoBadges', { n: campaign.stageNum });
+      }
+      ui.newsCascade.hidden = true;
+      ui.newsCascade.innerHTML = '';
+    } else {
+      const bark = feedback.bark || { speaker: bot.emotion === 'tornado' ? 'bot' : 'matt', emotion: bot.emotion === 'tornado' ? 'tornado' : 'calm', text: '' };
+      const isTradeoff = feedback.notice === 'grillMeStackOnly' || feedback.notice === 'compactSaved';
+      ui.news.dataset.tone = !feedback.ok ? 'danger' : isTradeoff ? 'tradeoff' : 'success';
+      if (S.lastAction) ui.news.setAttribute('data-ga-confirmed', `${S.turn}:${S.lastAction}`);
+      else ui.news.removeAttribute('data-ga-confirmed');
+      renderPortraitInto(ui.newsPortrait, bark.speaker, bark.emotion);
+      ui.newsStamp.textContent = feedback.stamp || (isDaily ? t('dailyBadge', { n: daily.dayNumber }) : run.active ? t('runBadgeDay', { n: run.day }) : `ЭТАП ${campaign.stageNum}`);
+      ui.newsBark.textContent = bark.text || '';
+      ui.newsConsequence.textContent = feedback.consequence || '';
+      if (feedback.cascade && feedback.cascade.length > 0) {
+        ui.newsCascade.hidden = false;
+        ui.newsCascade.innerHTML = feedback.cascade
+          .map((c) => `<span class="cascade-chip">▸ /${escapeHtml(c)}</span>`)
+          .join('');
+      } else {
+        ui.newsCascade.hidden = true;
+        ui.newsCascade.innerHTML = '';
+      }
+    }
+  }
+
+  // 4. Bot's Head / Context Stack (#stack-space)
+  renderPortraitInto(ui.botPortrait, 'bot', bot.emotion);
+  ui.botZonePill.textContent = resources.zone.label;
+  ui.stackTokens.textContent = resources.tokensLabel;
+  ui.stackZoneFill.style.width = `${contextPct}%`;
+
+  ui.stackBlocks.innerHTML = '';
+  if (!stack.length) {
+    ui.stackBlocks.innerHTML = `<div class="stack-empty">${escapeHtml(t('stackEmpty'))}</div>`;
+  } else {
+    for (const blk of stack) {
+      const div = document.createElement('div');
+      div.className = 'stack-block';
+      if (blk.compacted) div.classList.add('is-compacted');
+      else if (blk.kind === 'tornado') div.classList.add('is-tornado');
+      else if (blk.clarified) div.classList.add('is-clarified');
+      else if (blk.jargon) div.classList.add('is-jargon');
+      else if (blk.noise) div.classList.add('is-noise');
+
+      const tags = [];
+      if (blk.compacted) tags.push(`<span class="block-tag tag-compacted">${escapeHtml(t('stackTagCompacted'))}</span>`);
+      if (blk.kind === 'tornado') tags.push(`<span class="block-tag tag-tornado">${escapeHtml(t('stackTagTornado'))}</span>`);
+      if (blk.jargon && !blk.clarified) tags.push(`<span class="block-tag tag-jargon">${escapeHtml(t('stackTagJargon'))}</span>`);
+      if (blk.clarified) tags.push(`<span class="block-tag tag-clarified">${escapeHtml(t('stackTagClarified'))}</span>`);
+      if (blk.noise && !blk.jargon && blk.kind !== 'tornado' && !blk.compacted) {
+        tags.push(`<span class="block-tag tag-noise">${escapeHtml(t('stackTagNoise'))}</span>`);
+      }
+
+      div.innerHTML =
+        `<div class="block-left"><span class="block-label">${escapeHtml(blk.label)}</span>${tags.join('')}</div>`
+        + `<span class="block-k">${escapeHtml(formatTokens(blk.tokensK))}</span>`;
+      ui.stackBlocks.appendChild(div);
+    }
+  }
+
+  // 5. Repo Shelf (#shelf-space) — dynamic debtTaxK (+6k or +3k with deep_modules!)
+  const debtCleared = Boolean(S.shelf && S.shelf.archDebtCleared);
+  const activeMud = Boolean(S.mission && S.mission.mudDebt && !S.mission.archRefactored);
+  const trailDebt = Boolean(view.trail && view.trail.unresolvedDebt > 0 && !debtCleared);
+  const taxK = resources.debtTaxK || 6;
+
+  if (activeMud) {
+    ui.shelfDebtBadge.hidden = false;
+    ui.shelfDebtBadge.className = 'debt-pill';
+    ui.shelfDebtBadge.textContent = t('shelfDebtBadge', { k: taxK });
+  } else if (trailDebt) {
+    ui.shelfDebtBadge.hidden = false;
+    ui.shelfDebtBadge.className = 'debt-pill';
+    ui.shelfDebtBadge.textContent = t('shelfTrailDebtBadge', { k: taxK });
+  } else if (debtCleared) {
+    ui.shelfDebtBadge.hidden = false;
+    ui.shelfDebtBadge.className = 'debt-pill clean';
+    ui.shelfDebtBadge.textContent = `✓ ${t('shelfDebtCleared')}`;
+  } else {
+    ui.shelfDebtBadge.hidden = true;
+  }
+
+  const fileArtifacts = shelf.filter((item) => !item.id.startsWith('chip-'));
+
+  ui.shelfItems.innerHTML = '';
+  if (!fileArtifacts.length) {
+    ui.shelfItems.innerHTML = `<div class="shelf-empty">${escapeHtml(t('shelfEmpty'))}</div>`;
+  } else {
+    for (const item of fileArtifacts) {
+      const card = document.createElement('div');
+      card.className = `shelf-card scope-${item.scope} status-${item.status}`;
+      if (item.id === 'wayfinder-map') card.classList.add('is-wayfinder');
+
+      const statusGlyph = item.status === 'done' ? '✓' : item.status === 'pending' ? '…' : '▸';
+      let extraHtml = '';
+      if (item.id === 'wayfinder-map' && Array.isArray(item.tickets)) {
+        const destLabel = item.destination === 'inplace' ? t('wayfinderDestInplace') : t('wayfinderDestSpec');
+        extraHtml = `<div class="shelf-label">${escapeHtml(destLabel)}</div>`
+          + `<div class="wf-tickets">`
+          + item.tickets.map((tk) => `<span class="wf-ticket ${tk.resolved ? 'done' : ''}">${tk.resolved ? '✓ ' : '○ '}${escapeHtml(tk.title)}</span>`).join('')
+          + `</div>`;
+      }
+
+      card.innerHTML =
+        `<div class="shelf-card-head"><span class="shelf-code">${escapeHtml(item.code)}</span><span class="shelf-status-dot">${statusGlyph}</span></div>`
+        + `<div class="shelf-label">${escapeHtml(item.label)}</div>`
+        + extraHtml;
+      ui.shelfItems.appendChild(card);
+    }
+  }
+
+  // Round 11: 4-slot Shelf chips counter + Mobile 1-row collapsible Shelf spoiler (< 780px)!
+  ui.shelfChips.innerHTML = '';
+  const synList = Array.isArray(synergies) ? synergies : [];
+  const maxSlots = view.maxRetroSlots || 4;
+  if (ui.shelfChipsTitle) {
+    ui.shelfChipsTitle.textContent = `Синергии среды /retro (${synList.length}/${maxSlots})`;
+  }
+  if (ui.mobileShelfToggle && ui.shelfCollapsible) {
+    const isMob = window.innerWidth <= 780;
+    ui.mobileShelfToggle.hidden = !isMob;
+    if (isMob) {
+      const shortFiles = fileArtifacts.slice(0, 3).map((it) => `${it.code} ✓`).join(' · ');
+      const extraFiles = fileArtifacts.length > 3 ? ` +${fileArtifacts.length - 3}` : '';
+      const summary = `${shortFiles || 'Полка пуста'}${extraFiles} · Чипы ${synList.length}/${maxSlots}`;
+      ui.mobileShelfToggle.textContent = `📁 Полка: ${summary} ${mobileShelfExpanded ? '▴' : '▾'}`;
+      ui.mobileShelfToggle.setAttribute('aria-expanded', String(mobileShelfExpanded));
+      ui.shelfCollapsible.classList.toggle('is-collapsed', !mobileShelfExpanded);
+    } else {
+      ui.shelfCollapsible.classList.remove('is-collapsed');
+    }
+  }
+  if (!synList.length) {
+    ui.shelfChips.innerHTML = `<span class="retro-chips-empty">${escapeHtml(t('shelfChipsEmpty'))}</span>`;
+  } else {
+    for (const syn of synList) {
+      const pill = document.createElement('span');
+      pill.className = 'retro-chip-pill';
+      if (syn.rarity === 'rare') pill.classList.add('is-rare');
+      if (syn.rarity === 'cursed') pill.classList.add('is-cursed');
+      if (syn.triggeredThisStep) pill.classList.add('is-triggered');
+      else if (syn.perStageUses > 0 && syn.usesLeft <= 0) pill.classList.add('is-spent');
+      pill.title = `${syn.name}: ${syn.effect}`;
+      const rareHtml = syn.rarity === 'cursed'
+        ? `<span class="syn-cursed-tag">Проклятый</span>`
+        : (syn.rarity === 'rare' ? `<span class="syn-rare-tag">${escapeHtml(t('synergyRareBadge'))}</span>` : '');
+      const usesHtml = syn.perStageUses > 0 ? `<span class="syn-uses-tag">${syn.usesLeft}/${syn.perStageUses}</span>` : '';
+      pill.innerHTML = `★ ${escapeHtml(syn.name)}${rareHtml}${usesHtml}`;
+      ui.shelfChips.appendChild(pill);
+    }
+  }
+
+  // 6. Boss Fighting Arena vs Free Run Map vs Active Stage Board & Deck
+  const inRunMap = Boolean(!isBoss && run.active && run.phase === 'map' && view.status === 'playing');
+  if (ui.storyRow) ui.storyRow.hidden = isBoss && !hintData;
+  if (ui.missionBox) ui.missionBox.hidden = isBoss;
+  ui.bossArena.hidden = !isBoss;
+  ui.runMapPanel.hidden = isBoss || !inRunMap;
+  ui.board.hidden = isBoss || inRunMap;
+  ui.objects.hidden = isBoss || inRunMap;
+
+  if (isBoss) {
+    renderBossArena(view);
+  } else if (inRunMap) {
+    renderRunMap(view);
+  } else {
+    renderDeck(view);
+  }
+
+  // 7. Settings, Review Choice, Overtime & Modals
+  ui.toggleHideBadges.checked = Boolean(campaign.hideBadgesFromAct1);
+  ui.soundBtn.textContent = soundEngine.sfxEnabled ? t('soundOn') : t('soundOff');
+  ui.musicBtn.textContent = soundEngine.musicEnabled ? t('musicOn') : t('musicOff');
 
   ui.menu.hidden = activeModal !== 'pause';
   ui.guide.hidden = activeModal !== 'guide';
   ui.levelsModal.hidden = activeModal !== 'levels';
-  if (activeModal === 'levels') renderLevelsModal(S);
+  ui.comicsModal.hidden = activeModal !== 'comics';
+  ui.modesModal.hidden = activeModal !== 'modes';
+  ui.codexModal.hidden = activeModal !== 'codex';
+  if (ui.trophiesModal) ui.trophiesModal.hidden = activeModal !== 'trophies';
+  ui.debriefModal.hidden = activeModal !== 'debrief';
+  ui.confirmModal.hidden = activeModal !== 'confirm';
 
-  const modalOpen = activeModal !== null;
-  ui.objects.inert = modalOpen || shouldShowEnd;
-  ui.mast.querySelector('#settings').inert = modalOpen;
-  ui.stageBadge.inert = modalOpen;
+  if (activeModal === 'levels') renderLevelsModal(view);
+  if (activeModal === 'comics') renderComicsModal(view);
+  if (activeModal === 'modes') renderModesModal(view);
+  if (activeModal === 'codex') renderCodexModal();
+  if (activeModal === 'trophies') renderTrophiesModal();
+  if (ui.menuTrophiesBtn) {
+    const doneT = TROPHIES.filter((tr) => hasTrophy(tr.id)).length;
+    ui.menuTrophiesBtn.textContent = `Трофеи и награды 🏆 (${doneT}/${TROPHIES.length})`;
+  }
+
+  renderReviewChoiceModal(view);
+  renderOvertimeModal(view);
+
+  // 8. End Modal, Backdrop & Dialog Focus/Inert (F7)
+  renderEndModal(view);
+  const anyModalVisible = activeModal !== null
+    || !ui.end.hidden
+    || !ui.reviewChoiceModal.hidden
+    || !ui.overtimeModal.hidden;
+  ui.modalBackdrop.hidden = !anyModalVisible;
+  if (anyModalVisible) hideCardInfo();
   syncAudioMood();
+  syncDialogFocusAndInert();
 }
 
-// Drawing helpers (Bold Comic tokens)
-function drawComicBox(x, y, w, h, fill, stroke, shadow = 5, lineW = 3) {
-  ctx.fillStyle = palette.ink;
-  ctx.fillRect(x + shadow, y + shadow, w, h);
-  ctx.fillStyle = fill;
-  ctx.fillRect(x, y, w, h);
-  ctx.lineWidth = lineW;
-  ctx.strokeStyle = stroke || palette.ink;
-  ctx.strokeRect(x, y, w, h);
-}
-
-function drawStarburst(cx, cy, outerR, innerR, points, rot, fill, stroke) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(rot);
-  ctx.beginPath();
-  for (let i = 0; i < points * 2; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const a = (Math.PI * i) / points;
-    const px = Math.cos(a) * r;
-    const py = Math.sin(a) * r;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.lineWidth = 2.8;
-  ctx.strokeStyle = stroke;
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawStarShape(x, y, r, rot, fill) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const rad = i % 2 === 0 ? r : r * 0.45;
-    const a = (Math.PI * i) / 4;
-    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-  }
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = palette.ink;
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawRobot(x, y, mood, scaleX = 1, scaleY = 1, label = '', alpha = 1) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(x, y);
-  ctx.scale(scaleX, scaleY);
-
-  const antSway = reducedMotion.matches ? 0 : Math.sin(anim.t * 0.008) * 2.5;
-  ctx.strokeStyle = palette.ink;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(0, -14);
-  ctx.lineTo(antSway, -25);
-  ctx.stroke();
-  ctx.fillStyle = mood === 'hot' || mood === 'sweat' ? palette.danger : mood === 'happy' ? palette.success : palette.accent;
-  ctx.beginPath();
-  ctx.arc(antSway, -28, 4.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  if (!reducedMotion.matches && mood === 'hot') {
-    ctx.strokeStyle = palette.danger;
-    ctx.lineWidth = 2.4;
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(side * 12, -28);
-      ctx.lineTo(side * 20, -21);
-      ctx.lineTo(side * 15, -18);
-      ctx.lineTo(side * 24, -10);
-      ctx.stroke();
-    }
-  }
-
-  ctx.fillStyle = palette.ink;
-  ctx.fillRect(-20, -11, 44, 28);
-  ctx.fillStyle = mood === 'hot' ? palette.danger : mood === 'happy' ? palette.success : palette.accent;
-  ctx.fillRect(-23, -14, 44, 28);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = palette.ink;
-  ctx.strokeRect(-23, -14, 44, 28);
-
-  ctx.fillStyle = palette.surface;
-  ctx.fillRect(-16, -8, 30, 14);
-  ctx.lineWidth = 2;
-  ctx.strokeRect(-16, -8, 30, 14);
-
-  const blink = !reducedMotion.matches && Math.sin(anim.t * 0.0022) > 0.96;
-  ctx.fillStyle = palette.ink;
-  ctx.strokeStyle = palette.ink;
-  ctx.lineWidth = 2.3;
-  if (mood === 'hot') {
-    for (const ex of [-7, 5]) {
-      ctx.beginPath();
-      ctx.moveTo(ex - 3, -4); ctx.lineTo(ex + 3, 2);
-      ctx.moveTo(ex + 3, -4); ctx.lineTo(ex - 3, 2);
-      ctx.stroke();
-    }
-  } else if (mood === 'happy') {
-    for (const ex of [-7, 5]) {
-      ctx.beginPath();
-      ctx.arc(ex, 1, 3.6, Math.PI, 0);
-      ctx.stroke();
-    }
-  } else if (mood === 'sweat') {
-    ctx.beginPath();
-    ctx.arc(-7, -1, 3.5, 0, Math.PI * 2);
-    ctx.arc(5, -1, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    if (!reducedMotion.matches) {
-      const dropY = -12 + ((anim.t * 0.025) % 14);
-      ctx.fillStyle = palette['on-accent'];
-      ctx.strokeStyle = palette.ink;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(26, dropY - 5);
-      ctx.quadraticCurveTo(30, dropY + 2, 26, dropY + 5);
-      ctx.quadraticCurveTo(22, dropY + 2, 26, dropY - 5);
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (blink) {
-    ctx.fillRect(-10, -1, 6, 2);
-    ctx.fillRect(2, -1, 6, 2);
+function renderRunMap(view) {
+  const { run, shelf, synergies } = view;
+  ui.runMapTitle.textContent = run.isOvertime
+    ? `Овертайм · День ${run.day} — выбери узел`
+    : t('runMapTitle');
+  ui.runSeedPill.textContent = t('runMapSeed', { seed: run.seed });
+  if (runRecord.bestDays > 0) {
+    ui.runRecordPill.hidden = false;
+    ui.runRecordPill.textContent = t('runMapRecord', { days: formatDays(runRecord.bestDays) });
   } else {
-    ctx.beginPath();
-    ctx.arc(-7, -1, 3.2, 0, Math.PI * 2);
-    ctx.arc(5, -1, 3.2, 0, Math.PI * 2);
-    ctx.fill();
+    ui.runRecordPill.hidden = true;
   }
 
-  if (label) {
-    ctx.font = '900 10.5px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = palette.ink;
-    ctx.fillText(label, -1, 29);
+  // 5-day progress strip (+ overtime badge if beyond day 5)
+  ui.runDaysTrack.innerHTML = '';
+  for (const d of (run.mapDays || [])) {
+    const step = document.createElement('div');
+    step.className = 'run-day-step';
+    if (d.completed) step.classList.add('done');
+    else if (d.day === run.day) step.classList.add('current');
+    if (d.day > 5) step.classList.add('overtime');
+    const prefix = d.completed ? '✓ ' : d.day === run.day ? '▸ ' : '';
+    step.textContent = `${prefix}${d.label}`;
+    ui.runDaysTrack.appendChild(step);
   }
-  ctx.restore();
+
+  // Fork node cards (choose_node_0, choose_node_1)
+  ui.runForkGrid.innerHTML = '';
+  const choices = run.currentChoices || [];
+  choices.forEach((node, idx) => {
+    const actId = idx === 1 ? 'choose_node_1' : 'choose_node_0';
+    const card = document.createElement('article');
+    card.className = `run-node-card type-${node.type}`;
+
+    const head = document.createElement('div');
+    head.className = 'run-node-head';
+    const port = document.createElement('div');
+    port.className = 'portrait-frame portrait-sm';
+    renderPortraitInto(port, node.speaker || 'lena', node.emotion || 'pitch');
+
+    const titleWrap = document.createElement('div');
+    titleWrap.innerHTML =
+      `<div class="run-node-meta">`
+      + `<span class="run-type-pill">${escapeHtml(t('runNode_' + node.type))}</span>`
+      + `<span class="mission-domain">${escapeHtml(node.domainLabel || '')}</span>`
+      + `</div>`
+      + `<h3 class="run-node-title">${escapeHtml(node.scenarioTitle || node.title)}</h3>`;
+    head.append(port, titleWrap);
+
+    const sub = document.createElement('p');
+    sub.className = 'run-node-sub';
+    sub.textContent = node.subtitle || '';
+
+    const trade = document.createElement('div');
+    trade.className = 'run-trade-rows';
+    trade.innerHTML =
+      `<div class="run-trade-pill risk"><strong>${escapeHtml(t('runRiskLabel'))}</strong> <span>${escapeHtml(node.riskLabel)}</span></div>`
+      + `<div class="run-trade-pill reward"><strong>${escapeHtml(t('runRewardLabel'))}</strong> <span>${escapeHtml(node.rewardLabel)}</span></div>`;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ga-button run-node-btn';
+    btn.dataset.gaAction = actId;
+    if (idx === 0) btn.dataset.primary = '';
+    btn.textContent = `${t('runChooseNode')} (${idx + 1})`;
+    btn.addEventListener('click', () => stepAction(actId));
+
+    card.append(head, sub, trade, btn);
+    ui.runForkGrid.appendChild(card);
+  });
+
+  // Compact build summary bar below fork
+  const repoFiles = shelf.filter((i) => i.scope === 'repo' && !i.id.startsWith('chip-')).map((i) => i.code);
+  const synNames = (synergies || []).map((s) => s.name);
+  ui.runMapBuildBar.innerHTML =
+    `<span>Полка: <b>${escapeHtml(repoFiles.join(', ') || 'docs/agents')}</b></span>`
+    + `<span>· Синергии: <b>${escapeHtml(synNames.length ? synNames.join(', ') : 'пока нет')}</b></span>`;
 }
 
-function drawConnector(x1, y1, x2, y2, active, done, dashed = false) {
-  ctx.save();
-  if (dashed) ctx.setLineDash([8, 6]);
-  if (active) {
-    ctx.strokeStyle = palette.ink;
-    ctx.lineWidth = 8.5;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-    ctx.stroke();
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 4.2;
-    ctx.stroke();
-    if (!reducedMotion.matches) {
-      for (const offset of [0, 0.5]) {
-        const p = ((anim.t * 0.00065) + offset) % 1;
-        const px = x1 + (x2 - x1) * p;
-        const py = y1 + (y2 - y1) * p;
-        ctx.setLineDash([]);
-        ctx.fillStyle = palette.surface;
-        ctx.strokeStyle = palette.ink;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(px, py, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-  } else if (done) {
-    ctx.strokeStyle = palette.ink;
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-    ctx.stroke();
-    ctx.strokeStyle = palette.success;
-    ctx.lineWidth = 3.5;
-    ctx.stroke();
-    if (!reducedMotion.matches) {
-      const p = (anim.t * 0.00038) % 1;
-      const px = x1 + (x2 - x1) * p;
-      const py = y1 + (y2 - y1) * p;
-      ctx.setLineDash([]);
-      ctx.fillStyle = palette.surface;
-      ctx.fillRect(px - 3, py - 3, 6, 6);
-    }
-  } else {
-    ctx.strokeStyle = palette.ink;
-    ctx.globalAlpha = 0.4;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-    ctx.stroke();
-  }
-  ctx.restore();
+function renderReviewChoiceModal(view) {
+  const pc = view.mission.pendingReviewChoice;
+  const shouldShow = Boolean(
+    view.status === 'playing'
+    && pc
+    && activeModal === null
+    && !activeComic
+    && !activeTour
+  );
+  ui.reviewChoiceModal.hidden = !shouldShow;
+  if (!shouldShow) return;
+
+  renderPortraitInto(ui.reviewChoicePortrait, pc.speaker || 'matt', pc.emotion || 'skeptic');
+  ui.reviewVectorPill.textContent = `/code-review [${pc.vector}]`;
+  ui.reviewChoiceTitle.textContent = pc.title || 'Замечание ревью';
+  ui.reviewChoiceText.textContent = pc.text || '';
+
+  const tddShieldReady = (view.synergies || []).some((s) => s.id === 'tdd_seams' && s.usesLeft > 0);
+  const fixHours = pc.fixHours || 1;
+  const canAffordFix = view.resources.hoursLeft >= fixHours;
+  ui.reviewChoiceActions.innerHTML = '';
+
+  const fixBtn = document.createElement('button');
+  fixBtn.type = 'button';
+  fixBtn.className = 'ga-button review-opt-btn';
+  if (canAffordFix) fixBtn.dataset.primary = '';
+  fixBtn.disabled = !canAffordFix;
+  fixBtn.dataset.gaAction = 'review_fix';
+  fixBtn.innerHTML =
+    `<span class="review-opt-cost">−${escapeHtml(formatHours(fixHours))}</span>`
+    + `<span class="review-opt-title">${escapeHtml(t('reviewChoiceFix'))}</span>`
+    + `<span class="review-opt-sub">${escapeHtml(canAffordFix ? t('reviewChoiceFixSub') : t('reviewChoiceFixNoHours'))}</span>`;
+  fixBtn.addEventListener('click', () => {
+    if (canAffordFix) stepAction('review_fix');
+  });
+
+  const pushBtn = document.createElement('button');
+  pushBtn.type = 'button';
+  pushBtn.className = 'ga-button review-opt-btn';
+  if (!canAffordFix) pushBtn.dataset.primary = '';
+  pushBtn.dataset.gaAction = 'review_push';
+  pushBtn.innerHTML =
+    `<span class="review-opt-cost">${escapeHtml(t('freeCost'))}</span>`
+    + `<span class="review-opt-title">${escapeHtml(t('reviewChoicePush'))}</span>`
+    + `<span class="review-opt-sub">${escapeHtml(tddShieldReady ? t('reviewChoicePushShielded') : t('reviewChoicePushSub', { dmg: pc.pushDamage || 12 }))}</span>`;
+  pushBtn.addEventListener('click', () => stepAction('review_push'));
+
+  ui.reviewChoiceActions.append(fixBtn, pushBtn);
 }
 
-function renderCanvas(now) {
-  if (!layout) computeLayout();
-  const dt = anim.lastTs ? Math.min(64, now - anim.lastTs) : 16;
-  anim.lastTs = now;
-  anim.t += dt;
+function renderOvertimeModal(view) {
+  const { run, resources, synergies, status } = view;
+  const shouldShow = Boolean(
+    status === 'playing'
+    && run.active
+    && run.phase === 'overtime_choice'
+    && activeModal === null
+    && !activeComic
+    && !activeTour
+  );
+  ui.overtimeModal.hidden = !shouldShow;
+  if (!shouldShow) return;
 
-  const S = kernel.S;
-  const m = S.mission;
-  const st = G.status();
-  const legal = G.legalActions();
-  const recId = st === 'playing' ? recommendedAction(S, legal) : '';
-  const targetId = hintActive ? targetNodeForAction(recId) : '';
-  const burstNodeId = hintActive ? targetId : currentRobotNode(S);
+  renderPortraitInto(ui.overtimePortrait, 'lena', 'happy');
+  ui.overtimeSeal.textContent = run.isOvertime
+    ? `ОВЕРТАЙМ · ДЕНЬ ${run.day} ЗАКРЫТ!`
+    : 'ПЯТНИЦА-БОСС ПОВЕРЖЕН!';
+  ui.overtimeTitle.textContent = run.isOvertime
+    ? t('overtimeContinueTitle', { n: run.day })
+    : t('overtimeTitle');
+  ui.overtimeDesc.textContent = t('overtimeDesc');
+  ui.overtimeTally.innerHTML =
+    `<div class="tally-item">Пройдено дней<strong>${escapeHtml(formatDays((run.completedNodes || []).length))}</strong></div>`
+    + `<div class="tally-item">Здоровье репо<strong>${resources.repoHealth}%</strong></div>`
+    + `<div class="tally-item">Синергии /retro<strong>${(synergies || []).length}</strong></div>`
+    + `<div class="tally-item">Сид забега<strong>#${run.seed}</strong></div>`;
+  ui.overtimeFinishBtn.textContent = t('overtimeFinishBtn');
+  ui.overtimeEnterBtn.textContent = t('overtimeEnterBtn', { n: run.day + 1 });
+}
 
-  let robotScaleX = 1;
-  let robotScaleY = 1;
-  if (reducedMotion.matches) {
-    anim.moveElapsed = anim.moveDur;
-    anim.landElapsed = 9999;
-    anim.shakeElapsed = 9999;
-    anim.cascadeElapsed = 9999;
-    anim.popElapsed = 9999;
-    anim.clearWaveElapsed = 9999;
-    anim.compactElapsed = 9999;
-    anim.handoffElapsed = 9999;
-    anim.retroFlyElapsed = 9999;
-    anim.glossaryBurstElapsed = 9999;
-    anim.projectile = null;
-    anim.particles = [];
-    anim.shockwaves = [];
-    anim.popups = [];
-    anim.trail = [];
-    const cur = resolveNode(S, currentRobotNode(S));
-    const anchor = robotAnchorForNode(cur);
-    anim.robotX = anchor.x;
-    anim.robotY = anchor.y;
+function renderDeck(view) {
+  const { resources, campaign, mission, actions, status } = view;
+  const isPlaying = status === 'playing';
+  const recHintId = hintData ? hintData.actionId : '';
+  const activeDilemmas = mission.activeDilemmas || [];
+  const dilemmaActionIds = new Set();
+  for (const d of activeDilemmas) {
+    dilemmaActionIds.add(d.left);
+    dilemmaActionIds.add(d.right);
+  }
+  const newlyIntroduced = new Set(INTRODUCES[campaign.stageNum] || []);
+  const isCompactOrTouch = isTouchPrimary() || window.innerWidth <= 780;
+  const playedSet = new Set(Array.isArray(kernel.S && kernel.S.playedSkills) ? kernel.S.playedSkills : []);
+
+  ui.deckHint.textContent = isCompactOrTouch ? t('deckHintTouch') : t('deckHintMouse');
+
+  if (mission.retroWindow) {
+    ui.handHeading.textContent = mission.retroCleared ? t('retroLogHandHeading') : t('retroHandHeading');
+    ui.dilemmaBanner.hidden = true;
   } else {
-    if (anim.moveElapsed < anim.moveDur) {
-      anim.moveElapsed = Math.min(anim.moveDur, anim.moveElapsed + dt);
-      const u = 1 - Math.pow(1 - anim.moveElapsed / anim.moveDur, 3);
-      anim.robotX = anim.robotFromX + (anim.robotToX - anim.robotFromX) * u;
-      anim.robotY = anim.robotFromY + (anim.robotToY - anim.robotFromY) * u - Math.sin(u * Math.PI) * 34;
-      if (anim.trail.length === 0 || Math.hypot(anim.robotX - anim.trail[anim.trail.length - 1].x, anim.robotY - anim.trail[anim.trail.length - 1].y) > 16) {
-        anim.trail.push({ x: anim.robotX, y: anim.robotY, age: 0 });
-        if (anim.trail.length > 4) anim.trail.shift();
-      }
-      robotScaleX = 0.9;
-      robotScaleY = 1.14;
-      if (anim.moveElapsed >= anim.moveDur) anim.landElapsed = 0;
+    ui.handHeading.textContent = t('handHeading');
+    if (activeDilemmas.length > 0) {
+      ui.dilemmaBanner.hidden = false;
+      ui.dilemmaBanner.textContent = `⚖ ${t('dilemmaLabel')}: ${activeDilemmas[0].title}`;
+      ui.dilemmaBanner.title = activeDilemmas[0].summary;
     } else {
-      const cur = resolveNode(S, currentRobotNode(S));
-      const anchor = robotAnchorForNode(cur);
-      anim.robotX = anchor.x;
-      anim.robotY = anchor.y;
-      if (anim.landElapsed < 240) {
-        anim.landElapsed += dt;
-        const p = anim.landElapsed / 240;
-        const wave = Math.sin(p * Math.PI * 2) * (1 - p);
-        robotScaleX = 1 + 0.28 * wave;
-        robotScaleY = 1 - 0.24 * wave;
+      ui.dilemmaBanner.hidden = true;
+    }
+  }
+
+  // Hand cards (F6: pinned 1..5 slots in normal play so surviving cards never jump!)
+  ui.handCards.innerHTML = '';
+  const handList = mission.retroWindow
+    ? actions.retro.filter((a) => !a.id.startsWith('retro-salvage-'))
+    : (Array.isArray(actions.skillSlots) && actions.skillSlots.length ? actions.skillSlots : actions.skills);
+  const shelfFull = Boolean(mission.retroWindow && (view.synergies || []).length >= (view.maxRetroSlots || 4));
+
+  handList.forEach((act, idx) => {
+    const slotNum = Number.isInteger(act.slotIndex) ? act.slotIndex + 1 : idx + 1;
+    if (act.empty) {
+      const emptySlot = document.createElement('div');
+      emptySlot.className = 'card-slot is-empty-slot';
+      emptySlot.setAttribute('aria-hidden', 'true');
+      emptySlot.innerHTML = `<div class="empty-slot-box"><span class="empty-slot-label">Слот свободен</span><span class="hk-pill">${slotNum}</span></div>`;
+      ui.handCards.appendChild(emptySlot);
+      return;
+    }
+
+    const cm = CARD_META[act.id] || { suit: act.suit || 'flow', tag: 'СКИЛЛ', icon: 'spark' };
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `ga-button playing-card suit-${cm.suit}`;
+    btn.dataset.gaAction = act.id;
+    const isUnaffordable = Boolean(act.unaffordable);
+    btn.disabled = !isPlaying || isUnaffordable;
+    if (isUnaffordable) btn.classList.add('is-unaffordable');
+
+    const afterK = resources.contextK + act.tokenCost;
+    const willTornado = !mission.retroWindow && act.tokenCost > 0 && afterK > resources.riskMax;
+    const isDilemma = !mission.retroWindow && dilemmaActionIds.has(act.id);
+    const isHinted = !isUnaffordable && recHintId === act.id;
+    const isNew = typeof act.isNew === 'boolean'
+      ? act.isNew
+      : (!mission.retroWindow && campaign.stageNum > 1 && newlyIntroduced.has(act.id) && !playedSet.has(act.id));
+
+    if (isDilemma) btn.classList.add('is-dilemma');
+    if (willTornado) btn.classList.add('risk-hot');
+    if (isHinted) btn.classList.add('hinted');
+
+    const costHtml = mission.retroWindow
+      ? `<span class="c-cost cost-hr">${escapeHtml(formatHours(0))}</span>`
+      : `<span class="c-cost ${willTornado ? 'cost-hot' : ''}">+${act.tokenCost}k</span>`
+        + `<span class="c-cost cost-hr">${escapeHtml(formatHours(act.hourCost))}</span>`;
+
+    // Card title & subtitle (use dynamic act.label so /wayfinder shows "Закрыть развилку (1/2)"!)
+    let cmdText = act.cmd;
+    let ruText = act.id === 'wayfinder' && act.label ? act.label : t(`act_${act.id}_ru`);
+    let retroEffectHtml = '';
+
+    if (act.id === 'retro-a' || act.id === 'retro-b' || act.id === 'retro-c') {
+      const cIdx = act.id === 'retro-c' ? 2 : (act.id === 'retro-b' ? 1 : 0);
+      const chip = mission.retroChoices[cIdx];
+      if (chip) {
+        cmdText = `/retro · ${chip.name}`;
+        ruText = chip.cursed
+          ? '☠ Проклятый чип · риск и выгода'
+          : (chip.rarity === 'rare' ? 'Редкая синергия · до /clear' : 'Активная синергия · до /clear');
+        if (chip.cursed) btn.classList.add('is-cursed-card');
+        retroEffectHtml = `<div class="c-retro-effect">${escapeHtml(chip.effect)}</div>`;
       }
+    } else if (act.id === 'retro-log') {
+      cmdText = '/retro (по логу)';
+      ruText = '1 случайная синергия среды';
+      retroEffectHtml = `<div class="c-retro-effect">Стек очищен, но /retro прочитает лог сессии и выдаст синергию на Полку.</div>`;
     }
 
-    for (let i = anim.trail.length - 1; i >= 0; i--) {
-      anim.trail[i].age += dt;
-      if (anim.trail[i].age > 240) anim.trail.splice(i, 1);
+    const badges = [];
+    if (isUnaffordable) {
+      badges.push(`<span class="c-pill pill-tornado">⏱ Не хватает часов</span>`);
+    }
+    if (act.modelInvoked) {
+      badges.push(`<span class="c-pill pill-model" title="${escapeHtml(t('modelInvokedTip'))}">${escapeHtml(t('modelInvokedBadge'))}</span>`);
+    }
+    if (isNew) {
+      badges.push(`<span class="c-pill pill-new">${escapeHtml(t('newBadge'))}</span>`);
+    }
+    if (isDilemma) {
+      badges.push(`<span class="c-pill pill-dilemma">⚖ ${escapeHtml(t('dilemmaLabel'))}</span>`);
+    }
+    if (willTornado) {
+      badges.push(`<span class="c-pill pill-tornado">⚡ ${escapeHtml(t('riskTornadoBadge'))}</span>`);
+    } else if (act.reviewRisk > 0) {
+      badges.push(`<span class="c-pill pill-risk">⚠ ${escapeHtml(t('riskReviewBadge', { n: act.reviewRisk }))}</span>`);
     }
 
-    if (anim.stampElapsed < 1400) anim.stampElapsed += dt;
-    if (anim.shakeElapsed < 260) anim.shakeElapsed += dt;
-    if (anim.cascadeElapsed < 1650) anim.cascadeElapsed += dt;
-    if (anim.popElapsed < 360) anim.popElapsed += dt;
-    if (anim.happyElapsed < 1000) anim.happyElapsed += dt;
-    if (anim.clearWaveElapsed < 540) anim.clearWaveElapsed += dt;
-    if (anim.compactElapsed < 480) anim.compactElapsed += dt;
-    if (anim.handoffElapsed < 520) anim.handoffElapsed += dt;
-    if (anim.retroFlyElapsed < 650) anim.retroFlyElapsed += dt;
-    if (anim.glossaryBurstElapsed < 720) anim.glossaryBurstElapsed += dt;
+    btn.innerHTML =
+      `<div class="c-banner">`
+      + `<span class="c-suit-left"><span class="c-emblem"><svg class="c-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICON_SVG[cm.icon] || ICON_SVG.spark}</svg></span><span class="c-suit-tag">${escapeHtml(cm.tag)}</span></span>`
+      + `<span class="c-costs">${costHtml}</span>`
+      + `</div>`
+      + `<div class="c-body">`
+      + `<div class="c-cmd">${escapeHtml(cmdText)}</div>`
+      + `<div class="c-ru">${escapeHtml(ruText)}</div>`
+      + (badges.length ? `<div class="c-badges">${badges.join('')}</div>` : '')
+      + retroEffectHtml
+      + `</div>`
+      + `<div class="c-foot">`
+      + (isHinted ? `<span class="foot-hint-tag">СОВЕТ МЭТТА</span>` : `<span></span>`)
+      + `<span class="hk-pill">${slotNum}</span>`
+      + `</div>`;
 
-    if (anim.projectile) {
-      anim.projectile.elapsed += dt;
-      if (anim.projectile.elapsed >= anim.projectile.dur) anim.projectile = null;
+    btn.addEventListener('click', () => {
+      if (isUnaffordable) return;
+      if (mission.retroWindow) {
+        selectRetroCard(act.id, shelfFull);
+        return;
+      }
+      hideCardInfo();
+      stepAction(act.id);
+    });
+    attachHoverTip(btn, act.id);
+
+    const slot = document.createElement('div');
+    slot.className = 'card-slot';
+    slot.appendChild(btn);
+
+    if (dict[`learn_${act.id}_when`]) {
+      const infoBtn = document.createElement('button');
+      infoBtn.type = 'button';
+      infoBtn.className = 'c-info-trigger';
+      infoBtn.textContent = '?';
+      infoBtn.title = 'Правило карты';
+      infoBtn.setAttribute('aria-label', `Правило ${act.cmd}`);
+      infoBtn.setAttribute('aria-expanded', 'false');
+      infoBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+      infoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (infoPinned && infoOwner === infoBtn && !ui.cardInfo.hidden) {
+          hideCardInfo();
+        } else {
+          showCardInfo(act.id, infoBtn, { pin: true });
+        }
+      });
+      slot.appendChild(infoBtn);
     }
 
-    if (S.tokens >= 105 && st === 'playing') {
-      anim.steamTimer += dt;
-      if (anim.steamTimer > 260) {
-        anim.steamTimer = 0;
-        anim.particles.push({
-          x: anim.robotX + (Math.random() - 0.5) * 18,
-          y: anim.robotY - 24,
-          vx: (Math.random() - 0.5) * 26,
-          vy: -42 - Math.random() * 25,
-          size: 7 + Math.random() * 4,
-          color: palette['on-accent'],
-          life: 0, maxLife: 560,
-          rot: 0, vrot: 1, shape: 'circle',
+    ui.handCards.appendChild(slot);
+  });
+
+  // Round 11 (Q1-A / Q9-A): 4-Slot Shelf Replace / Salvage bar when Shelf is full in /retro!
+  if (ui.retroSalvageBar) {
+    if (shelfFull && isPlaying) {
+      ui.retroSalvageBar.hidden = false;
+      const owned = view.synergies || [];
+      if (pendingRetroReplaceChoice) {
+        ui.retroSalvageBar.innerHTML =
+          `<div class="rsb-title">Полка полна (${owned.length}/${view.maxRetroSlots || 4}) — выбери слот для замены:</div>`
+          + `<div class="rsb-btns">`
+          + owned.map((syn, si) => `<button type="button" class="ga-button tab-btn rsb-slot-btn" data-slot="${si}">[${si + 1}] Заменить: ${escapeHtml(syn.name)}</button>`).join('')
+          + `<button type="button" class="ga-button tab-btn" id="rsb-cancel">Отмена</button>`
+          + `</div>`;
+        ui.retroSalvageBar.querySelectorAll('.rsb-slot-btn').forEach((sb) => {
+          sb.addEventListener('click', () => stepAction(pendingRetroReplaceChoice, { replaceSlot: Number(sb.dataset.slot) }));
+        });
+        const cancelBtn = ui.retroSalvageBar.querySelector('#rsb-cancel');
+        if (cancelBtn) cancelBtn.addEventListener('click', () => { pendingRetroReplaceChoice = null; syncDOM(); });
+      } else {
+        ui.retroSalvageBar.innerHTML =
+          `<div class="rsb-title">Полка полна (${owned.length}/${view.maxRetroSlots || 4}) · Нажми чип выше для замены или утилизируй:</div>`
+          + `<div class="rsb-btns">`
+          + `<button type="button" class="ga-button tab-btn" id="rsb-hours">⚡ Утилизировать (+2 ч на след. этап)</button>`
+          + `<button type="button" class="ga-button tab-btn" id="rsb-heal">💚 Утилизировать (+15% Здоровья репо)</button>`
+          + `</div>`;
+        const hBtn = ui.retroSalvageBar.querySelector('#rsb-hours');
+        const hpBtn = ui.retroSalvageBar.querySelector('#rsb-heal');
+        if (hBtn) hBtn.addEventListener('click', () => stepAction('retro-salvage-hours'));
+        if (hpBtn) hpBtn.addEventListener('click', () => stepAction('retro-salvage-heal'));
+      }
+    } else {
+      ui.retroSalvageBar.hidden = true;
+      ui.retroSalvageBar.innerHTML = '';
+    }
+  }
+
+  // Round 11 (Q2-A / Q10-A): Denis's Temptation Hack Card in separate purple pocket!
+  if (ui.denisHackPocket) {
+    const hack = !mission.retroWindow && isPlaying ? view.denisHack : null;
+    ui.denisHackPocket.hidden = !hack;
+    if (hack) {
+      ui.denisHackPocket.innerHTML =
+        `<button type="button" class="ga-button denis-hack-btn" data-ga-action="denis_hack">`
+        + `<span class="dh-left"><strong>😈 Хак Дениса: ${escapeHtml(hack.cmd)}</strong>`
+        + `<small>${escapeHtml(hack.bombDesc)}</small></span>`
+        + `<span class="dh-cost">${escapeHtml(hack.costText)}</span>`
+        + `</button>`;
+      const dBtn = ui.denisHackPocket.querySelector('.denis-hack-btn');
+      if (dBtn) dBtn.addEventListener('click', () => stepAction('denis_hack'));
+    } else {
+      ui.denisHackPocket.innerHTML = '';
+    }
+  }
+
+  // Phase Boundary Panel (/clear, /handoff, Subagent, /compact)
+  ui.boundaryControls.innerHTML = '';
+  if (actions.boundaries.length < 2) {
+    ui.phaseTree.hidden = true;
+  } else {
+    ui.phaseTree.hidden = false;
+    const unlockedNames = actions.boundaries.map((b) => b.cmd).join(' → ');
+    ui.phaseTree.textContent = `Continue (карта) → ${unlockedNames}`;
+  }
+
+  if (!actions.boundaries.length) {
+    ui.boundaryControls.innerHTML = `<div class="phase-empty">${escapeHtml(t('phaseEmpty'))}</div>`;
+  } else {
+    for (const b of actions.boundaries) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ga-button phase-switch';
+      btn.dataset.gaAction = b.id;
+      btn.disabled = !isPlaying;
+
+      const isHinted = recHintId === b.id;
+      const isDilemma = !mission.retroWindow && dilemmaActionIds.has(b.id);
+      if (isHinted) btn.classList.add('hinted');
+      if (isDilemma) btn.classList.add('is-dilemma');
+
+      let subLabel = t(`act_${b.id}_ru`);
+      if (mission.retroWindow && b.id === 'clear') {
+        subLabel = mission.retroCleared ? 'Пропустить и дальше' : 'Очистить (переход к логу)';
+      } else if (b.tokenCost > 0) {
+        subLabel = `${subLabel} (+${b.tokenCost}k)`;
+      }
+
+      const costText = b.hourCost === 0 ? t('freeCost') : formatHours(b.hourCost);
+      const costClass = b.hourCost === 0 ? 'p-cost is-free' : 'p-cost';
+
+      btn.innerHTML =
+        `<span class="p-left">`
+        + `<span class="p-glyph">${BOUNDARY_GLYPH[b.id] || '▸'}</span>`
+        + `<span class="p-labels"><span class="c-cmd">${escapeHtml(b.cmd)}</span><span class="c-ru">${escapeHtml(subLabel)}</span></span>`
+        + `</span>`
+        + `<span class="p-right"><span class="${costClass}">${escapeHtml(costText)}</span><span class="hk-pill">${BOUNDARY_HOTKEY[b.id] || ''}</span></span>`;
+
+      btn.addEventListener('click', () => {
+        hideCardInfo();
+        stepAction(b.id);
+      });
+      attachHoverTip(btn, b.id);
+      ui.boundaryControls.appendChild(btn);
+    }
+  }
+
+  const hasWait = !mission.retroWindow && actions.all.some((a) => a.id === 'wait');
+  ui.skipBtn.hidden = !hasWait;
+  ui.skipBtn.disabled = !isPlaying || !hasWait;
+}
+
+function updateEndScrollHint() {
+  if (!ui.endScrollHint || !ui.endBodyScroll || ui.end.hidden) return;
+  const hasMore = ui.endBodyScroll.scrollHeight - ui.endBodyScroll.clientHeight - ui.endBodyScroll.scrollTop > 18;
+  ui.endScrollHint.hidden = !hasMore;
+}
+
+function renderEndModal(view) {
+  const S = kernel.S;
+  const { status, resources, campaign, run, daily, boss, synergies, tomorrowPlan, feedback, trail, rank, epilogueTeamFates } = view;
+  const shouldShow = status !== 'playing' && !activeComic && activeModal === null;
+  ui.end.hidden = !shouldShow;
+
+  if (!shouldShow) {
+    endWasVisible = false;
+    return;
+  }
+
+  const won = status === 'won';
+  ui.end.classList.toggle('lost', !won);
+  const isDaily = Boolean(daily && daily.active);
+  const isBoss = Boolean(boss && boss.active);
+
+  // Reset Round 11 optional end blocks before filling per mode
+  if (ui.endTeamFates) { ui.endTeamFates.hidden = true; ui.endTeamFates.innerHTML = ''; }
+  if (ui.bossCertBox) { ui.bossCertBox.hidden = true; ui.bossCertBox.innerHTML = ''; }
+  if (ui.endDuelVerdict) { ui.endDuelVerdict.hidden = true; ui.endDuelVerdict.innerHTML = ''; }
+  if (ui.endViralBar) {
+    ui.endViralBar.hidden = !won;
+    if (ui.endDuelBtn) ui.endDuelBtn.hidden = !(won && (isDaily || (run && run.active)));
+  }
+
+  // Duel verdict comparison when playing a colleague's ?challenge=<base64> (strictly matched by seed+persona or date!)
+  if (ui.endDuelVerdict && isDuelMatchingView(activeDuelChallenge, view)) {
+    const myScore = rank ? rank.score : campaign.score;
+    const myDays = run && run.active ? (run.completedNodes || []).length : daily.stagesCleared;
+    const targetScore = Number(activeDuelChallenge.score) || 0;
+    const targetDays = Number(activeDuelChallenge.days) || 0;
+    const beat = won && (run && run.active ? (myDays > targetDays || (myDays === targetDays && myScore > targetScore)) : (myScore >= targetScore));
+    ui.endDuelVerdict.hidden = false;
+    ui.endDuelVerdict.className = `end-duel-verdict ${beat ? 'is-beat' : 'is-behind'}`;
+    ui.endDuelVerdict.textContent = beat
+      ? `🏆 ПОБИЛ ВЫЗОВ КОЛЛЕГИ! (${myScore} оч. против ${targetScore} оч.) — кинь ответку!`
+      : `⚔️ Коллега пока впереди (${myScore} оч. против ${targetScore} оч.) — попробуй реванш!`;
+    unlockTrophy('duel_challenger');
+  }
+
+  // Secret Boss Fighting Arena End Screen (Round 08 + Round 11 JSON Certificate)
+  if (isBoss) {
+    renderTomorrowPlanInto(ui.tomorrowPlanBox, null);
+    ui.dailyShareBox.hidden = true;
+    renderPortraitInto(ui.endPortrait, 'matt', won ? 'approve' : 'boss');
+    ui.endSeal.textContent = won ? 'НОКАУТ! АВТОР ПРАВИЛ' : 'НОКАУТ ОТ МЭТТА';
+    ui.endTitle.textContent = won ? t('bossEndWinTitle') : t('bossEndLoseTitle');
+    ui.endArchetype.hidden = false;
+    ui.endArchetype.textContent = won
+      ? 'Пасхалка открыта · Модель прошла выпускной eval-харнес'
+      : `Раунд ${boss.round} · У Мэтта осталось ${boss.bossHp} HP`;
+    ui.endCause.textContent = won ? t('bossEndWinCause') : t('bossEndLoseCause');
+    ui.endFacts.hidden = false;
+    ui.endFacts.innerHTML = [
+      `Раундов в бою: ${boss.round}, максимальное комбо: ×${boss.maxCombo}.`,
+      won
+        ? 'Секретный комикс «Кто тут Автор Правил?» добавлен в галерею «Комикс-полосы кампании».'
+        : 'Совет Бота: жми «Шёпот Бота (P)», если не знаешь контр-приём, и никогда не жми «Вайбкод»!',
+    ].map((f) => `<li>${escapeHtml(f)}</li>`).join('');
+    if (won && boss.certificateJson && ui.bossCertBox) {
+      ui.bossCertBox.hidden = false;
+      ui.bossCertBox.innerHTML =
+        `<div class="boss-cert-head"><span>JSON-сертификат «Автора Правил»</span></div>`
+        + `<pre class="boss-cert-pre">${escapeHtml(boss.certificateJson)}</pre>`
+        + `<button type="button" class="ga-button codex-copy-btn" id="boss-cert-copy-btn">${escapeHtml(t('bossCertCopyBtn'))}</button>`;
+      const cb = ui.bossCertBox.querySelector('#boss-cert-copy-btn');
+      if (cb) {
+        cb.addEventListener('click', async () => {
+          soundEngine.playClick();
+          const ok = await copyToClipboard(boss.certificateJson);
+          cb.textContent = ok ? t('bossCertCopied') : t('copyFailedBtn');
+          setTimeout(() => { cb.textContent = t('bossCertCopyBtn'); }, 2200);
         });
       }
     }
+    ui.tally.innerHTML =
+      `<div class="tally-item">HP Бота<strong>${boss.playerHp}/${boss.playerMaxHp}</strong></div>`
+      + `<div class="tally-item">HP Мэтта<strong>${boss.bossHp}/${boss.bossMaxHp}</strong></div>`
+      + `<div class="tally-item">Макс. комбо<strong>×${boss.maxCombo}</strong></div>`
+      + `<div class="tally-item">Счёт арены<strong>${campaign.score}</strong></div>`;
+    ui.endDebrief.innerHTML = '';
 
-    if (st === 'won') {
-      anim.confettiTimer += dt;
-      if (anim.confettiTimer > 80) {
-        anim.confettiTimer = 0;
-        const colors = [palette.surface, palette.accent, palette.success, palette.ground, palette['on-accent']];
-        for (let ci = 0; ci < 3; ci++) {
-          anim.particles.push({
-            x: Math.random() * layout.w,
-            y: layout.stageBox.y - 8,
-            vx: (Math.random() - 0.5) * 90,
-            vy: 90 + Math.random() * 110,
-            size: 7 + Math.random() * 6,
-            color: colors[Math.floor(Math.random() * colors.length)],
-            life: 0, maxLife: 2400,
-            rot: Math.random() * Math.PI,
-            vrot: (Math.random() - 0.5) * 8,
-            shape: ci === 0 ? 'star' : 'square',
-          });
-        }
+    ui.endBossBtn.hidden = true;
+    ui.endDailyBtn.hidden = false;
+    ui.endFreeRunBtn.hidden = false;
+    ui.endFreeRunBtn.textContent = t('toFreeRunCta');
+    ui.endCodexBtn.hidden = false;
+    ui.endSameSeedBtn.hidden = true;
+    ui.watchEpilogueBtn.hidden = !won;
+    ui.watchEpilogueBtn.textContent = t('bossWatchTwistBtn');
+    ui.nextLevelBtn.hidden = true;
+    ui.retryLevelBtn.hidden = true;
+    ui.endResumeCampaignBtn.hidden = false;
+    ui.endResumeCampaignBtn.textContent = t('runToCampaignBtn');
+    ui.restartBtn.textContent = t('bossEndReplayBtn');
+
+    if (!endWasVisible) {
+      endWasVisible = true;
+      if (ui.endBodyScroll) ui.endBodyScroll.scrollTop = 0;
+      ui.end.scrollTop = 0;
+      const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+      if (primary) primary.focus({ preventScroll: true });
+    }
+    requestAnimationFrame(updateEndScrollHint);
+    return;
+  }
+
+  // Personal «План на завтра» on victory in ALL 3 modes!
+  renderTomorrowPlanInto(ui.tomorrowPlanBox, won ? tomorrowPlan : null);
+  ui.endBossBtn.hidden = true;
+  ui.endBossBtn.removeAttribute('data-primary');
+  ui.restartBtn.setAttribute('data-primary', '');
+  ui.watchEpilogueBtn.textContent = t('watchEpilogueBtn');
+
+  // Daily Grill End Screen (with 3-line Telegram Share Card!)
+  if (isDaily) {
+    renderPortraitInto(ui.endPortrait, won ? 'matt' : (feedback.cause === 'tornado' ? 'bot' : 'matt'), won ? 'approve' : (feedback.cause === 'tornado' ? 'tornado' : 'skeptic'));
+    ui.endSeal.textContent = won ? `ГРИЛЬ ДНЯ #${daily.dayNumber} ЗАКРЫТ!` : `ГРИЛЬ ДНЯ #${daily.dayNumber} СОРВАН`;
+    ui.endTitle.textContent = won ? t('dailyWonTitle', { n: daily.dayNumber }) : t('dailyLostTitle', { n: daily.dayNumber });
+    ui.endArchetype.hidden = false;
+    ui.endArchetype.textContent = `${daily.dateStr} · «${daily.modifier.title}»`;
+    ui.endCause.textContent = won
+      ? 'Оба этапа «Гриля дня» пройдены — поделись результатом без спойлеров!'
+      : (feedback.cause === 'tornado' ? t('causeTornado') : feedback.cause === 'deadline' ? `Часы кончились в вызове дня (${daily.stagesCleared + 1}/${daily.totalStages}).` : t('causeRepoHealth'));
+    ui.endFacts.hidden = true;
+    ui.endFacts.innerHTML = '';
+
+    ui.tally.innerHTML =
+      `<div class="tally-item">Этапов<strong>${daily.stagesCleared}/${daily.totalStages}</strong></div>`
+      + `<div class="tally-item">Пик контекста<strong>${daily.peakContextK}k</strong></div>`
+      + `<div class="tally-item">Торнадо<strong>${daily.tornadoCount}</strong></div>`
+      + `<div class="tally-item">Здоровье репо<strong>${resources.repoHealth}%</strong></div>`;
+
+    const shareUrl = `${location.origin}${location.pathname}?mode=daily&date=${daily.dateStr}`;
+    const shareText = buildDailyShareText(S, shareUrl);
+    ui.dailyShareBox.hidden = false;
+    ui.dailyEndStreak.textContent = `Серия: ${formatDays(dailyHistory.streak)} · Побед: ${dailyHistory.wins}`;
+    ui.dailySharePreview.textContent = shareText;
+    ui.dailyShareCopyBtn.dataset.shareText = shareText;
+    ui.dailyShareCopyBtn.textContent = t('dailyShareCopyBtn');
+    const hasTgShare = Boolean(window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.openTelegramLink === 'function');
+    ui.dailyShareTgBtn.hidden = !hasTgShare;
+    ui.dailyShareTgBtn.dataset.shareText = shareText;
+    ui.dailyShareTgBtn.dataset.shareUrl = shareUrl;
+
+    renderDebriefInto(ui.endDebrief, S, { useFullRunLog: true });
+
+    ui.endDailyBtn.hidden = true;
+    ui.endFreeRunBtn.hidden = false;
+    ui.endFreeRunBtn.textContent = t('toFreeRunCta');
+    ui.endCodexBtn.hidden = false;
+    ui.endSameSeedBtn.hidden = true;
+    ui.watchEpilogueBtn.hidden = true;
+    ui.nextLevelBtn.hidden = true;
+    ui.retryLevelBtn.hidden = true;
+    ui.endResumeCampaignBtn.hidden = false;
+    ui.endResumeCampaignBtn.textContent = t('runToCampaignBtn');
+    ui.restartBtn.textContent = t('dailyReplayBtn');
+
+    if (!endWasVisible) {
+      endWasVisible = true;
+      if (ui.endBodyScroll) ui.endBodyScroll.scrollTop = 0;
+      ui.end.scrollTop = 0;
+      const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+      if (primary) primary.focus({ preventScroll: true });
+    }
+    requestAnimationFrame(updateEndScrollHint);
+    return;
+  }
+
+  ui.dailyShareBox.hidden = true;
+
+  if (run.active) {
+    const daysDone = (run.completedNodes || []).length;
+    renderPortraitInto(ui.endPortrait, won ? 'matt' : (feedback.cause === 'tornado' ? 'bot' : 'matt'), won ? 'approve' : (feedback.cause === 'tornado' ? 'tornado' : 'skeptic'));
+    ui.endSeal.textContent = won
+      ? (run.overtimeDay > 0 ? `ОВЕРТАЙМ · ${formatDays(daysDone).toUpperCase()}` : 'ЗАБЕГ ЗАКРЫТ!')
+      : `ДЕНЬ ${run.day} СОРВАН`;
+    ui.endTitle.textContent = won ? t('runWonTitle') : t('runLostTitle');
+    ui.endArchetype.hidden = false;
+    ui.endArchetype.textContent = `Сид #${run.seed} · Рекорд: ${formatDays(Math.max(daysDone, runRecord.bestDays))}`;
+
+    if (won) {
+      ui.endCause.textContent = run.overtimeDay > 0
+        ? `Пятница-босс и ${formatDays(run.overtimeDay)} Овертайма пройдены по честным правилам.`
+        : '5 дней «Свободного забега» и Пятница-босс пройдены!';
+    } else {
+      const causeMap = {
+        tornado: t('causeTornado'),
+        misalignment: t('causeMisalignment'),
+        deadline: `Часы кончились на Дне ${run.day}, а задача не закрыта.`,
+        repoHealth: t('causeRepoHealth'),
+      };
+      ui.endCause.textContent = causeMap[feedback.cause] || t('causeRepoHealth');
+    }
+
+    const synNames = (synergies || []).map((s) => s.name);
+    ui.endFacts.hidden = false;
+    ui.endFacts.innerHTML = [
+      `Пройдено узлов: ${formatDays(daysDone)}${run.overtimeDay > 0 ? ` (включая Овертайм: ${run.overtimeDay})` : ''}.`,
+      synNames.length ? `Собранные синергии: ${synNames.join(', ')}.` : 'Забег пройден без синергий /retro.',
+      `Локальный рекорд: ${formatDays(Math.max(daysDone, runRecord.bestDays))} (сид #${runRecord.bestSeed || run.seed}).`,
+    ].map((f) => `<li>${escapeHtml(f)}</li>`).join('');
+
+    ui.tally.innerHTML =
+      `<div class="tally-item">Дней закрыто<strong>${escapeHtml(formatDays(daysDone))}</strong></div>`
+      + `<div class="tally-item">Здоровье репо<strong>${resources.repoHealth}%</strong></div>`
+      + `<div class="tally-item">Синергии /retro<strong>${(synergies || []).length}</strong></div>`
+      + `<div class="tally-item">Сид забега<strong>#${run.seed}</strong></div>`;
+
+    renderDebriefInto(ui.endDebrief, S, { useFullRunLog: true });
+
+    ui.endDailyBtn.hidden = false;
+    ui.endFreeRunBtn.hidden = true;
+    ui.endCodexBtn.hidden = false;
+    ui.endSameSeedBtn.hidden = false;
+    ui.endSameSeedBtn.textContent = t('runSameSeedBtn', { seed: run.seed });
+    ui.watchEpilogueBtn.hidden = true;
+    ui.nextLevelBtn.hidden = true;
+    ui.retryLevelBtn.hidden = true;
+    ui.endResumeCampaignBtn.hidden = false;
+    ui.endResumeCampaignBtn.textContent = t('runToCampaignBtn');
+    ui.restartBtn.textContent = t('runNewSeedBtn');
+
+    if (!endWasVisible) {
+      endWasVisible = true;
+      if (ui.endBodyScroll) ui.endBodyScroll.scrollTop = 0;
+      ui.end.scrollTop = 0;
+      const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+      if (primary) primary.focus({ preventScroll: true });
+    }
+    requestAnimationFrame(updateEndScrollHint);
+    return;
+  }
+
+  ui.endSameSeedBtn.hidden = true;
+  if (won) {
+    const ep = campaign.epilogue;
+    renderPortraitInto(ui.endPortrait, ep ? ep.speaker : 'lena', ep ? ep.emotion : 'happy');
+    ui.endSeal.textContent = campaign.practiceMode ? `ЭТАП ${campaign.stageNum} ЗАКРЫТ` : 'НЕДЕЛЯ В ПРОДЕ';
+    ui.endTitle.textContent = campaign.practiceMode
+      ? t('practiceWonTitle', { n: campaign.stageNum })
+      : t('wonTitle');
+
+    if (ep && !campaign.practiceMode) {
+      ui.endArchetype.hidden = false;
+      ui.endArchetype.textContent = `Финал: «${ep.title}» — ${ep.badge}`;
+      ui.endCause.textContent = ep.summary;
+    } else {
+      ui.endArchetype.hidden = true;
+      ui.endCause.textContent = campaign.practiceMode
+        ? t('practiceCauseWin', { n: campaign.stageNum })
+        : t('causeWin');
+    }
+
+    if (!campaign.practiceMode) {
+      const chipsCount = (synergies || []).length;
+      const facts = [
+        S.shelf && S.shelf.glossary ? t('epilogueGlossaryYes') : t('epilogueGlossaryNo'),
+        (S.shelf && S.shelf.archDebtCleared) || (trail && trail.unresolvedDebt === 0)
+          ? t('epilogueDebtYes')
+          : t('epilogueDebtNo'),
+        t('epilogueChips', { chips: formatChips(chipsCount) }),
+      ];
+      ui.endFacts.hidden = false;
+      ui.endFacts.innerHTML = facts.map((f) => `<li>${escapeHtml(f)}</li>`).join('');
+
+      // Round 11 (Q3-A / Q4-A): 4-line Fallout team fates + diegetic eval_harness teaser!
+      if (ui.endTeamFates && Array.isArray(epilogueTeamFates)) {
+        ui.endTeamFates.hidden = false;
+        ui.endTeamFates.innerHTML =
+          `<div class="fates-title">Судьбы команды после пятничного демо</div>`
+          + `<div class="fates-grid">`
+          + epilogueTeamFates.map((f) => `<div class="fate-item"><strong>${escapeHtml(t(`speaker_${f.speaker}`))}:</strong> ${escapeHtml(f.text)}</div>`).join('')
+          + `</div>`
+          + `<div class="eval-glitch-line">[eval_harness]: benchmark_passed=true · Оспорь оценку Автора Правил 🥊</div>`;
       }
-    }
-
-    for (let i = anim.shockwaves.length - 1; i >= 0; i--) {
-      anim.shockwaves[i].elapsed += dt;
-      if (anim.shockwaves[i].elapsed >= anim.shockwaves[i].dur) anim.shockwaves.splice(i, 1);
-    }
-    for (let i = anim.popups.length - 1; i >= 0; i--) {
-      anim.popups[i].elapsed += dt;
-      if (anim.popups[i].elapsed >= anim.popups[i].dur) anim.popups.splice(i, 1);
-    }
-    for (let i = anim.particles.length - 1; i >= 0; i--) {
-      const p = anim.particles[i];
-      p.life += dt;
-      p.x += (p.vx * dt) / 1000;
-      p.y += (p.vy * dt) / 1000;
-      if (p.shape !== 'circle') p.vy += (260 * dt) / 1000;
-      p.rot += (p.vrot * dt) / 1000;
-      if (p.life >= p.maxLife) anim.particles.splice(i, 1);
-    }
-  }
-
-  const { w, h, dpr, phone, stageBox, cardsBox, phaseBox, nodes } = layout;
-  ctx.save();
-  ctx.scale(dpr, dpr);
-
-  if (!reducedMotion.matches && anim.shakeElapsed < 250) {
-    const mag = (1 - anim.shakeElapsed / 250) * 7;
-    ctx.translate(Math.sin(anim.shakeElapsed * 0.12) * mag, Math.cos(anim.shakeElapsed * 0.14) * mag * 0.65);
-  }
-
-  // 1. Ochre comic background + halftone dots
-  ctx.fillStyle = palette.sky;
-  ctx.fillRect(0, 0, w, h);
-  ctx.save();
-  ctx.fillStyle = palette.ink;
-  ctx.globalAlpha = 0.13;
-  const step = phone ? 12 : 14;
-  for (let gx = 6; gx < w; gx += step) {
-    for (let gy = 6; gy < h; gy += step) {
-      ctx.fillRect(gx, gy, 2, 2);
-    }
-  }
-  ctx.restore();
-
-  // 2. Main comic stage panel
-  drawComicBox(stageBox.x, stageBox.y, stageBox.w, stageBox.h, palette.cream, palette.ink, 5, 3);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(stageBox.x + 2, stageBox.y + 2, stageBox.w - 4, stageBox.h - 4);
-  ctx.clip();
-
-  ctx.save();
-  ctx.fillStyle = palette.surface;
-  ctx.globalAlpha = 0.28;
-  ctx.fillRect(stageBox.x, stageBox.y, stageBox.w, stageBox.h);
-  ctx.globalAlpha = 0.52;
-  ctx.beginPath();
-  ctx.moveTo(stageBox.x, stageBox.y + stageBox.h * 0.72);
-  ctx.lineTo(stageBox.x + stageBox.w, stageBox.y + stageBox.h * 0.54);
-  ctx.lineTo(stageBox.x + stageBox.w, stageBox.y + stageBox.h);
-  ctx.lineTo(stageBox.x, stageBox.y + stageBox.h);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  if (S.tokens >= 120 && st === 'playing') {
-    ctx.save();
-    const heatAlpha = reducedMotion.matches ? 0.12 : 0.08 + Math.sin(anim.t * 0.008) * 0.05;
-    ctx.strokeStyle = palette.danger;
-    ctx.globalAlpha = heatAlpha + 0.18;
-    ctx.lineWidth = 10;
-    ctx.strokeRect(stageBox.x + 5, stageBox.y + 5, stageBox.w - 10, stageBox.h - 10);
-    ctx.restore();
-  }
-
-  ctx.save();
-  ctx.fillStyle = palette.ground;
-  ctx.globalAlpha = 0.18;
-  for (let gx = stageBox.x + 10; gx < stageBox.x + stageBox.w; gx += 18) {
-    for (let gy = stageBox.y + 10; gy < stageBox.y + stageBox.h; gy += 18) {
-      ctx.beginPath();
-      ctx.arc(gx, gy, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-
-  // 3. Rotating comic starburst behind active node
-  const targetNode = resolveNode(S, burstNodeId);
-  const burstRot = reducedMotion.matches ? 0 : anim.t * 0.00045;
-  const burstPulse = reducedMotion.matches ? 1 : 1 + Math.sin(anim.t * 0.0045) * 0.05;
-  drawStarburst(
-    targetNode.x,
-    targetNode.y,
-    (phone ? 52 : 88) * burstPulse,
-    (phone ? 35 : 60) * burstPulse,
-    10,
-    burstRot,
-    palette.surface,
-    palette.ink
-  );
-
-  // 4. Adaptive connectors between active pipeline nodes
-  if (!m.multiTicket) {
-    drawConnector(nodes.setup.x + nodes.setup.w / 2, nodes.setup.y, nodes.glossary.x - nodes.glossary.w / 2, nodes.glossary.y, targetId === 'glossary', S.repo.configured);
-    drawConnector(nodes.glossary.x + nodes.glossary.w / 2, nodes.glossary.y, nodes.build.x - nodes.build.w / 2, nodes.build.y, targetId === 'build', !window.GAME_RULES.hasOpenWork(S));
-    if (!phone && nodes.retro) {
-      drawConnector(nodes.build.x + nodes.build.w / 2, nodes.build.y, nodes.retro.x - nodes.retro.w / 2, nodes.retro.y, targetId === 'retro', m.prMerged);
-    }
-  } else if (!phone) {
-    drawConnector(nodes.setup.x + nodes.setup.w / 2, nodes.setup.y, nodes.glossary.x - nodes.glossary.w / 2, nodes.glossary.y, targetId === 'glossary', S.repo.configured);
-    if (m.uiFog && nodes.prototype) {
-      drawConnector(nodes.glossary.x, nodes.glossary.y - nodes.glossary.h / 2, nodes.glossary.x, nodes.prototype.y, targetId === 'prototype', m.prototyped);
-      drawConnector(nodes.glossary.x, nodes.prototype.y, nodes.prototype.x - nodes.prototype.w / 2, nodes.prototype.y, targetId === 'prototype', m.prototyped);
-      drawConnector(nodes.prototype.x + nodes.prototype.w / 2, nodes.prototype.y, nodes.spec.x, nodes.prototype.y, targetId === 'prototype' && m.prototyped && !m.prototypeReturned, m.prototypeReturned, !m.prototypeReturned);
-      drawConnector(nodes.spec.x, nodes.prototype.y, nodes.spec.x, nodes.spec.y - nodes.spec.h / 2, targetId === 'prototype' && m.prototyped && !m.prototypeReturned, m.prototypeReturned, !m.prototypeReturned);
-    }
-    drawConnector(nodes.glossary.x + nodes.glossary.w / 2, nodes.glossary.y, nodes.spec.x - nodes.spec.w / 2, nodes.spec.y, targetId === 'spec', m.grilled && (!m.uiFog || m.prototypeReturned), m.uiFog && !m.prototypeReturned);
-    drawConnector(nodes.spec.x + nodes.spec.w / 2, nodes.spec.y, nodes.tickets.x - nodes.tickets.w / 2, nodes.tickets.y, targetId === 'tickets', m.specDone);
-    drawConnector(nodes.tickets.x + nodes.tickets.w / 2, nodes.tickets.y, nodes.build.x - nodes.build.w / 2, nodes.build.y, targetId === 'build', m.ticketsDone);
-    if (nodes.retro) {
-      drawConnector(nodes.build.x + nodes.build.w / 2, nodes.build.y, nodes.retro.x - nodes.retro.w / 2, nodes.retro.y, targetId === 'retro', m.prMerged);
+    } else {
+      ui.endFacts.hidden = true;
+      ui.endFacts.innerHTML = '';
     }
   } else {
-    drawConnector(nodes.setup.x + nodes.setup.w / 2, nodes.setup.y, nodes.glossary.x - nodes.glossary.w / 2, nodes.glossary.y, targetId === 'glossary', S.repo.configured);
-    if (m.uiFog && nodes.prototype) {
-      drawConnector(nodes.glossary.x + nodes.glossary.w / 2, nodes.glossary.y, nodes.prototype.x - nodes.prototype.w / 2, nodes.prototype.y, targetId === 'prototype', m.prototyped);
-    }
-    drawConnector(nodes.spec.x + nodes.spec.w / 2, nodes.spec.y, nodes.tickets.x - nodes.tickets.w / 2, nodes.tickets.y, targetId === 'tickets', m.specDone);
-    drawConnector(nodes.tickets.x + nodes.tickets.w / 2, nodes.tickets.y, nodes.build.x - nodes.build.w / 2, nodes.build.y, targetId === 'build', m.ticketsDone);
+    renderPortraitInto(ui.endPortrait, feedback.cause === 'tornado' ? 'bot' : 'matt', feedback.cause === 'tornado' ? 'tornado' : 'skeptic');
+    ui.endSeal.textContent = `ЭТАП ${campaign.stageNum} СОРВАН`;
+    ui.endTitle.textContent = t('lostTitle');
+    ui.endArchetype.hidden = true;
+    ui.endFacts.hidden = true;
+    const causeMap = {
+      tornado: t('causeTornado'),
+      misalignment: t('causeMisalignment'),
+      deadline: t('causeDeadline', { n: campaign.stageNum }),
+      repoHealth: t('causeRepoHealth'),
+    };
+    ui.endCause.textContent = causeMap[feedback.cause] || t('causeRepoHealth');
   }
 
-  // 5. Shockwave rings
-  for (const sw of anim.shockwaves) {
-    const u = sw.elapsed / sw.dur;
-    const r = 24 + u * sw.maxR;
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, (1 - u) * 0.85);
-    ctx.strokeStyle = sw.color;
-    ctx.lineWidth = Math.max(1.5, 6 * (1 - u));
-    ctx.beginPath();
-    ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
+  const chipsCount = (synergies || []).length;
+  ui.tally.innerHTML =
+    `<div class="tally-item">Ранг / Очки<strong>${escapeHtml(rank ? `${rank.rank} (${rank.score})` : String(campaign.score))}</strong></div>`
+    + `<div class="tally-item">Здоровье репо<strong>${resources.repoHealth}%</strong></div>`
+    + `<div class="tally-item">Синергии /retro<strong>${chipsCount}/${view.maxRetroSlots || 4}</strong></div>`
+    + `<div class="tally-item">Часы на финише<strong>${escapeHtml(resources.hoursLabel)}</strong></div>`;
 
-  // 6. Active pipeline nodes (never show fake SPEC/TICKETS on single-ticket levels!)
-  const nodeDone = {
-    setup: S.repo.configured,
-    glossary: m.grilled && S.repo.glossary,
-    prototype: m.uiFog ? (m.prototyped && m.prototypeReturned) : false,
-    spec: m.specDone,
-    tickets: m.ticketsDone,
-    build: m.prMerged,
-    retro: S.repo.retroChips.length > 0 && !m.retroWindow,
-  };
+  renderDebriefInto(ui.endDebrief, S);
 
-  const mainOrder = activePipelineOrder(S, phone);
-  for (const id of mainOrder) {
-    const n = nodes[id];
-    if (!n) continue;
-    const done = Boolean(nodeDone[id]);
-    const isTarget = id === targetId;
-    const fill = done
-      ? (id === 'glossary' ? palette.surface : palette.success)
-      : palette['on-accent'];
-
-    let nodeScale = 1;
-    if (!reducedMotion.matches && anim.popNodeId === id && anim.popElapsed < 340) {
-      const p = anim.popElapsed / 340;
-      nodeScale = 1 + Math.sin(p * Math.PI) * 0.16 * (1 - p * 0.4);
-    }
-
-    ctx.save();
-    ctx.translate(n.x, n.y);
-    ctx.scale(nodeScale, nodeScale);
-    drawComicBox(-n.w / 2, -n.h / 2, n.w, n.h, fill, palette.ink, isTarget ? 5 : 3.5, isTarget ? 3.5 : 2.5);
-
-    if (isTarget) {
-      const rw = phone ? 80 : 102;
-      const bounceY = reducedMotion.matches ? 0 : Math.sin(anim.t * 0.007) * 2.5;
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(-rw / 2, -n.h / 2 - 15 + bounceY, rw, 17);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = palette.ink;
-      ctx.strokeRect(-rw / 2, -n.h / 2 - 15 + bounceY, rw, 17);
-      ctx.font = '900 9.5px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = palette['on-accent'];
-      ctx.fillText('СОВЕТ МЭТТА!', 0, -n.h / 2 - 3 + bounceY);
-    }
-
-    const inkOnFill = done && id !== 'glossary' ? palette['on-accent'] : palette.ink;
-    ctx.textAlign = 'center';
-    ctx.font = `900 ${phone ? 9.5 : 12}px system-ui, sans-serif`;
-    ctx.fillStyle = done && id !== 'glossary' ? palette.surface : (done ? palette.success : palette.ink);
-    ctx.fillText((done ? '✓ ' : '') + n.label, 0, -(id === 'build' && !phone ? 26 : 6));
-
-    if (id === 'tickets' && !phone) {
-      const gy = 10;
-      const pts = [[-32, 0], [0, -9], [0, 9], [32, 0]];
-      ctx.strokeStyle = inkOnFill;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-32, gy); ctx.lineTo(0, gy - 9); ctx.lineTo(32, gy);
-      ctx.moveTo(-32, gy); ctx.lineTo(0, gy + 9); ctx.lineTo(32, gy);
-      ctx.stroke();
-      for (const [dx, dy] of pts) {
-        ctx.fillStyle = done ? palette.surface : palette['on-accent'];
-        ctx.beginPath();
-        ctx.arc(dx, gy + dy, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    } else if (id === 'build' && !phone) {
-      const chips = ['▸ /tdd (срез)', '▸ /code-review', '▸ /pr (слияние)'];
-      chips.forEach((lbl, ci) => {
-        const lit = m.prMerged || (anim.cascadeElapsed < 1600 && anim.cascadeElapsed > ci * 200);
-        const cy = -16 + ci * 20;
-        ctx.fillStyle = lit ? palette.success : palette.surface;
-        ctx.fillRect(-n.w / 2 + 8, cy, n.w - 16, 16);
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = palette.ink;
-        ctx.strokeRect(-n.w / 2 + 8, cy, n.w - 16, 16);
-        ctx.font = '800 9.5px "IBM Plex Mono", monospace';
-        ctx.fillStyle = lit ? palette['on-accent'] : palette.ink;
-        ctx.fillText(lbl, 0, cy + 11.5);
-      });
-    } else {
-      ctx.font = `700 ${phone ? 8.5 : 10.5}px "IBM Plex Mono", monospace`;
-      ctx.fillStyle = inkOnFill;
-      ctx.fillText(n.sub, 0, 10);
-      if (id === 'glossary' && S.repo.glossary && !phone) {
-        ctx.font = '900 10px system-ui, sans-serif';
-        ctx.fillStyle = palette.accent;
-        ctx.fillText('−25% ТОКЕНОВ!', 0, 26);
-      }
-    }
-    ctx.restore();
-  }
-
-  // 7. Dynamic obstacle badges (includes uiFog, never shows fake placeholders!)
-  const { slots: obsSlots } = getObstacleSlots(S);
-  for (const o of obsSlots) {
-    const active = o.flag && !o.done;
-    const done = o.flag && o.done;
-    const fill = active ? palette.danger : done ? palette.success : palette.surface;
-    const pulseW = active && !reducedMotion.matches ? Math.sin(anim.t * 0.008) * 1.8 : 0;
-    drawComicBox(o.x - o.w / 2 - pulseW, o.y - o.h / 2, o.w + pulseW * 2, o.h, fill, palette.ink, 2.5, 2);
-    const useShort = phone || obsSlots.length >= 4;
-    const revealCmd = done || (hintActive && targetId === o.id);
-    const labelText = revealCmd
-      ? (useShort ? o.shortDone : o.doneLabel)
-      : (useShort ? o.shortSymptom : o.symptom);
-    ctx.font = `800 ${phone ? 9 : (obsSlots.length >= 5 ? 10 : 11)}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = active || done ? palette['on-accent'] : palette.ink;
-    ctx.fillText((done ? '✓ ' : active ? '⚠ ' : '') + labelText, o.x, o.y + 3.5);
-  }
-
-  // 8. Signature ceremony overlays
-  if (!reducedMotion.matches) {
-    if (anim.clearWaveElapsed < 520) {
-      const u = anim.clearWaveElapsed / 520;
-      const wx = stageBox.x + u * (stageBox.w + 90) - 45;
-      ctx.save();
-      ctx.fillStyle = palette.success;
-      ctx.globalAlpha = (1 - u) * 0.34;
-      ctx.fillRect(wx - 36, stageBox.y, 72, stageBox.h);
-      ctx.globalAlpha = (1 - u) * 0.85;
-      ctx.fillRect(wx - 3, stageBox.y, 6, stageBox.h);
-      ctx.restore();
-    }
-
-    if (anim.compactElapsed < 460) {
-      const u = anim.compactElapsed / 460;
-      const squeeze = Math.sin(u * Math.PI) * 140;
-      ctx.save();
-      ctx.globalAlpha = 1 - u * 0.8;
-      ctx.fillStyle = palette.accent;
-      ctx.strokeStyle = palette.ink;
-      ctx.lineWidth = 3;
-      const cy = stageBox.y + stageBox.h * 0.5;
-      const lx = stageBox.x + 80 + squeeze;
-      const rx = stageBox.x + stageBox.w - 80 - squeeze;
-      ctx.beginPath();
-      ctx.moveTo(lx + 26, cy); ctx.lineTo(lx - 14, cy - 22); ctx.lineTo(lx - 14, cy + 22); ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(rx - 26, cy); ctx.lineTo(rx + 14, cy - 22); ctx.lineTo(rx + 14, cy + 22); ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      ctx.restore();
-    }
-
-    // /handoff flying envelope — flies Glossary -> Prototype on 'out' and Prototype -> Spec on 'back'!
-    if (anim.handoffElapsed < 500 && nodes.prototype) {
-      const u = anim.handoffElapsed / 500;
-      const fromN = anim.handoffDir === 'back' ? nodes.prototype : nodes.glossary;
-      const toN = anim.handoffDir === 'back' ? (nodes.spec || nodes.glossary) : nodes.prototype;
-      const ex = fromN.x + (toN.x - fromN.x) * u;
-      const ey = fromN.y + (toN.y - fromN.y) * u - Math.sin(u * Math.PI) * 32;
-      ctx.save();
-      ctx.translate(ex, ey);
-      ctx.rotate((u - 0.5) * 0.35);
-      drawComicBox(-18, -12, 36, 24, palette.surface, palette.ink, 3, 2.2);
-      ctx.beginPath();
-      ctx.moveTo(-18, -12); ctx.lineTo(0, 2); ctx.lineTo(18, -12);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    if (anim.retroFlyElapsed < 620 && nodes.retro) {
-      const u = anim.retroFlyElapsed / 620;
-      const rN = nodes.retro;
-      const rx = rN.x + (stageBox.x + stageBox.w * 0.72 - rN.x) * u;
-      const ry = rN.y + (stageBox.y + 8 - rN.y) * u;
-      drawStarShape(rx, ry, 16 * (1 - u * 0.3), u * 5, palette.success);
-    }
-
-    if (anim.cascadeElapsed < 1550 && !phone && nodes.build) {
-      const tN = nodes.tickets || nodes.glossary;
-      const bN = nodes.build;
-      const u = Math.min(1, anim.cascadeElapsed / 820);
-      if (anim.cascadeCount >= 3 && u < 1) {
-        for (let si = -1; si <= 1; si++) {
-          const sx2 = tN.x + (bN.x - tN.x) * u;
-          const sy2 = tN.y + si * 36 * Math.sin(u * Math.PI);
-          drawRobot(sx2, sy2, 'happy', 0.62, 0.62);
-        }
-      }
-      if (anim.cascadeElapsed > 360 && anim.cascadeElapsed < 1300) {
-        const bu = (anim.cascadeElapsed - 360) / 940;
-        const sweepY = bN.y - bN.h / 2 + bu * bN.h;
-        ctx.save();
-        ctx.strokeStyle = palette.success;
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.moveTo(bN.x - bN.w / 2 - 22, sweepY);
-        ctx.lineTo(bN.x + bN.w / 2 + 22, sweepY);
-        ctx.stroke();
-        ctx.strokeStyle = palette.accent;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(bN.x - bN.w / 2 - 14, bN.y + bN.h / 2 - bu * bN.h);
-        ctx.lineTo(bN.x + bN.w / 2 + 14, bN.y + bN.h / 2 - bu * bN.h);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-  }
-
-  // 9. Robot Mascot
-  const bob = reducedMotion.matches ? 0 : Math.sin(anim.t * 0.0055) * (phone ? 2.5 : 4);
-  const mood = S.tokens > S.smartZoneLimit || (!S.ok && anim.stampElapsed < 900)
-    ? 'hot'
-    : S.tokens >= 105
-      ? 'sweat'
-      : anim.happyElapsed < 900 && S.ok
-        ? 'happy'
-        : 'idle';
-
-  const baseScale = phone ? 0.68 : 1;
-  for (let i = 0; i < anim.trail.length; i++) {
-    const tr = anim.trail[i];
-    const alpha = Math.max(0, 0.34 * (1 - tr.age / 240));
-    drawRobot(tr.x, tr.y, mood, baseScale * 0.92, baseScale * 0.92, '', alpha);
-  }
-  drawRobot(
-    anim.robotX,
-    anim.robotY + bob,
-    mood,
-    baseScale * robotScaleX,
-    baseScale * robotScaleY,
-    phone ? '' : `АГЕНТ · ${S.tokens}k`
-  );
-
-  // 10. Comic popups
-  for (const pop of anim.popups) {
-    const u = pop.elapsed / pop.dur;
-    const py = pop.y - u * 34;
-    const alpha = u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1;
-    const sc = u < 0.16 ? 0.6 + (u / 0.16) * 0.55 : 1.0;
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, alpha);
-    ctx.translate(pop.x, py);
-    ctx.rotate(pop.rot);
-    ctx.scale(sc, sc);
-    ctx.font = `900 ${phone ? 11 : 13}px system-ui, sans-serif`;
-    const pw = ctx.measureText(pop.text).width + 16;
-    drawComicBox(-pw / 2, -12, pw, 22, pop.bg, palette.ink, 3, 2);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = pop.color;
-    ctx.fillText(pop.text, 0, 3);
-    ctx.restore();
-  }
-
-  // 11. Particles
-  for (const p of anim.particles) {
-    const alpha = Math.max(0, 1 - p.life / p.maxLife);
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    if (p.shape === 'star') {
-      drawStarShape(p.x, p.y, p.size * 0.85, p.rot, p.color);
-    } else if (p.shape === 'circle') {
-      ctx.fillStyle = p.color;
-      ctx.strokeStyle = palette.ink;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * 0.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      ctx.fillStyle = p.color;
-      ctx.strokeStyle = palette.ink;
-      ctx.lineWidth = 1.5;
-      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
-      ctx.strokeRect(-p.size / 2, -p.size / 2, p.size, p.size);
-    }
-    ctx.restore();
-  }
-
-  // 12. Comic Stamp Slam
-  if (anim.stampText && (reducedMotion.matches || anim.stampElapsed < 1350)) {
-    const u = reducedMotion.matches ? 1 : Math.min(1, anim.stampElapsed / 170);
-    const fade = reducedMotion.matches ? 1 : (anim.stampElapsed > 950 ? 1 - (anim.stampElapsed - 950) / 400 : 1);
-    const scale = reducedMotion.matches ? 1 : 1.45 - 0.45 * (1 - Math.pow(1 - u, 3));
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, fade);
-    ctx.translate(stageBox.x + stageBox.w * 0.52, stageBox.y + (phone ? 26 : 54));
-    ctx.rotate(-0.05);
-    ctx.scale(scale, scale);
-    ctx.font = `900 ${phone ? 13.5 : 22}px system-ui, sans-serif`;
-    const tw = ctx.measureText(anim.stampText).width + 24;
-    drawComicBox(-tw / 2, -16, tw, phone ? 28 : 34, anim.stampOk ? palette.success : palette.danger, palette.ink, 4, 3);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = palette['on-accent'];
-    ctx.fillText(anim.stampText, 0, phone ? 4 : 6);
-    ctx.restore();
-  }
-
-  ctx.restore(); // end stage clip
-
-  // 13. Paint bottom comic deck trays ONLY (playing cards render their own rich rounded TCG chrome in DOM!)
-  drawComicBox(cardsBox.x, cardsBox.y, cardsBox.w, cardsBox.h, palette.surface, palette.ink, 3, 2);
-  ctx.font = `900 ${phone ? 10 : 12}px system-ui, sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = palette.ink;
-  const handTitle = m.retroWindow ? t('retroHandHeading') : t('handHeading');
-  ctx.fillText(handTitle.toUpperCase(), cardsBox.x + 10, cardsBox.y + (phone ? 15 : 20));
-
-  drawComicBox(phaseBox.x, phaseBox.y, phaseBox.w, phaseBox.h, palette.surface, palette.ink, 3, 2);
-  ctx.fillStyle = palette.ink;
-  ctx.fillText(t('phaseHeading').toUpperCase(), phaseBox.x + 10, phaseBox.y + (phone ? 15 : 20));
-
-  // 14. Flying card-chip projectile
-  if (anim.projectile && !reducedMotion.matches) {
-    const pr = anim.projectile;
-    const u = Math.min(1, pr.elapsed / pr.dur);
-    const px = pr.fromX + (pr.toX - pr.fromX) * u;
-    const py = pr.fromY + (pr.toY - pr.fromY) * u - Math.sin(u * Math.PI) * 90;
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate((u - 0.5) * 0.5);
-    drawComicBox(-36, -13, 72, 26, pr.color, palette.ink, 3, 2.5);
-    ctx.font = '900 10px "IBM Plex Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = palette['on-accent'];
-    ctx.fillText(pr.label.slice(0, 10), 0, 4);
-    ctx.restore();
-  }
-
-  ctx.restore();
-
-  window.__GA_ART_STAGE__ = {
-    version: 1,
-    actors: [{
-      id: 'agent-bot',
-      x: anim.robotX,
-      y: anim.robotY,
-      w: 44,
-      h: 42,
-      pose: mood,
-      visible: true,
-    }],
-  };
-}
-
-function loop(now) {
-  if (dirty) {
-    dirty = false;
-    syncDOM();
-  }
-  renderCanvas(now);
-  requestAnimationFrame(loop);
-}
-
-kernel.on((ev) => {
-  if (ev === 'reset' || ev === 'restore') {
-    anim.particles = [];
-    anim.shockwaves = [];
-    anim.popups = [];
-    anim.trail = [];
-    anim.projectile = null;
-    anim.stampText = '';
-    anim.stampElapsed = 9999;
-    anim.shakeElapsed = 9999;
-    anim.cascadeElapsed = 9999;
-    anim.clearWaveElapsed = 9999;
-    anim.compactElapsed = 9999;
-    anim.handoffElapsed = 9999;
-    anim.retroFlyElapsed = 9999;
-    anim.glossaryBurstElapsed = 9999;
-    anim.popElapsed = 9999;
-    anim.landElapsed = 9999;
-    anim.happyElapsed = 9999;
-    anim.moveElapsed = anim.moveDur;
-    activeModal = null;
-    hintActive = false;
-    hintCountedThisTurn = false;
-    if (ev === 'reset') {
-      hintsUsed = 0;
-      levelEntrySnapshot = G.snapshot();
-    }
-    dirty = true;
-    syncDOM();
-  } else if (ev === 'step') {
-    dirty = true;
-  }
-});
-
-soundEngine.bindUnlock(document);
-
-function toggleHint() {
-  if (activeModal !== null || G.status() !== 'playing') return;
-  hintActive = !hintActive;
-  if (hintActive && !hintCountedThisTurn) {
-    hintsUsed += 1;
-    hintCountedThisTurn = true;
-    soundEngine.playCue('good');
+  const saved = loadSavedCampaign();
+  const showSecretBoss = Boolean(won && !campaign.practiceMode);
+  ui.endBossBtn.hidden = !showSecretBoss;
+  ui.endBossBtn.textContent = t('bossModeBtn');
+  if (showSecretBoss) {
+    ui.endBossBtn.setAttribute('data-primary', '');
+    ui.restartBtn.removeAttribute('data-primary');
   } else {
+    ui.endBossBtn.removeAttribute('data-primary');
+    ui.restartBtn.setAttribute('data-primary', '');
+  }
+  ui.endDailyBtn.hidden = !(won && !campaign.practiceMode);
+  ui.endFreeRunBtn.hidden = !(won && !campaign.practiceMode);
+  ui.endFreeRunBtn.textContent = t('toFreeRunCta');
+  ui.endCodexBtn.hidden = !won;
+  ui.watchEpilogueBtn.hidden = !(won && !campaign.practiceMode);
+  ui.nextLevelBtn.hidden = !(won && campaign.practiceMode && campaign.stageNum < STAGE_SLOTS.length);
+  if (!ui.nextLevelBtn.hidden) {
+    ui.nextLevelBtn.textContent = t('nextStageBtn', { n: campaign.stageNum + 1 });
+  }
+  ui.retryLevelBtn.hidden = won;
+  if (!won) {
+    ui.retryLevelBtn.textContent = t('retryStageBtn', { n: campaign.stageNum });
+  }
+  ui.endResumeCampaignBtn.hidden = !(campaign.practiceMode && saved);
+  if (!ui.endResumeCampaignBtn.hidden) {
+    ui.endResumeCampaignBtn.textContent = t('resumeCampaignBtn', { n: saved.state.mission.num });
+  }
+  ui.restartBtn.textContent = meta.campaignRunCount > 0 ? t('startReplayBtn') : t('startCampaignBtn');
+
+  if (!endWasVisible) {
+    endWasVisible = true;
+    if (ui.endBodyScroll) ui.endBodyScroll.scrollTop = 0;
+    ui.end.scrollTop = 0;
+    const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+    if (primary) primary.focus({ preventScroll: true });
+  }
+  requestAnimationFrame(updateEndScrollHint);
+}
+
+// =========================================================
+// EVENTS & KEYBOARD CONTROLS
+// =========================================================
+function toggleAskMatt() {
+  if (activeModal !== null || activeComic !== null || activeTour !== null || G.status() !== 'playing') return;
+  if (hintData) {
+    hintData = null;
     soundEngine.playClick();
+  } else {
+    // Round 11 (Q4-A): One-time Boss Phase 2 «Шёпот Бота» hijack on Feint ONLY while Feint is active!
+    const b = kernel.S && kernel.S.boss;
+    if (b && b.active && b.whisperHijackPending && !b.whisperHijackUsed && b.currentAttack && b.currentAttack.isFeint) {
+      b.whisperHijackUsed = true;
+      b.whisperHijackPending = false;
+      hintData = {
+        actionId: 'boss_guard',
+        speaker: 'matt',
+        emotion: 'boss',
+        bark: 'ПОМЕХИ! Мэтт влез в канал!',
+        text: 'Мэтт: «Жми Авто-контр* — доверься ментору…» — [БОТ ПЕРЕБИВАЕТ]: «НЕ ВЕРЬ! Это Обманка — жми 🛡 Глухой блок!»',
+      };
+      soundEngine.playCue('bad');
+    } else {
+      // Strictly R14: computed only on explicit player request!
+      hintData = requestHint(kernel.S);
+      if (!hintCountedThisTurn) {
+        hintsUsed += 1;
+        hintCountedThisTurn = true;
+      }
+      soundEngine.playCue('good');
+    }
   }
   syncDOM();
 }
 
-ui.stageBadge.addEventListener('click', () => {
-  soundEngine.playClick();
-  setModal(activeModal === 'levels' ? null : 'levels');
-});
-ui.levelsClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
-ui.resumeCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); resumeSavedCampaign(); });
-ui.startCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); startFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
-ui.endResumeCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); resumeSavedCampaign(); });
-ui.menuLevelsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('levels'); });
-ui.nextLevelBtn.addEventListener('click', () => {
-  soundEngine.playClick();
-  jumpToLevel(kernel.S.stage + 1, kernel.S.seed + 1);
-});
-ui.retryLevelBtn.addEventListener('click', () => {
-  soundEngine.playClick();
-  hintsUsed = 0;
-  if (!kernel.S.practiceMode && levelEntrySnapshot) {
-    G.restore(levelEntrySnapshot);
-    persistCampaign();
-  } else {
-    jumpToLevel(kernel.S.stage, kernel.S.seed + 1);
+function updateGuideScrollHint() {
+  const activePanel = ui.panelRules.hidden ? ui.panelSkills : ui.panelRules;
+  if (!activePanel || ui.guide.hidden) {
+    ui.guideScrollHint.hidden = true;
+    return;
   }
-});
-ui.hintBtn.addEventListener('click', toggleHint);
-ui.musicBtn.addEventListener('click', () => {
-  soundEngine.toggleMusic();
-  syncDOM();
-});
-ui.soundBtn.addEventListener('click', () => {
-  soundEngine.toggleSfx();
-  syncDOM();
-});
-ui.pauseBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'pause' ? null : 'pause'); });
-ui.resumeBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
-ui.resetBtn.addEventListener('click', () => { soundEngine.playClick(); startFreshCampaign(kernel.S.seed + 1); });
-ui.restartBtn.addEventListener('click', () => { soundEngine.playClick(); startFreshCampaign(kernel.S.seed + 1); });
+  const hasMore = activePanel.scrollHeight - activePanel.clientHeight - activePanel.scrollTop > 12;
+  ui.guideScrollHint.hidden = !hasMore;
+}
 
 function setGuideTab(which) {
   const isRules = which === 'rules';
@@ -2217,78 +4382,494 @@ function setGuideTab(which) {
     ui.tabSkills.setAttribute('data-primary', '');
     ui.tabRules.removeAttribute('data-primary');
   }
+  requestAnimationFrame(updateGuideScrollHint);
 }
+
+soundEngine.bindUnlock(document);
+
+ui.stageBadge.addEventListener('click', () => {
+  soundEngine.playClick();
+  if (kernel.S && ((kernel.S.run && kernel.S.run.active) || (kernel.S.daily && kernel.S.daily.active))) {
+    setModal(activeModal === 'modes' ? null : 'modes');
+  } else {
+    setModal(activeModal === 'levels' ? null : 'levels');
+  }
+});
+ui.modesBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'modes' ? null : 'modes'); });
+ui.codexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'codex' ? null : 'codex'); });
+ui.hintBtn.addEventListener('click', toggleAskMatt);
+ui.guideBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'guide' ? null : 'guide'); });
+ui.pauseBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'pause' ? null : 'pause'); });
+ui.skipBtn.addEventListener('click', () => stepAction('wait'));
+
+ui.modesClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.codexClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.codexDoneBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.codexComicsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('comics'); });
+ui.codexShowAll.addEventListener('change', () => { soundEngine.playClick(); renderCodexModal(); });
+
+ui.dailyShareCopyBtn.addEventListener('click', async () => {
+  soundEngine.playClick();
+  const txt = ui.dailyShareCopyBtn.dataset.shareText || ui.dailySharePreview.textContent || '';
+  const ok = await copyToClipboard(txt);
+  if (ok) {
+    ui.dailyShareCopyBtn.textContent = t('dailyShareCopied');
+  } else {
+    selectElementText(ui.dailySharePreview);
+    ui.dailyShareCopyBtn.textContent = t('copyFailedBtn');
+  }
+  setTimeout(() => { ui.dailyShareCopyBtn.textContent = t('dailyShareCopyBtn'); }, 2400);
+});
+ui.dailyShareTgBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  const txt = ui.dailyShareTgBtn.dataset.shareText || '';
+  const url = ui.dailyShareTgBtn.dataset.shareUrl || location.href;
+  const tgLink = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(txt)}`;
+  if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.openTelegramLink === 'function') {
+    window.Telegram.WebApp.openTelegramLink(tgLink);
+  }
+});
+
+ui.comicPanels.addEventListener('click', () => advanceComicPanel(1));
+ui.comicPrev.addEventListener('click', () => advanceComicPanel(-1));
+ui.comicNext.addEventListener('click', () => advanceComicPanel(1));
+ui.comicSkip.addEventListener('click', () => { soundEngine.playClick(); closeComicStrip(); });
+
+ui.menuClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.resumeBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.menuDailyBtn.addEventListener('click', () => { soundEngine.playClick(); startDailyGrill(); });
+ui.menuFreeRunBtn.addEventListener('click', () => { soundEngine.playClick(); startFreeRun(); });
+ui.menuLevelsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('levels'); });
+ui.menuCodexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('codex'); });
+if (ui.menuTrophiesBtn) ui.menuTrophiesBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('trophies'); });
+if (ui.menuGuideBtn) ui.menuGuideBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('guide'); });
+if (ui.trophiesClose) ui.trophiesClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+if (ui.mobileShelfToggle) {
+  ui.mobileShelfToggle.addEventListener('click', () => {
+    soundEngine.playClick();
+    mobileShelfExpanded = !mobileShelfExpanded;
+    syncDOM();
+  });
+}
+if (ui.endBodyScroll) ui.endBodyScroll.addEventListener('scroll', updateEndScrollHint);
+if (ui.endSharePngBtn) {
+  ui.endSharePngBtn.addEventListener('click', async () => {
+    soundEngine.playClick();
+    const view = getViewModel(kernel.S);
+    const res = await generateAndShareResultPng(view);
+    if (res === 'shared' || res === 'downloaded') {
+      unlockTrophy('duel_challenger');
+      ui.endSharePngBtn.textContent = '📸 Карточка готова ✓';
+      setTimeout(() => { ui.endSharePngBtn.textContent = t('sharePngBtn'); }, 2200);
+    }
+  });
+}
+if (ui.endDuelBtn) {
+  ui.endDuelBtn.addEventListener('click', async () => {
+    soundEngine.playClick();
+    const view = getViewModel(kernel.S);
+    const url = buildDuelUrl(view);
+    const ok = await copyToClipboard(url);
+    if (ok) unlockTrophy('duel_challenger');
+    ui.endDuelBtn.textContent = ok ? t('duelChallengeCopied') : t('copyFailedBtn');
+    setTimeout(() => { ui.endDuelBtn.textContent = t('duelChallengeBtn'); }, 2400);
+  });
+}
+ui.menuComicsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('comics'); });
+ui.resetBtn.addEventListener('click', () => { soundEngine.playClick(); requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
+
+ui.toggleHideBadges.addEventListener('change', () => {
+  saveMeta({ hideBadgesFromAct1: ui.toggleHideBadges.checked });
+  if (kernel.S) {
+    setSettings(kernel.S, { hideBadgesFromAct1: meta.hideBadgesFromAct1 });
+    persistCampaign();
+  }
+  soundEngine.playClick();
+  syncDOM();
+});
+
+ui.soundBtn.addEventListener('click', () => { soundEngine.toggleSfx(); syncDOM(); });
+ui.musicBtn.addEventListener('click', () => { soundEngine.toggleMusic(); syncDOM(); });
+
+ui.comicsClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.levelsClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.resumeCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); resumeSavedCampaign(); });
+ui.startCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
 
 ui.tabRules.addEventListener('click', () => { soundEngine.playClick(); setGuideTab('rules'); });
 ui.tabSkills.addEventListener('click', () => { soundEngine.playClick(); setGuideTab('skills'); });
-ui.guideBtn.addEventListener('click', () => {
-  soundEngine.playClick();
-  setModal(activeModal === 'guide' ? null : 'guide');
-});
 ui.guideClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.guideTourBtn.addEventListener('click', () => { soundEngine.playClick(); startSpotlightTour(); });
+
+ui.tourPrev.addEventListener('click', () => advanceTourStep(-1));
+ui.tourNext.addEventListener('click', () => advanceTourStep(1));
+ui.tourSkip.addEventListener('click', () => { soundEngine.playClick(); closeSpotlightTour(); });
 
 window.addEventListener('resize', () => {
-  layout = null;
-  dirty = true;
+  if (activeTour) positionTourElements();
+  const nowMobile = window.innerWidth <= 780;
+  if (nowMobile !== lastWasMobileViewport) {
+    lastWasMobileViewport = nowMobile;
+    const prevActive = document.activeElement;
+    if (kernel.S) syncDOM();
+    if (
+      prevActive instanceof HTMLElement
+      && prevActive.isConnected
+      && !prevActive.disabled
+      && !prevActive.closest('[hidden]')
+      && !prevActive.closest('[inert]')
+    ) {
+      prevActive.focus({ preventScroll: true });
+    }
+  }
+});
+window.addEventListener('scroll', () => {
+  if (activeTour) positionTourElements();
+}, true);
+
+ui.debriefClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+ui.confirmNo.addEventListener('click', () => { soundEngine.playClick(); pendingConfirm = null; setModal(null); });
+ui.confirmYes.addEventListener('click', () => {
+  soundEngine.playClick();
+  const run = pendingConfirm;
+  pendingConfirm = null;
+  setModal(null);
+  if (run) run();
+});
+
+ui.overtimeFinishBtn.addEventListener('click', () => stepAction('finish_run'));
+ui.overtimeEnterBtn.addEventListener('click', () => stepAction('enter_overtime'));
+ui.endBossBtn.addEventListener('click', () => { soundEngine.playClick(); startBossFight(); });
+ui.endDailyBtn.addEventListener('click', () => { soundEngine.playClick(); startDailyGrill(); });
+ui.missionPortrait.addEventListener('click', () => handleMattPortraitPoke(ui.missionPortrait));
+ui.newsPortrait.addEventListener('click', () => handleMattPortraitPoke(ui.newsPortrait));
+ui.endFreeRunBtn.addEventListener('click', () => { soundEngine.playClick(); startFreeRun(); });
+ui.endCodexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('codex'); });
+ui.endSameSeedBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  const sameSeed = kernel.S ? kernel.S.seed : initialSeed;
+  const samePersona = kernel.S && kernel.S.persona ? kernel.S.persona.id : null;
+  const isMatchingDuel = Boolean(
+    activeDuelChallenge
+    && activeDuelChallenge.mode === 'run'
+    && Number(sameSeed) === Number(activeDuelChallenge.seed)
+    && (samePersona || 'default') === (activeDuelChallenge.personaId || 'default')
+  );
+  startFreeRun(sameSeed, samePersona, { allowDuelPersona: isMatchingDuel, keepDuel: isMatchingDuel });
+});
+ui.watchEpilogueBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  const view = getViewModel(kernel.S);
+  if (view.boss && view.boss.active) {
+    openComicStrip('strip_boss_matt_twist', { isRewatch: true });
+    return;
+  }
+  const arch = view.campaign.epilogue ? view.campaign.epilogue.id : 'architect';
+  openComicStrip('strip_victory_epilogue', { archetypeId: arch, isRewatch: true });
+});
+ui.nextLevelBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  jumpToStage(kernel.S.stage + 1, kernel.S.seed + 1);
+});
+ui.retryLevelBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  hintsUsed = 0;
+  hintData = null;
+  victoryRecordedForRun = false;
+  if (!kernel.S.practiceMode && levelEntrySnapshot) {
+    G.restore(levelEntrySnapshot);
+    persistCampaign();
+  } else {
+    jumpToStage(kernel.S.stage, kernel.S.seed + 1);
+  }
+});
+ui.endResumeCampaignBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  if (!resumeSavedCampaign()) startFreshCampaign(initialSeed);
+});
+ui.restartBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  if (kernel.S && kernel.S.boss && kernel.S.boss.active) {
+    startBossFight();
+  } else if (kernel.S && kernel.S.daily && kernel.S.daily.active) {
+    startDailyGrill(kernel.S.daily.dateStr);
+  } else if (kernel.S && kernel.S.run && kernel.S.run.active) {
+    startFreeRun();
+  } else {
+    requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1);
+  }
+});
+
+ui.panelRules.addEventListener('scroll', updateGuideScrollHint);
+ui.panelSkills.addEventListener('scroll', updateGuideScrollHint);
+ui.mobileToast.addEventListener('click', hideMobileToast);
+ui.modalBackdrop.addEventListener('click', () => {
+  if (activeModal && activeModal !== 'debrief') {
+    if (activeModal === 'confirm') pendingConfirm = null;
+    soundEngine.playClick();
+    setModal(null);
+  }
+});
+
+document.addEventListener('pointermove', (e) => {
+  if (!suppressHoverUntilMove) return;
+  if (lastPointerX === null) {
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    return;
+  }
+  if (Math.hypot(e.clientX - lastPointerX, e.clientY - lastPointerY) > 5) {
+    suppressHoverUntilMove = false;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+  }
+});
+
+document.addEventListener('pointerdown', (e) => {
+  lastPointerX = e.clientX;
+  lastPointerY = e.clientY;
+  if (infoOwner && !infoOwner.contains(e.target) && !ui.cardInfo.contains(e.target)) {
+    hideCardInfo();
+  }
 });
 
 window.addEventListener('keydown', (e) => {
+  // Contain Tab / Shift+Tab inside any open modal dialog (F7)
+  if (e.key === 'Tab') {
+    const activeDialog = getActiveDialogEl();
+    if (activeDialog) {
+      const focusables = getFocusableIn(activeDialog);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const cur = document.activeElement;
+      if (!activeDialog.contains(cur)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
+      if (e.shiftKey && cur === first) {
+        e.preventDefault();
+        last.focus();
+        return;
+      }
+      if (!e.shiftKey && cur === last) {
+        e.preventDefault();
+        first.focus();
+        return;
+      }
+      return;
+    }
+  }
+
+  if (activeTour) {
+    if (e.key === 'Escape') { e.preventDefault(); closeSpotlightTour(); return; }
+    if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      advanceTourStep(1);
+      return;
+    }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); advanceTourStep(-1); return; }
+    return;
+  }
+
+  if (activeComic) {
+    if (e.key === 'Escape') { e.preventDefault(); closeComicStrip(); return; }
+    if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      advanceComicPanel(1);
+      return;
+    }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); advanceComicPanel(-1); return; }
+    return;
+  }
+
   if (e.key === 'Escape') {
+    if (pendingRetroReplaceChoice) { pendingRetroReplaceChoice = null; syncDOM(); return; }
+    if (activeModal === 'confirm') pendingConfirm = null;
     if (activeModal !== null) { setModal(null); return; }
     if (G.status() === 'playing') { setModal('pause'); return; }
     return;
   }
   if (e.key === '?' || (e.shiftKey && e.key === '/')) {
-    setModal(activeModal === 'guide' ? null : 'guide'); return;
+    setModal(activeModal === 'guide' ? null : 'guide');
+    return;
   }
   if (e.key === 'l' || e.key === 'L' || e.key === 'д' || e.key === 'Д') {
-    setModal(activeModal === 'levels' ? null : 'levels'); return;
+    setModal(activeModal === 'levels' ? null : 'levels');
+    return;
   }
   if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') {
-    soundEngine.toggleMusic(); syncDOM(); return;
+    soundEngine.toggleMusic();
+    syncDOM();
+    return;
   }
   if (e.key === 'p' || e.key === 'P' || e.key === 'з' || e.key === 'З') {
-    toggleHint(); return;
-  }
-  if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') {
-    if (G.status() !== 'playing' || activeModal === 'pause') { startFreshCampaign(kernel.S.seed + 1); return; }
+    toggleAskMatt();
+    return;
   }
   if (activeModal !== null || G.status() !== 'playing') return;
 
-  const legal = G.legalActions();
-  const skills = legal.filter((a) => !BOUNDARY_IDS.has(a.id));
-  if (e.key >= '1' && e.key <= '4') {
-    const target = skills[Number(e.key) - 1];
-    if (target) {
-      e.preventDefault();
-      const btn = ui.objects.querySelector(`[data-ga-action="${target.id}"]`);
-      stepAction(target.id, btn);
+  const view = getViewModel(kernel.S);
+  if (view.boss && view.boss.active) {
+    if (e.key === ' ' || e.code === 'Space') {
+      if (view.boss.superCharge >= 100) {
+        e.preventDefault();
+        stepAction('boss_super');
+      }
+      return;
     }
+    const moveByKey = (view.boss.moves || []).find((mv) => mv.key === e.key && !mv.locked);
+    if (moveByKey) {
+      e.preventDefault();
+      stepAction(moveByKey.id);
+    }
+    return;
+  }
+  if (view.mission.pendingReviewChoice) {
+    const fixHours = view.mission.pendingReviewChoice.fixHours || 1;
+    if (e.key === '1' && view.resources.hoursLeft >= fixHours) { e.preventDefault(); stepAction('review_fix'); }
+    else if (e.key === '2') { e.preventDefault(); stepAction('review_push'); }
+    return;
+  }
+  if (view.run.active && view.run.phase === 'map') {
+    if (e.key === '1') { e.preventDefault(); stepAction('choose_node_0'); }
+    else if (e.key === '2') { e.preventDefault(); stepAction('choose_node_1'); }
+    return;
+  }
+  if (view.run.active && view.run.phase === 'overtime_choice') {
+    if (e.key === '1') { e.preventDefault(); stepAction('finish_run'); }
+    else if (e.key === '2') { e.preventDefault(); stepAction('enter_overtime'); }
+    return;
+  }
+
+  if (view.mission.retroWindow) {
+    const shelfFull = (view.synergies || []).length >= (view.maxRetroSlots || 4);
+    if (pendingRetroReplaceChoice && shelfFull && e.key >= '1' && e.key <= '4') {
+      const slotIdx = Number(e.key) - 1;
+      if (slotIdx < (view.synergies || []).length) {
+        e.preventDefault();
+        stepAction({ id: pendingRetroReplaceChoice, replaceSlot: slotIdx });
+      }
+      return;
+    }
+    const retroCards = view.actions.retro.filter((a) => !a.id.startsWith('retro-salvage-'));
+    if (e.key >= '1' && e.key <= '5') {
+      const target = retroCards[Number(e.key) - 1];
+      if (target) {
+        e.preventDefault();
+        selectRetroCard(target.id, shelfFull);
+      }
+      return;
+    }
+  } else if (e.key >= '1' && e.key <= '5') {
+    const slots = (Array.isArray(view.actions.skillSlots) && view.actions.skillSlots.length)
+      ? view.actions.skillSlots
+      : view.actions.skills;
+    const target = slots[Number(e.key) - 1];
+    if (target && !target.empty && !target.unaffordable) {
+      e.preventDefault();
+      stepAction(target.id);
+    }
+    return;
+  }
+  if (e.key === 'c' || e.key === 'C' || e.key === 'с' || e.key === 'С') {
+    stepAction('clear');
   } else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') {
-    stepAction('handoff', ui.objects.querySelector('[data-ga-action="handoff"]'));
+    stepAction('handoff');
+  } else if (e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы') {
+    stepAction('subagent');
   } else if (e.key === 'k' || e.key === 'K' || e.key === 'л' || e.key === 'Л') {
-    stepAction('compact', ui.objects.querySelector('[data-ga-action="compact"]'));
-  } else if (e.key === 'c' || e.key === 'C' || e.key === 'с' || e.key === 'С') {
-    stepAction('clear', ui.objects.querySelector('[data-ga-action="clear"]'));
+    stepAction('compact');
+  } else if (e.key === ' ' || e.code === 'Space') {
+    if (e.target instanceof HTMLButtonElement) return;
+    e.preventDefault();
+    stepAction('wait');
   }
 });
 
+kernel.on((ev) => {
+  if (ev === 'reset' || ev === 'restore') {
+    hintData = null;
+    hintCountedThisTurn = false;
+    if (G.status() === 'playing') {
+      victoryRecordedForRun = false;
+    }
+    if (ev === 'reset') {
+      hintsUsed = 0;
+      levelEntrySnapshot = G.snapshot();
+    }
+    syncDOM();
+  } else if (ev === 'step') {
+    syncDOM();
+  }
+});
+
+// =========================================================
+// BOOTSTRAP
+// =========================================================
 async function boot() {
   const res = await fetch('i18n/ru.json');
   dict = await res.json();
-  G.reset(initialSeed);
+
   const startLvl = Number(query.get('level'));
-  if (Number.isInteger(startLvl) && startLvl >= 2 && startLvl <= (window.GAME_RULES.config.levels || []).length) {
-    jumpToLevel(startLvl - 1, initialSeed);
-  } else if (!hasSeedParam && !query.has('level')) {
-    // Auto-resume saved campaign progress for returning players (never interferes with ?seed= test runs)
-    resumeSavedCampaign();
+  const challengeParam = query.get('challenge');
+  const parsedChallenge = decodeChallengeB64(challengeParam);
+  if (parsedChallenge) {
+    activeDuelChallenge = parsedChallenge;
+    if (parsedChallenge.mode === 'daily') {
+      startDailyGrill(parsedChallenge.date || getTodayDateStr(), { keepDuel: true });
+    } else if (parsedChallenge.mode === 'run') {
+      startFreeRun(Number(parsedChallenge.seed) || generateFreshRunSeed(), parsedChallenge.personaId || 'default', {
+        allowDuelPersona: true,
+        keepDuel: true,
+      });
+    }
+  } else if (query.get('mode') === 'boss') {
+    startBossFight(hasSeedParam ? initialSeed : generateFreshRunSeed());
+  } else if (query.get('mode') === 'daily') {
+    startDailyGrill(query.get('date') || getTodayDateStr());
+  } else if (query.get('mode') === 'run') {
+    startFreeRun(hasSeedParam ? initialSeed : generateFreshRunSeed());
+  } else if (Number.isInteger(startLvl) && startLvl >= 1 && startLvl <= STAGE_SLOTS.length) {
+    jumpToStage(startLvl - 1, initialSeed);
+  } else if (!hasSeedParam && !query.has('level') && resumeSavedCampaign()) {
+    // Resumed saved campaign seamlessly
+  } else {
+    const rng = makeRng(initialSeed);
+    const next = {
+      _rng: rng.state,
+      seed: initialSeed,
+      turn: 0,
+      log: [],
+      ...GAME_RULES.makeCampaignState(initialSeed, { rand: () => rng.rand() }, {
+        campaignRunCount: hasSeedParam ? 0 : meta.campaignRunCount,
+        recentScenarios: hasSeedParam ? [] : meta.recentScenarios,
+        hideBadgesFromAct1: meta.hideBadgesFromAct1,
+      }),
+    };
+    next._rng = rng.state;
+    G.restore(next);
+    levelEntrySnapshot = G.snapshot();
+    if (!hasSeedParam) persistCampaign();
+    maybeOpenStripForCurrentState();
   }
+
+  if (query.get('codex') === '1') {
+    activeComic = null;
+    activeTour = null;
+    ui.comicOverlay.hidden = true;
+    ui.tourOverlay.hidden = true;
+    activeModal = 'codex';
+  }
+
   syncDOM();
-  renderCanvas(performance.now());
   window.__GA_READY__ = true;
   if (performance.mark) performance.mark('ga:first-playable-frame');
-  requestAnimationFrame(loop);
+  requestAnimationFrame(renderFxCanvas);
 }
 
 boot();

@@ -46,9 +46,16 @@
     function step(a) {
       const act = find(a);
       if (!act) return false;
-      def.apply(S, act, tools);
+      let payload = act;
+      if (a && typeof a === 'object' && a.replaceSlot !== undefined) {
+        if (!Number.isInteger(a.replaceSlot) || a.replaceSlot < 0 || a.replaceSlot >= (act.replaceSlotCount || 0)) {
+          return false;
+        }
+        payload = { ...act, replaceSlot: a.replaceSlot };
+      }
+      def.apply(S, payload, tools);
       S.turn += 1;
-      emit('step', act);
+      emit('step', payload);
       return true;
     }
     return {

@@ -1,16 +1,34 @@
 [
   {
     "id": "smart-zone-sprint",
-    "title": "Спринт скиллов",
-    "subtitle": "Карточный рогалик-спринт по скиллам Мэтта Покока (mattpocock/skills)",
-    "description": "10 уровней с нарастающей сложностью: держи контекст внутри Smart Zone (≤150k), выбирай нужные user-invoked скиллы и решения на границе фазы, снимай преграды и доводи задачи до готового PR.",
-    "genre": "Карточный рогалик",
-    "tags": ["10 уровней", "Smart Zone ≤150k", "mattpocock/skills"],
+    "title": "Скилл-Гриль",
+    "subtitle": "Прожарь идею раньше, чем сгорит агент (mattpocock/skills)",
+    "description": "Комикс-рогалик по mattpocock/skills: 3-актовая кампания «Неделя до прода», 5-дневный «Свободный забег» с Овертаймом, «Гриль дня» для Telegram и «Кодекс скиллов» (25 карточек).",
+    "genre": "Комикс-рогалик",
+    "tags": [
+      "Кампания · Забег · Гриль дня",
+      "Кодекс 25 скиллов",
+      "mattpocock/skills"
+    ],
     "url": "./smart-zone-sprint/",
     "quickLinks": [
-      { "label": "Играть с 1-го уровня", "url": "./smart-zone-sprint/", "primary": true },
-      { "label": "Ур. 8 · Перегрев", "url": "./smart-zone-sprint/?level=8" },
-      { "label": "Ур. 10 · Босс", "url": "./smart-zone-sprint/?level=10" }
+      {
+        "label": "Начать кампанию (Акт 1)",
+        "url": "./smart-zone-sprint/",
+        "primary": true
+      },
+      {
+        "label": "Свободный забег ⚡",
+        "url": "./smart-zone-sprint/?mode=run"
+      },
+      {
+        "label": "Гриль дня 🔥",
+        "url": "./smart-zone-sprint/?mode=daily"
+      },
+      {
+        "label": "Кодекс скиллов 📖",
+        "url": "./smart-zone-sprint/?codex=1"
+      }
     ],
     "source": {
       "label": "mattpocock/skills",
