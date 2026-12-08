@@ -4,7 +4,8 @@
 // swing/humanize/fills anti-fatigue, Rhodes + FM bass + stereo ping-pong delay, reading LPF,
 // 2-stage master glue+limiter, micro-ducking under SFX, and iOS/Telegram WebView hardening.
 
-const STORAGE_KEY = 'smart-zone-sprint-audio-v1';
+export const AUDIO_STORAGE_KEY = 'skill-grill-audio-v1';
+export const LEGACY_AUDIO_STORAGE_KEY = 'smart-zone-sprint-audio-v1';
 
 // Full chromatic pitch table C2..C6 (supports Dorian, Mixolydian, Lydian, Phrygian & Phase 2 modulation)
 const NOTES = (() => {
@@ -27,20 +28,31 @@ const NOTES = (() => {
   return map;
 })();
 
-function loadPrefs() {
+export function loadAudioPrefs(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage) return { sfx: true, music: true };
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = storage.getItem(AUDIO_STORAGE_KEY);
     if (raw) {
       const p = JSON.parse(raw);
       return { sfx: p.sfx !== false, music: p.music !== false };
     }
   } catch {}
+  try {
+    const legacyRaw = storage.getItem(LEGACY_AUDIO_STORAGE_KEY);
+    if (legacyRaw) {
+      const p = JSON.parse(legacyRaw);
+      const prefs = { sfx: p.sfx !== false, music: p.music !== false };
+      saveAudioPrefs(prefs.sfx, prefs.music, storage);
+      return prefs;
+    }
+  } catch {}
   return { sfx: true, music: true };
 }
 
-function savePrefs(sfx, music) {
+export function saveAudioPrefs(sfx, music, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ sfx, music }));
+    storage.setItem(AUDIO_STORAGE_KEY, JSON.stringify({ sfx, music }));
   } catch {}
 }
 
@@ -225,7 +237,7 @@ const TENSION_STABS = [
 
 class SoundEngine {
   constructor() {
-    const prefs = loadPrefs();
+    const prefs = loadAudioPrefs();
     this.sfxEnabled = prefs.sfx;
     this.musicEnabled = prefs.music;
     this.unlocked = false;
@@ -515,7 +527,7 @@ class SoundEngine {
 
   toggleSfx() {
     this.sfxEnabled = !this.sfxEnabled;
-    savePrefs(this.sfxEnabled, this.musicEnabled);
+    saveAudioPrefs(this.sfxEnabled, this.musicEnabled);
     this.unlock();
     this._syncBusGains();
     if (this.sfxEnabled) this.playClick();
@@ -524,7 +536,7 @@ class SoundEngine {
 
   toggleMusic() {
     this.musicEnabled = !this.musicEnabled;
-    savePrefs(this.sfxEnabled, this.musicEnabled);
+    saveAudioPrefs(this.sfxEnabled, this.musicEnabled);
     this.unlock();
     this._syncBusGains();
     return this.musicEnabled;

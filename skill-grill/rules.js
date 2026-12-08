@@ -5,6 +5,7 @@ import {
   ACTS,
   CAST_EMOTIONS,
   COMIC_STRIPS,
+  COMPLICATIONS,
   DAILY_MODIFIERS,
   DENIS_HACKS,
   DOMAINS,
@@ -29,6 +30,8 @@ import {
   getDailyInfo,
   getOvertimeDayLabel,
   getOvertimeSmartMax,
+  getRunDayDescriptor,
+  normalizeDailyDate,
 } from './scenarios.js';
 import {
   CODEX_CATEGORIES,
@@ -42,7 +45,12 @@ import {
   formatHours,
   formatTickets,
   formatTokens,
+  formatUnit,
 } from './i18n/plural.js';
+import {
+  getLocaleEntry,
+  t as i18nT,
+} from './i18n/index.js';
 
 export {
   CODEX_CATEGORIES,
@@ -728,6 +736,232 @@ export const LEVELS = STAGE_SLOTS;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
+// --- Locale-Agnostic Message Descriptors (ADR-0001) ---
+
+function msg(key, params) {
+  return params && Object.keys(params).length > 0 ? { key, params } : { key };
+}
+
+function barkDesc(speaker, emotion, msgKey, msgParams) {
+  return msgParams && Object.keys(msgParams).length > 0
+    ? { speaker, emotion, msgKey, msgParams }
+    : { speaker, emotion, msgKey };
+}
+
+function resolveParamValue(loc, val) {
+  if (val == null) return '';
+  if (typeof val !== 'object') return val;
+  if (typeof val.raw === 'string') return val.raw;
+  if (typeof val.unit === 'string') {
+    const formatted = formatUnit(loc, val.unit, val.n);
+    return val.upper ? formatted.toUpperCase() : (val.lower ? formatted.toLowerCase() : formatted);
+  }
+  if (typeof val.chipId === 'string') {
+    const name = i18nT(loc, `synergy_${val.chipId}_name`);
+    return val.upper ? name.toUpperCase() : (val.lower ? name.toLowerCase() : name);
+  }
+  if (Array.isArray(val.items)) {
+    const joined = val.items
+      .map((item) => resolveMsg(loc, item, typeof item === 'string' ? item : ''))
+      .filter(Boolean)
+      .join(typeof val.join === 'string' ? val.join : ' · ');
+    return val.upper ? joined.toUpperCase() : (val.lower ? joined.toLowerCase() : joined);
+  }
+  if (typeof val.key === 'string') {
+    const nested = resolveMsg(loc, val, val.fallback || '');
+    return val.upper ? nested.toUpperCase() : (val.lower ? nested.toLowerCase() : nested);
+  }
+  return String(val);
+}
+
+function resolveMsg(loc, value, fallback = '') {
+  if (value == null) return fallback;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object' && typeof value.key === 'string') {
+    const rawParams = value.params;
+    const resolvedParams = {};
+    if (rawParams && typeof rawParams === 'object') {
+      for (const [k, v] of Object.entries(rawParams)) {
+        resolvedParams[k] = resolveParamValue(loc, v);
+      }
+    }
+    const entry = getLocaleEntry(loc, value.key);
+    if (typeof entry !== 'string') {
+      return typeof value.fallback === 'string' ? value.fallback : fallback;
+    }
+    const rendered = i18nT(loc, value.key, resolvedParams);
+    if (value.shortFallback && value.maxLen != null) {
+      const limit = typeof value.maxLen === 'number' ? value.maxLen : value.maxLen[loc];
+      if (typeof limit === 'number' && rendered.length > limit) {
+        return resolveMsg(loc, value.shortFallback, rendered);
+      }
+    }
+    return rendered;
+  }
+  return fallback;
+}
+
+function resolveBark(loc, value) {
+  if (!value) return null;
+  if (typeof value === 'string') return { speaker: 'matt', emotion: 'calm', text: value };
+  if (typeof value === 'object') {
+    const text = value.msgKey
+      ? resolveMsg(loc, { key: value.msgKey, params: value.msgParams }, value.text || '')
+      : (typeof value.text === 'string' ? value.text : '');
+    return {
+      speaker: value.speaker || 'matt',
+      emotion: value.emotion || 'calm',
+      text,
+    };
+  }
+  return null;
+}
+
+const SCENARIO_BY_ID = new Map(SCENARIO_POOL.map((sc) => [sc.id, sc]));
+const STAGE_SLOT_BY_ID = new Map(STAGE_SLOTS.map((sl) => [sl.id, sl]));
+const COMPLICATION_IDS = new Set(COMPLICATIONS.map((c) => c.id));
+
+function resolveLegacyStackBlockMsgKey(blk, scenarioId) {
+  if (!blk || blk.msgKey) return blk ? blk.msgKey || null : null;
+  if (typeof blk.id !== 'string') return null;
+  const scMatch = blk.id.match(/^s\d+-b(\d+)$/);
+  if (scMatch && scenarioId && SCENARIO_BY_ID.has(scenarioId)) {
+    return `sc_${scenarioId}_b${scMatch[1]}`;
+  }
+  if (blk.id.startsWith('cmp-logs-')) return 'comp_stale-logs_block';
+  if (blk.id.startsWith('cmp-risk-')) return 'comp_extra-risk-tokens_block';
+  if (blk.id.startsWith('cmp-jargon-')) return 'comp_jargon-spike_block';
+  if (blk.id.startsWith('gremlin-noise-')) return 'stack_gremlin_noise';
+  if (blk.id.startsWith('denis-bomb-copy-')) return 'stack_denis_bomb_copy';
+  if (blk.id.startsWith('ot-jargon-')) return 'stack_ot_jargon';
+  return null;
+}
+
+function hydrateLegacyMissionInPlace(m) {
+  if (!m || typeof m !== 'object') return m;
+  const sc = m.scenarioId ? SCENARIO_BY_ID.get(m.scenarioId) : null;
+  if (sc) {
+    if (!m.titleKey) m.titleKey = `sc_${sc.id}_title`;
+    if (m.intro && typeof m.intro === 'object') {
+      if (!m.intro.textKey) m.intro.textKey = `sc_${sc.id}_mission`;
+      if (!m.intro.barkKey) m.intro.barkKey = `sc_${sc.id}_bark`;
+    }
+    if (!m.archCandidateTitleKey) {
+      m.archCandidateTitleKey = sc.archCandidateTitle ? `sc_${sc.id}_arch` : 'shelf_arch_candidate_default';
+    }
+    if (m.wayfinderConfig && Array.isArray(m.wayfinderConfig.tickets)) {
+      m.wayfinderConfig.tickets = m.wayfinderConfig.tickets.map((tk, i) => (
+        tk && !tk.titleKey
+          ? { ...tk, titleKey: sc.wayfinder ? `sc_${sc.id}_wf_${i + 1}` : `shelf_wf_default_${i + 1}` }
+          : tk
+      ));
+    }
+  }
+  if (!m.domainLabelKey && m.domain && DOMAINS[m.domain]) {
+    m.domainLabelKey = `domain_${m.domain}`;
+  }
+  if (!m.dayKey && m.kind && STAGE_SLOT_BY_ID.has(m.kind)) {
+    m.dayKey = `slot_${m.kind}_day`;
+  }
+  if (Array.isArray(m.complications)) {
+    m.complications = m.complications.map((c) => (
+      c && !c.labelKey && c.id && COMPLICATION_IDS.has(c.id)
+        ? { ...c, labelKey: `comp_${c.id}_label` }
+        : c
+    ));
+  }
+  if (Array.isArray(m.startStack)) {
+    m.startStack = m.startStack.map((blk) => {
+      if (!blk || blk.msgKey) return blk;
+      const inferred = resolveLegacyStackBlockMsgKey(blk, m.scenarioId);
+      return inferred ? { ...blk, msgKey: inferred } : blk;
+    });
+  }
+  return m;
+}
+
+function resolveMissionTitle(m, loc) {
+  if (!m) return '';
+  if (m.titleKey) return resolveMsg(loc, { key: m.titleKey, params: m.titleParams }, m.title || '');
+  if (m.scenarioId && SCENARIO_BY_ID.has(m.scenarioId)) return i18nT(loc, `sc_${m.scenarioId}_title`);
+  return m.title || '';
+}
+
+function resolveMissionDomainLabel(m, loc) {
+  if (!m) return '';
+  if (m.domainLabelKey) return i18nT(loc, m.domainLabelKey);
+  if (m.domain && DOMAINS[m.domain]) return i18nT(loc, `domain_${m.domain}`);
+  return m.domainLabel || '';
+}
+
+function resolveMissionDay(m, loc) {
+  if (!m) return '';
+  if (m.dayKey) return resolveMsg(loc, { key: m.dayKey, params: m.dayParams }, m.day || '');
+  if (m.kind && STAGE_SLOT_BY_ID.has(m.kind)) return i18nT(loc, `slot_${m.kind}_day`);
+  return m.day || '';
+}
+
+function resolveMissionIntro(m, loc) {
+  if (!m || !m.intro) return m ? m.intro : null;
+  const knownSc = Boolean(m.scenarioId && SCENARIO_BY_ID.has(m.scenarioId));
+  const text = m.intro.textKey
+    ? resolveMsg(loc, { key: m.intro.textKey, params: m.intro.textParams }, m.intro.text || '')
+    : (knownSc ? i18nT(loc, `sc_${m.scenarioId}_mission`) : (m.intro.text || ''));
+  const bark = m.intro.barkKey
+    ? resolveMsg(loc, { key: m.intro.barkKey, params: m.intro.barkParams }, m.intro.bark || '')
+    : (knownSc ? i18nT(loc, `sc_${m.scenarioId}_bark`) : (m.intro.bark || ''));
+  return {
+    speaker: m.intro.speaker,
+    emotion: m.intro.emotion,
+    text,
+    bark,
+  };
+}
+
+function resolveMidEventForView(ev, loc) {
+  if (!ev) return null;
+  const inferredKey = ev.key || (
+    ev.id === 'review_defect'
+      ? (ev.vector === 'Spec' ? 'review_defect_spec' : 'review_defect_standards')
+      : (ev.id && MID_STAGE_EVENTS[ev.id] ? ev.id : null)
+  );
+  return {
+    ...clone(ev),
+    title: ev.titleKey
+      ? resolveMsg(loc, { key: ev.titleKey, params: ev.titleParams }, ev.title || '')
+      : (inferredKey ? i18nT(loc, `midEvent_${inferredKey}_title`) : (ev.title || '')),
+    text: ev.textKey
+      ? resolveMsg(loc, { key: ev.textKey, params: ev.textParams }, ev.text || '')
+      : (inferredKey ? i18nT(loc, `midEvent_${inferredKey}_text`) : (ev.text || '')),
+    bark: ev.barkKey
+      ? resolveMsg(loc, { key: ev.barkKey, params: ev.barkParams }, ev.bark || '')
+      : (inferredKey ? i18nT(loc, `midEvent_${inferredKey}_bark`) : (ev.bark || '')),
+  };
+}
+
+function resolveStackBlockLabel(blk, loc, scenarioId = null) {
+  if (!blk) return '';
+  if (blk.msgKey) {
+    return resolveMsg(loc, { key: blk.msgKey, params: blk.msgParams }, blk.label || '');
+  }
+  const inferred = resolveLegacyStackBlockMsgKey(blk, scenarioId);
+  if (inferred && typeof getLocaleEntry(loc, inferred) === 'string') {
+    return i18nT(loc, inferred);
+  }
+  return typeof blk.label === 'string' ? blk.label : '';
+}
+
+function resolveTrailEffect(tr, loc) {
+  if (!tr) return null;
+  if (tr.msgKey) {
+    return {
+      ...tr,
+      label: resolveMsg(loc, { key: tr.msgKey, params: tr.msgParams }, tr.label || ''),
+    };
+  }
+  return { ...tr, label: typeof tr.label === 'string' ? tr.label : '' };
+}
+
 function hasChip(S, id) {
   return Boolean(S.shelf && Array.isArray(S.shelf.retroChips) && S.shelf.retroChips.includes(id));
 }
@@ -821,13 +1055,11 @@ export function getDebtTaxK(S) {
   return hasChip(S, 'deep_modules') ? 3 : 6;
 }
 
-export function getContextZone(contextK, smartMax = ZONE_THRESHOLDS.SMART_MAX) {
+function getContextZoneCore(contextK, smartMax = ZONE_THRESHOLDS.SMART_MAX) {
   const k = Math.max(0, Math.round(Number(contextK) || 0));
   if (k <= smartMax) {
     return {
       id: 'smart',
-      label: 'Умная зона',
-      shortLabel: 'УМНАЯ',
       pressure: clamp(k / smartMax, 0, 1),
       tornado: false,
     };
@@ -835,18 +1067,24 @@ export function getContextZone(contextK, smartMax = ZONE_THRESHOLDS.SMART_MAX) {
   if (k <= ZONE_THRESHOLDS.RISK_MAX) {
     return {
       id: 'risk',
-      label: 'Зона риска',
-      shortLabel: 'РИСК',
       pressure: clamp((k - smartMax) / (ZONE_THRESHOLDS.RISK_MAX - smartMax), 0, 1),
       tornado: false,
     };
   }
   return {
     id: 'dumb',
-    label: 'Тактический торнадо',
-    shortLabel: 'ТОРНАДО',
     pressure: 1,
     tornado: true,
+  };
+}
+
+export function getContextZone(contextK, smartMax = ZONE_THRESHOLDS.SMART_MAX, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const base = getContextZoneCore(contextK, smartMax);
+  return {
+    ...base,
+    label: i18nT(loc, base.id === 'smart' ? 'zoneSmart' : base.id === 'risk' ? 'zoneRisk' : 'zoneDumb'),
+    shortLabel: i18nT(loc, base.id === 'smart' ? 'zoneShortSmart' : base.id === 'risk' ? 'zoneShortRisk' : 'zoneShortDumb'),
   };
 }
 
@@ -855,7 +1093,7 @@ function syncMirrors(S) {
   S.tokens = S.contextK;
   if (S.contextK > (S.peakTokens || 0)) S.peakTokens = S.contextK;
   S.smartZoneLimit = getEffectiveSmartMax(S);
-  S.zone = getContextZone(S.contextK, S.smartZoneLimit);
+  S.zone = getContextZoneCore(S.contextK, S.smartZoneLimit);
 
   S.repoHealth = clamp(Math.round(S.repoHealth), 0, S.maxRepoHealth);
   S.stability = S.repoHealth;
@@ -882,8 +1120,9 @@ function syncMirrors(S) {
       && !(S.settings && S.settings.hideBadgesFromAct1);
   }
 
-  S.shiftMeta = computeShift(S);
-  S.shift = S.shiftMeta.id;
+  const shiftId = computeShiftId(S);
+  S.shiftMeta = { id: shiftId };
+  S.shift = shiftId;
 
   if (S.zone.id === 'dumb') S.botEmotion = 'tornado';
   else if (
@@ -902,21 +1141,27 @@ function syncMirrors(S) {
   }
 }
 
-function pushStackBlock(S, { kind, label, tokensK, noise = false, jargon = false, ephemeral = true, compacted = false }) {
+function pushStackBlock(S, { kind, label, msgKey, msgParams, tokensK, noise = false, jargon = false, ephemeral = true, compacted = false }) {
   const k = Math.max(0, Math.round(tokensK));
   if (k <= 0) return;
   S._blockSeq = (S._blockSeq || 0) + 1;
-  S.stack.push({
+  const blk = {
     id: `blk-${S.stage + 1}-${S._blockSeq}`,
     kind,
-    label,
     tokensK: k,
     noise: Boolean(noise),
     jargon: Boolean(jargon),
     ephemeral: Boolean(ephemeral),
     compacted: Boolean(compacted),
     clarified: false,
-  });
+  };
+  if (msgKey) {
+    blk.msgKey = msgKey;
+    if (msgParams && Object.keys(msgParams).length > 0) blk.msgParams = msgParams;
+  } else if (typeof label === 'string') {
+    blk.label = label;
+  }
+  S.stack.push(blk);
   syncMirrors(S);
 }
 
@@ -935,97 +1180,402 @@ function trimStackToCap(S, cap) {
   syncMirrors(S);
 }
 
-export function computeShift(S) {
-  const m = S.mission;
+function computeShiftId(S) {
+  const m = S && S.mission;
   if (!m || (S.run && S.run.active && S.run.phase !== 'stage')) {
-    return { id: 'day', label: 'Дневная смена', subtitle: 'Смысл и план' };
+    return 'day';
   }
   const nightReady = m.retroWindow
     || Boolean(m.pendingReviewChoice)
     || (m.multiTicket && m.ticketsDone && (!m.humanWall || m.wizardDone))
     || (!m.multiTicket && !hasOpenWork(S) && !m.bugOnly);
-  if (nightReady) {
-    return { id: 'night', label: 'Ночная смена', subtitle: 'Автономная сборка' };
-  }
-  return { id: 'day', label: 'Дневная смена', subtitle: 'Смысл и план' };
+  return nightReady ? 'night' : 'day';
 }
 
-export function getShelfItems(S) {
+export function computeShift(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const id = computeShiftId(S);
+  return {
+    id,
+    label: i18nT(loc, id === 'night' ? 'shiftNight' : 'shiftDay'),
+    subtitle: i18nT(loc, id === 'night' ? 'shiftNightSub' : 'shiftDaySub'),
+  };
+}
+
+export function getShelfItems(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const sh = S.shelf || {};
   const items = [];
-  if (sh.docsAgents) items.push({ id: 'docs-agents', code: 'docs/agents', label: 'Правила репо', scope: 'repo', status: 'done' });
-  if (sh.glossary) items.push({ id: 'glossary', code: 'GLOSSARY.md', label: `Словарь + ADR (${sh.adrCount})`, scope: 'repo', status: 'done' });
+  if (sh.docsAgents) items.push({ id: 'docs-agents', code: 'docs/agents', label: i18nT(loc, 'shelf_docs_agents'), scope: 'repo', status: 'done' });
+  if (sh.glossary) items.push({ id: 'glossary', code: 'GLOSSARY.md', label: i18nT(loc, 'shelf_glossary', { n: sh.adrCount }), scope: 'repo', status: 'done' });
   if (sh.archDebtCleared) {
     const localMud = Boolean(S.mission && S.mission.mudDebt && !S.mission.archRefactored);
     items.push({
       id: 'arch-clean',
       code: 'Deep Module',
-      label: localMud ? 'Модуль чист (локальный долг)' : 'Техдолг снят',
+      label: i18nT(loc, localMud ? 'shelf_arch_clean_local' : 'shelf_arch_clean'),
       scope: 'repo',
       status: localMud ? 'pending' : 'done',
     });
   } else if (sh.archCandidates && sh.archCandidates.length > 0) {
+    const lastCand = sh.archCandidates[sh.archCandidates.length - 1];
     items.push({
       id: 'arch-candidate',
       code: 'arch-report.html',
-      label: sh.archCandidates[sh.archCandidates.length - 1],
+      label: resolveMsg(loc, lastCand, i18nT(loc, 'shelf_arch_candidate_default')),
       scope: 'repo',
       status: 'pending',
     });
   }
-  if (sh.researchDoc) items.push({ id: 'research-doc', code: 'research.md', label: 'Источники API', scope: 'stage', status: 'done' });
-  if (sh.questionnaireDoc) items.push({ id: 'questionnaire-doc', code: 'to-questionnaire.md', label: 'Ответы коллег', scope: 'stage', status: 'done' });
+  if (sh.researchDoc) items.push({ id: 'research-doc', code: 'research.md', label: i18nT(loc, 'shelf_research_doc'), scope: 'stage', status: 'done' });
+  if (sh.questionnaireDoc) items.push({ id: 'questionnaire-doc', code: 'to-questionnaire.md', label: i18nT(loc, 'shelf_questionnaire_doc'), scope: 'stage', status: 'done' });
   if (sh.wayfinderMap) {
     const wf = sh.wayfinderMap;
+    const scId = S.mission && S.mission.scenarioId;
+    const knownSc = scId ? SCENARIO_BY_ID.get(scId) : null;
+    const localizedTickets = Array.isArray(wf.tickets)
+      ? wf.tickets.map((tk, idx) => {
+        if (tk.titleKey) {
+          return { ...tk, title: resolveMsg(loc, { key: tk.titleKey, params: tk.titleParams }, tk.title || '') };
+        }
+        if (knownSc) {
+          const inferredKey = knownSc.wayfinder ? `sc_${knownSc.id}_wf_${idx + 1}` : `shelf_wf_default_${idx + 1}`;
+          if (typeof getLocaleEntry(loc, inferredKey) === 'string') {
+            return { ...tk, title: i18nT(loc, inferredKey) };
+          }
+        }
+        return { ...tk, title: tk.title || '' };
+      })
+      : [];
     items.push({
       id: 'wayfinder-map',
       code: 'wayfinder:map',
-      label: `Развилки ${wf.resolved}/${wf.total}`,
+      label: i18nT(loc, 'shelf_wayfinder_map', { resolved: wf.resolved, total: wf.total }),
       scope: 'stage',
       status: wf.resolved >= wf.total ? 'done' : 'pending',
-      tickets: wf.tickets,
+      tickets: localizedTickets,
       destination: wf.destination,
     });
   }
-  if (sh.prototypeBranch) items.push({ id: 'prototype-branch', code: 'prototype/', label: 'Макет на ветке', scope: 'stage', status: 'done' });
-  if (sh.spec) items.push({ id: 'spec', code: 'SPEC.md', label: 'Спека и швы', scope: 'stage', status: 'done' });
+  if (sh.prototypeBranch) items.push({ id: 'prototype-branch', code: 'prototype/', label: i18nT(loc, 'shelf_prototype_branch'), scope: 'stage', status: 'done' });
+  if (sh.spec) items.push({ id: 'spec', code: 'SPEC.md', label: i18nT(loc, 'shelf_spec'), scope: 'stage', status: 'done' });
   if (sh.tickets) {
     items.push({
       id: 'tickets',
       code: 'TICKETS',
-      label: `Срезы ${sh.ticketsDoneCount}/${sh.ticketsTotal}`,
+      label: i18nT(loc, 'shelf_tickets', { done: sh.ticketsDoneCount, total: sh.ticketsTotal }),
       scope: 'stage',
       status: sh.ticketsDoneCount >= sh.ticketsTotal ? 'done' : 'active',
     });
   }
-  if (sh.wizardScript) items.push({ id: 'wizard-sh', code: 'wizard.sh', label: 'Скрипт настройки', scope: 'stage', status: 'done' });
-  if (sh.subagentReport) items.push({ id: 'subagent-report', code: 'Subagent', label: 'Выжимка проверки', scope: 'stage', status: 'done' });
+  if (sh.wizardScript) items.push({ id: 'wizard-sh', code: 'wizard.sh', label: i18nT(loc, 'shelf_wizard_sh'), scope: 'stage', status: 'done' });
+  if (sh.subagentReport) items.push({ id: 'subagent-report', code: 'Subagent', label: i18nT(loc, 'shelf_subagent_report'), scope: 'stage', status: 'done' });
   for (const bombId of (sh.denisBombs || [])) {
     const h = DENIS_HACKS.find((x) => x.id === bombId);
-    if (h) items.push({ id: `bomb-${bombId}`, code: h.cmd, label: h.bombLabel, scope: 'repo', status: 'bomb' });
+    if (h) {
+      const bombEntry = getLocaleEntry(loc, `denisHack_${bombId}_bombLabel`);
+      const cmdEntry = getLocaleEntry(loc, `denisHack_${bombId}_cmd`);
+      items.push({
+        id: `bomb-${bombId}`,
+        code: typeof cmdEntry === 'string' ? cmdEntry : h.cmd,
+        label: typeof bombEntry === 'string' ? bombEntry : h.bombLabel,
+        scope: 'repo',
+        status: 'bomb',
+      });
+    }
   }
   for (const chipId of (sh.retroChips || [])) {
     const chip = RETRO_UPGRADES.find((u) => u.id === chipId);
-    if (chip) items.push({ id: `chip-${chip.id}`, code: '/retro', label: chip.name, scope: 'repo', status: chip.cursed ? 'cursed' : 'done' });
+    if (chip) {
+      items.push({
+        id: `chip-${chip.id}`,
+        code: '/retro',
+        label: i18nT(loc, `synergy_${chip.id}_name`),
+        scope: 'repo',
+        status: chip.cursed ? 'cursed' : 'done',
+      });
+    }
   }
   return items;
 }
 
-export function getActiveSynergies(S) {
+function localizeRetroChip(def, loc) {
+  if (!def) return null;
+  return {
+    ...def,
+    name: i18nT(loc, `synergy_${def.id}_name`),
+    effect: i18nT(loc, `synergy_${def.id}_effect`),
+    bark: def.bark
+      ? {
+        speaker: def.bark.speaker,
+        emotion: def.bark.emotion,
+        text: i18nT(loc, `synergy_${def.id}_bark`),
+      }
+      : null,
+  };
+}
+
+function localizeDilemma(def, loc) {
+  if (!def) return null;
+  return {
+    ...def,
+    title: i18nT(loc, `dilemma_${def.id}_title`),
+    summary: i18nT(loc, `dilemma_${def.id}_summary`),
+  };
+}
+
+function stripPersonaForState(p) {
+  if (!p) return null;
+  return {
+    id: p.id,
+    speaker: p.speaker,
+    emotion: p.emotion,
+    unlockedByDefault: Boolean(p.unlockedByDefault),
+    ...(p.unlockTrophy ? { unlockTrophy: p.unlockTrophy } : {}),
+    retroSlots: p.retroSlots,
+    retroOptions: p.retroOptions,
+    hoursDelta: p.hoursDelta,
+    startHealth: p.startHealth,
+    startGlossary: Boolean(p.startGlossary),
+    startDebt: Boolean(p.startDebt),
+    startChips: Array.isArray(p.startChips) ? p.startChips.slice() : [],
+    curseMult: p.curseMult,
+  };
+}
+
+function localizePersona(p, loc) {
+  const base = p || PERSONAS[0];
+  const id = base.id || 'default';
+  const entry = (field, fallback) => {
+    const val = getLocaleEntry(loc, `persona_${id}_${field}`);
+    return typeof val === 'string' ? val : (fallback || '');
+  };
+  return {
+    ...base,
+    name: entry('name', base.name),
+    role: entry('role', base.role),
+    unlockHint: entry('unlockHint', base.unlockHint),
+    bonus: entry('bonus', base.bonus),
+    tradeoff: entry('tradeoff', base.tradeoff),
+  };
+}
+
+function stripCapriceForState(cap) {
+  if (!cap) return null;
+  return {
+    id: cap.id,
+    bonusScore: cap.bonusScore,
+  };
+}
+
+function localizeCaprice(cap, loc) {
+  if (!cap) return null;
+  const titleEntry = cap.id ? getLocaleEntry(loc, `caprice_${cap.id}_title`) : undefined;
+  const descEntry = cap.id ? getLocaleEntry(loc, `caprice_${cap.id}_desc`) : undefined;
+  return {
+    ...cap,
+    title: typeof titleEntry === 'string' ? titleEntry : (cap.title || ''),
+    desc: typeof descEntry === 'string' ? descEntry : (cap.desc || ''),
+  };
+}
+
+function localizeDenisHack(hack, loc) {
+  if (!hack) return null;
+  const id = hack.id;
+  const entry = (field, fallback) => {
+    const val = getLocaleEntry(loc, `denisHack_${id}_${field}`);
+    return typeof val === 'string' ? val : (fallback || '');
+  };
+  return {
+    ...hack,
+    cmd: entry('cmd', hack.cmd),
+    title: entry('title', hack.title),
+    costText: entry('costText', hack.costText),
+    bombLabel: entry('bombLabel', hack.bombLabel),
+    bombDesc: entry('bombDesc', hack.bombDesc),
+    bark: entry('bark', hack.bark),
+  };
+}
+
+function stripMidEventForState(evKey, ev) {
+  if (!ev) return null;
+  return {
+    id: ev.id,
+    key: evKey,
+    ...(ev.vector ? { vector: ev.vector } : {}),
+    speaker: ev.speaker,
+    emotion: ev.emotion,
+    titleKey: `midEvent_${evKey}_title`,
+    textKey: `midEvent_${evKey}_text`,
+    barkKey: `midEvent_${evKey}_bark`,
+  };
+}
+
+function stripComicForState(strip) {
+  if (!strip) return null;
+  return {
+    id: strip.id,
+    trigger: strip.trigger,
+    stageNum: strip.stageNum,
+    act: strip.act,
+    panels: strip.panels,
+    cast: Array.isArray(strip.cast) ? strip.cast.slice() : [],
+    ...(strip.reactive ? { reactive: true } : {}),
+    ...(strip.secret ? { secret: true } : {}),
+  };
+}
+
+function stripRunNodeForState(node) {
+  if (!node) return null;
+  return {
+    nodeId: node.nodeId,
+    choiceIndex: node.choiceIndex ?? 0,
+    day: node.day,
+    overtimeDay: node.overtimeDay || 0,
+    type: node.type,
+    ...(node.allChipsOwned ? { allChipsOwned: true } : {}),
+    bonusHoursNext: node.bonusHoursNext || 0,
+    rareRetro: Boolean(node.rareRetro),
+    scenarioId: node.scenarioId,
+    domain: node.domain,
+    speaker: node.speaker,
+    emotion: node.emotion,
+  };
+}
+
+function localizeRunNode(node, loc) {
+  if (!node) return null;
+  const typeId = node.type || 'product_feature';
+  const def = RUN_NODE_TYPES[typeId] || RUN_NODE_TYPES.product_feature;
+  const dayDesc = getRunDayDescriptor(node.day, node.overtimeDay || 0, { isBoss: typeId === 'friday_boss' });
+  const dayLabel = resolveMsg(loc, dayDesc, node.dayLabel || '');
+  const useAllChips = Boolean(node.allChipsOwned && (def.grantsChip || def.rareRetro));
+  const rewardLabel = useAllChips
+    ? i18nT(loc, 'runNode_allChipsReward')
+    : i18nT(loc, `runNode_${typeId}_rewardLabel`);
+  const scTitleEntry = node.scenarioId ? getLocaleEntry(loc, `sc_${node.scenarioId}_title`) : undefined;
+  const domainEntry = node.domain ? getLocaleEntry(loc, `domain_${node.domain}`) : undefined;
+  return {
+    ...clone(node),
+    dayLabel,
+    title: i18nT(loc, `runNode_${typeId}_title`),
+    subtitle: i18nT(loc, `runNode_${typeId}_subtitle`),
+    riskLabel: i18nT(loc, `runNode_${typeId}_riskLabel`),
+    rewardLabel,
+    scenarioTitle: typeof scTitleEntry === 'string' ? scTitleEntry : (node.scenarioTitle || i18nT(loc, `runNode_${typeId}_title`)),
+    domainLabel: typeof domainEntry === 'string' ? domainEntry : (node.domainLabel || node.domain || ''),
+  };
+}
+
+function localizeRunMapDay(dayEntry, loc) {
+  if (!dayEntry) return null;
+  const isOvertimeDay = dayEntry.day > 5 || Boolean(dayEntry.overtimeDay > 0);
+  const label = isOvertimeDay
+    ? i18nT(loc, 'runMapDay_overtime', { day: dayEntry.day })
+    : resolveMsg(loc, getRunDayDescriptor(dayEntry.day, 0, { isBoss: dayEntry.day === 5 || Boolean(dayEntry.isBoss) }), dayEntry.label || '');
+  return {
+    ...clone(dayEntry),
+    label,
+    choices: Array.isArray(dayEntry.choices) ? dayEntry.choices.map((n) => localizeRunNode(n, loc)) : dayEntry.choices,
+  };
+}
+
+function localizeCompletedNode(entry, loc) {
+  if (!entry) return null;
+  const scTitleEntry = entry.scenarioId ? getLocaleEntry(loc, `sc_${entry.scenarioId}_title`) : undefined;
+  const typeTitle = entry.type ? i18nT(loc, `runNode_${entry.type}_title`) : '';
+  return {
+    ...clone(entry),
+    title: typeof scTitleEntry === 'string' ? scTitleEntry : (entry.title || typeTitle),
+  };
+}
+
+function stripDailyModifierForState(mod) {
+  if (!mod || !mod.id) return null;
+  return { id: mod.id };
+}
+
+function localizeDailyModifier(mod, loc) {
+  if (!mod) return null;
+  const id = mod.id;
+  if (!id) return clone(mod);
+  const titleEntry = getLocaleEntry(loc, `dailyMod_${id}_title`);
+  const descEntry = getLocaleEntry(loc, `dailyMod_${id}_desc`);
+  const culpritEntry = getLocaleEntry(loc, `dailyMod_${id}_culprit`);
+  return {
+    id,
+    title: typeof titleEntry === 'string' ? titleEntry : (mod.title || ''),
+    desc: typeof descEntry === 'string' ? descEntry : (mod.desc || ''),
+    culprit: typeof culpritEntry === 'string' ? culpritEntry : (mod.culprit || ''),
+  };
+}
+
+function localizeComicStrip(strip, loc) {
+  if (!strip || !strip.id) return null;
+  const entry = getLocaleEntry(loc, `strips.${strip.id}`);
+  const day = entry && typeof entry.day === 'string' ? entry.day : (strip.day || '');
+  const title = entry && typeof entry.title === 'string' ? entry.title : (strip.title || '');
+  return {
+    ...strip,
+    day,
+    title,
+  };
+}
+
+function localizeEpilogue(ep, loc) {
+  if (!ep) return null;
+  const archId = ep.id || 'architect';
+  const lookup = (key, fallbackKey, rawFallback) => {
+    if (key) {
+      const val = getLocaleEntry(loc, key);
+      if (typeof val === 'string') return val;
+    }
+    if (fallbackKey) {
+      const val = getLocaleEntry(loc, fallbackKey);
+      if (typeof val === 'string') return val;
+    }
+    return rawFallback || '';
+  };
+  return {
+    ...ep,
+    title: lookup(ep.titleKey, `epilogue_${archId}_title`, ep.title),
+    badge: lookup(ep.badgeKey, `epilogue_${archId}_badge`, ep.badge),
+    summary: lookup(ep.summaryKey, `epilogue_${archId}_summary`, ep.summary),
+    bark: lookup(ep.barkKey, `epilogue_${archId}_bark`, ep.bark),
+  };
+}
+
+function localizeEpilogueTeamFates(ep, loc) {
+  if (!ep) return null;
+  const archId = EPILOGUE_TEAM_FATES[ep.id] ? ep.id : 'architect';
+  const baseList = EPILOGUE_TEAM_FATES[archId] || EPILOGUE_TEAM_FATES.architect;
+  return baseList.map((f) => {
+    const entry = getLocaleEntry(loc, `epilogue_fate_${archId}_${f.speaker}`);
+    return {
+      speaker: f.speaker,
+      text: typeof entry === 'string' ? entry : f.text,
+    };
+  });
+}
+
+export function getActiveSynergies(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const owned = (S.shelf && S.shelf.retroChips) || [];
   const triggered = (S.synergyState && S.synergyState.triggeredThisStep) || [];
   return owned.map((id) => {
     const def = RETRO_UPGRADES.find((u) => u.id === id);
     if (!def) return null;
+    const locDef = localizeRetroChip(def, loc);
     return {
-      id: def.id,
-      name: def.name,
-      effect: def.effect,
-      rarity: def.rarity,
-      perStageUses: def.perStageUses,
+      id: locDef.id,
+      name: locDef.name,
+      effect: locDef.effect,
+      rarity: locDef.rarity,
+      cursed: Boolean(locDef.cursed),
+      perStageUses: locDef.perStageUses,
       usesLeft: getSynergyUsesLeft(S, id),
       triggeredThisStep: triggered.includes(id),
-      bark: def.bark,
+      bark: locDef.bark,
     };
   }).filter(Boolean);
 }
@@ -1283,7 +1833,8 @@ function canSubagentHelp(S) {
   return false;
 }
 
-export function getActiveDilemmas(S) {
+export function getActiveDilemmas(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const m = S.mission;
   if (!m || m.retroWindow || m.pendingReviewChoice || (S.run && S.run.active && S.run.phase !== 'stage')) {
     return [];
@@ -1292,16 +1843,16 @@ export function getActiveDilemmas(S) {
   const dailyMod = S.daily && S.daily.active && S.daily.modifier ? S.daily.modifier.id : null;
   const out = [];
   if (!m.grilled && known.has('grill') && known.has('grill-me')) {
-    out.push(DILEMMAS['grill-vs-docs']);
+    out.push(localizeDilemma(DILEMMAS['grill-vs-docs'], loc));
   }
   if (dailyMod !== 'no_compact' && known.has('compact') && S.contextK > getEffectiveSmartMax(S) && S.contextK <= ZONE_THRESHOLDS.RISK_MAX) {
-    out.push(DILEMMAS['risk-vs-clear']);
+    out.push(localizeDilemma(DILEMMAS['risk-vs-clear'], loc));
   }
   if (m.mudDebt && !m.archSurveyed && !m.archRefactored && known.has('arch')) {
-    out.push(DILEMMAS['debt-vs-speed']);
+    out.push(localizeDilemma(DILEMMAS['debt-vs-speed'], loc));
   }
   if (dailyMod !== 'single_implement' && m.multiTicket && m.ticketsDone && (!m.humanWall || m.wizardDone)) {
-    out.push(DILEMMAS['serial-vs-parallel']);
+    out.push(localizeDilemma(DILEMMAS['serial-vs-parallel'], loc));
   }
   return out;
 }
@@ -1347,81 +1898,85 @@ function getHiddenQueuedCount(S, visibleIds) {
   return pending.filter((id) => known.has(id) && !visible.has(id)).length;
 }
 
-function getCardReadinessBadge(S, id) {
+function getCardReadinessBadge(S, id, loc = 'ru') {
   const m = S && S.mission;
   if (!m || m.retroWindow || (S.boss && S.boss.active)) return null;
   if (S.settings && S.settings.hideBadgesFromAct1) return null;
 
+  const waitBadge = (key) => ({ kind: 'wait', key, label: i18nT(loc, key) });
   const jargonBlocked = Boolean(m.jargonFog && !m.jargonCleared);
   if (id === 'wait-what' || id === 'setup') return null;
 
   if (TRACKER_SKILLS.has(id) && !S.shelf.docsAgents) {
-    return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+    return waitBadge('cardWaitPrep');
   }
   if (jargonBlocked) {
-    return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+    return waitBadge('cardWaitPrep');
   }
   if (id === 'prototype') {
     if (m.uiFog && !m.prototyped && !m.handoffReady) {
-      return { kind: 'wait', key: 'cardWaitHandoff', label: '⏳ Сначала /handoff' };
+      return waitBadge('cardWaitHandoff');
     }
     return null;
   }
   if (id === 'wayfinder') {
     if (needsWayfinderClear(S)) {
-      return { kind: 'wait', key: 'cardWaitClear', label: '⏳ Сначала /clear' };
+      return waitBadge('cardWaitClear');
     }
     return null;
   }
   if (id === 'grill' || id === 'grill-me') {
     if (!m.grilled && m.externalUnknown && !m.researched) {
-      return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+      return waitBadge('cardWaitPrep');
     }
     return null;
   }
   if (id === 'to-spec') {
     if (m.multiTicket && !m.specDone && Boolean(firstBlocker(m))) {
-      return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+      return waitBadge('cardWaitPrep');
     }
     return null;
   }
   if (id === 'to-tickets') {
     if (m.multiTicket && !m.ticketsDone) {
-      if (!m.specDone) return { kind: 'wait', key: 'cardWaitSpec', label: '⏳ Ждёт спеку' };
-      if (Boolean(firstBlocker(m))) return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+      if (!m.specDone) return waitBadge('cardWaitSpec');
+      if (Boolean(firstBlocker(m))) return waitBadge('cardWaitPrep');
     }
     return null;
   }
   if (id === 'implement' || id === 'implement-spec') {
     if (Boolean(firstBlocker(m)) || (m.humanWall && !m.wizardDone) || (m.multiTicket && !m.ticketsDone)) {
-      return { kind: 'wait', key: 'cardWaitPrep', label: '⏳ Ждёт подготовки' };
+      return waitBadge('cardWaitPrep');
     }
     if (id === 'implement' && m.multiTicket && m.implementDirtyInWindow) {
-      return { kind: 'wait', key: 'cardWaitClear', label: '⏳ Сначала /clear' };
+      return waitBadge('cardWaitClear');
     }
     return null;
   }
   return null;
 }
 
-export function getActiveSymptoms(S) {
+export function getActiveSymptoms(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const m = S.mission;
   if (!m || m.retroWindow || (S.run && S.run.active && S.run.phase !== 'stage')) return [];
   const list = [];
   if (!S.shelf.docsAgents && (m.multiTicket || m.backlogChaos || m.epicScale)) {
-    list.push({ id: 'no-setup', label: 'Нет docs/agents' });
+    list.push({ id: 'no-setup', label: i18nT(loc, 'core_symptom_no-setup') });
   }
-  if (m.jargonFog && !m.jargonCleared) list.push({ id: 'jargon', label: 'Жаргон в Стеке' });
-  if (m.backlogChaos && !m.triaged) list.push({ id: 'backlog', label: 'Чужой завал задач' });
-  if (m.bugActive && !m.bugFixed) list.push({ id: 'bug', label: 'Плавающий баг' });
-  if (m.externalUnknown && !m.researched) list.push({ id: 'api', label: 'Незнакомый API' });
-  if (m.stakeholderBlocked && !m.questionnaireDone) list.push({ id: 'stakeholder', label: 'Ждём ответ коллеги' });
-  if (m.epicScale && !m.wayfound) list.push({ id: 'epic', label: 'Крупная развилка' });
-  if (m.mudDebt && !m.archRefactored) list.push({ id: 'mud', label: 'Техдолг (+6k)' });
-  if (m.uiFog && !m.prototypeReturned) list.push({ id: 'ui-fog', label: 'Туман UI/логики' });
-  if (m.humanWall && !m.wizardDone) list.push({ id: 'human-wall', label: 'Ручная стена OAuth/CI' });
-  if (S.zone && S.zone.id === 'risk') list.push({ id: 'risk-zone', label: 'Зона риска (100–145k)' });
-  if (S.zone && S.zone.id === 'dumb') list.push({ id: 'dumb-zone', label: 'Тактический торнадо!' });
+  if (m.jargonFog && !m.jargonCleared) list.push({ id: 'jargon', label: i18nT(loc, 'core_symptom_jargon') });
+  if (m.backlogChaos && !m.triaged) list.push({ id: 'backlog', label: i18nT(loc, 'core_symptom_backlog') });
+  if (m.bugActive && !m.bugFixed) list.push({ id: 'bug', label: i18nT(loc, 'core_symptom_bug') });
+  if (m.externalUnknown && !m.researched) list.push({ id: 'api', label: i18nT(loc, 'core_symptom_api') });
+  if (m.stakeholderBlocked && !m.questionnaireDone) list.push({ id: 'stakeholder', label: i18nT(loc, 'core_symptom_stakeholder') });
+  if (m.epicScale && !m.wayfound) list.push({ id: 'epic', label: i18nT(loc, 'core_symptom_epic') });
+  if (m.mudDebt && !m.archRefactored) list.push({ id: 'mud', label: i18nT(loc, 'core_symptom_mud', { k: getDebtTaxK(S) || 6 }) });
+  if (m.uiFog && !m.prototypeReturned) list.push({ id: 'ui-fog', label: i18nT(loc, 'core_symptom_ui-fog') });
+  if (m.humanWall && !m.wizardDone) list.push({ id: 'human-wall', label: i18nT(loc, 'core_symptom_human-wall') });
+  if (S.zone && S.zone.id === 'risk') {
+    list.push({ id: 'risk-zone', label: i18nT(loc, 'core_symptom_risk-zone', { smartMax: getEffectiveSmartMax(S) }) });
+  }
+  if (S.zone && S.zone.id === 'dumb') list.push({ id: 'dumb-zone', label: i18nT(loc, 'core_symptom_dumb-zone') });
   return list;
 }
 
@@ -1780,31 +2335,34 @@ const HINT_REASONS = {
   finish_run: 'Пятница-босс побеждён! Зафиксируй рекорд или рискни пойти в Овертайм.',
 };
 
-export function requestHint(S) {
+export function requestHint(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const legal = legalActionIds(S);
   const actionId = recommendAction(S, legal);
   if (S.boss && S.boss.active) {
-    const atk = S.boss.currentAttack;
+    const rawAtk = S.boss.currentAttack || BOSS_ATTACKS.find((a) => a.id === S.boss.currentAttackId) || BOSS_ATTACKS[0];
+    const atk = localizeBossAttack(rawAtk, loc, { hideSpoilerBadges: false });
     const isSuper = actionId === 'boss_super';
     const isGuard = actionId === 'boss_guard';
     return {
       actionId,
       speaker: 'bot',
       emotion: 'focus',
-      bark: 'Тсс! Мэтт не подскажет — слушай меня!',
+      bark: i18nT(loc, 'boss_hint_bark'),
       text: isSuper
-        ? `Ульта заряжена на 100%! Жми «УЛЬТА: /retro + веер» — снесёт −${BOSS_MOVES.boss_super.superDmg} HP и пробьёт любую атаку!`
+        ? i18nT(loc, 'boss_hint_super', { dmg: BOSS_MOVES.boss_super.superDmg })
         : isGuard
-          ? `Осторожно, «${atk.name}» — это обманка! Не бей скиллом, жми «🛡 Глухой блок», чтобы перехватить и оглушить Мэтта!`
-          : `Мэтт готовит «${atk.name}»! Отбей его приёмом «${atk.counterLabel}» и НЕ жми вайбкод!`,
+          ? i18nT(loc, 'boss_hint_feint', { attackName: atk.name })
+          : i18nT(loc, 'boss_hint_counter', { attackName: atk.name, counterLabel: atk.counterLabel }),
     };
   }
-  const text = HINT_REASONS[actionId] || 'Сверь Контекст Бота с Полкой репо и выбери следующий шаг.';
+  const reasonEntry = getLocaleEntry(loc, `hint_${actionId}`);
+  const text = typeof reasonEntry === 'string' ? reasonEntry : i18nT(loc, 'hint_default');
   return {
     actionId,
     speaker: 'matt',
     emotion: 'explain',
-    bark: 'Держи ориентир — смотри на Полку.',
+    bark: i18nT(loc, 'hint_matt_bark'),
     text,
   };
 }
@@ -1972,7 +2530,7 @@ function applyWeeklyTrailToStage(S, nextMission) {
     nextMission.startStack.push({
       id: `trail-jargon-${nextMission.num}`,
       kind: 'jargon',
-      label: 'Разнобой терминов (нет GLOSSARY)',
+      msgKey: 'stack_trail_jargon',
       tokensK: 14,
       noise: true,
       jargon: true,
@@ -1982,7 +2540,7 @@ function applyWeeklyTrailToStage(S, nextMission) {
     });
     nextMission.trailEffects.push({
       id: 'missing-glossary-jargon',
-      label: 'Нет GLOSSARY.md — Бот путается в терминах',
+      msgKey: 'core_trail_missing_glossary',
     });
   }
 
@@ -1992,7 +2550,8 @@ function applyWeeklyTrailToStage(S, nextMission) {
     const riskAdd = halved ? 7 : 14;
     nextMission.trailEffects.push({
       id: 'unresolved-debt-tax',
-      label: `Шлейф техдолга: +${taxK}k токенов и +${riskAdd}% риска ревью${halved ? ' (смягчён чипом)' : ''}`,
+      msgKey: halved ? 'core_trail_debt_tax_halved' : 'core_trail_debt_tax',
+      msgParams: { taxK, riskAdd },
     });
     if (nextMission.num === 10 && !nextMission.bugActive && !(S.run && S.run.active)) {
       nextMission.bugActive = true;
@@ -2001,35 +2560,37 @@ function applyWeeklyTrailToStage(S, nextMission) {
       nextMission.hoursBudget += 1;
       nextMission.trailEffects.push({
         id: 'debt-echo-bug',
-        label: 'Эхо-баг из-за неубранного техдолга!',
+        msgKey: 'core_trail_debt_echo_bug',
       });
     }
   }
   if (Array.isArray(nextMission.overtimeModifiers) && nextMission.overtimeModifiers.length > 0) {
     nextMission.trailEffects.push({
       id: 'overtime-escalation',
-      label: `Овертайм · День ${nextMission.runDay}: ${nextMission.overtimeModifiers.join(' · ')}`,
+      msgKey: 'core_trail_overtime_escalation',
+      msgParams: { day: nextMission.runDay, mods: { join: ' · ', items: nextMission.overtimeModifiers } },
     });
   }
   nextMission.turnBudget = nextMission.hoursBudget;
 }
 
-export function computeRank(S) {
-  if (!S) return { rank: 'B', score: 0, label: 'Крепкий релиз' };
+export function computeRank(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  if (!S) return { rank: 'B', score: 0, label: i18nT(loc, 'core_rank_B') };
   const health = S.repoHealth ?? 100;
   const bad = S.badMoves || 0;
   const tornadoes = (S.trail && S.trail.tornadoHits) || 0;
   const score = (S.score || 0) + Math.round(health * 1.5) + (S.hoursLeft || 0) * 12;
   if (tornadoes === 0 && health >= 85 && bad <= 2 && score >= 280) {
-    return { rank: 'S', score, label: 'Эталонный релиз' };
+    return { rank: 'S', score, label: i18nT(loc, 'core_rank_S') };
   }
   if (tornadoes === 0 && health >= 70 && score >= 170) {
-    return { rank: 'A', score, label: 'Уверенный релиз' };
+    return { rank: 'A', score, label: i18nT(loc, 'core_rank_A') };
   }
   if (health >= 45) {
-    return { rank: 'B', score, label: 'Рабочий релиз' };
+    return { rank: 'B', score, label: i18nT(loc, 'core_rank_B') };
   }
-  return { rank: 'C', score, label: 'На грани срыва' };
+  return { rank: 'C', score, label: i18nT(loc, 'core_rank_C') };
 }
 
 export function getAvailableDenisHack(S) {
@@ -2056,6 +2617,10 @@ export function getAvailableDenisHack(S) {
 }
 
 function enterMissionStage(S, nextMission, tookRetro) {
+  hydrateLegacyMissionInPlace(nextMission);
+  if (S.persona && typeof S.persona === 'object' && S.persona.name) {
+    S.persona = stripPersonaForState(S.persona);
+  }
   resetStageShelf(S);
   applyWeeklyTrailToStage(S, nextMission);
   S.mission = nextMission;
@@ -2082,7 +2647,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
     S.stack.push({
       id: `gremlin-noise-${S.stage + 1}`,
       kind: 'logs',
-      label: 'Ночной хотфикс-шум',
+      msgKey: 'stack_gremlin_noise',
       tokensK: 10,
       noise: true,
       jargon: false,
@@ -2095,7 +2660,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
     S.stack.push({
       id: `denis-bomb-copy-${S.stage + 1}`,
       kind: 'logs',
-      label: 'Копипаст Дениса (хвост)',
+      msgKey: 'stack_denis_bomb_copy',
       tokensK: 20,
       noise: true,
       jargon: false,
@@ -2112,7 +2677,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
     nextMission.jargonCleared = true;
     nextMission.trailEffects = [
       ...(nextMission.trailEffects || []),
-      { id: 'fresh-glossary-start', label: 'Свежий словарь сразу погасил стартовый жаргон Бота.' },
+      { id: 'fresh-glossary-start', msgKey: 'core_trail_fresh_glossary_start' },
     ];
   }
 
@@ -2129,20 +2694,20 @@ function enterMissionStage(S, nextMission, tookRetro) {
         S.hoursLeft += 1;
         S.hoursLimit = Math.max(S.hoursLimit, S.hoursLeft);
       }
-      nextMission.activeMidEvent = clone(MID_STAGE_EVENTS.oauth_wall);
+      nextMission.activeMidEvent = stripMidEventForState('oauth_wall', MID_STAGE_EVENTS.oauth_wall);
     } else {
       nextMission.midEventsFired.push('jargon_burst');
       if (S.run) S.run.lastOvertimeEvent = 'jargon_burst';
       if (S.shelf.glossary && hasChip(S, 'fresh_glossary') && consumeSynergyUse(S, 'fresh_glossary')) {
         nextMission.trailEffects = [
           ...(nextMission.trailEffects || []),
-          { id: 'fresh-glossary-overtime', label: 'Свежий словарь погасил овертайм-всплеск жаргона Бота.' },
+          { id: 'fresh-glossary-overtime', msgKey: 'core_trail_fresh_glossary_overtime' },
         ];
       } else {
         S.stack.push({
           id: `ot-jargon-${S.stage + 1}`,
           kind: 'jargon',
-          label: 'Овертайм-жаргон Бота',
+          msgKey: 'stack_ot_jargon',
           tokensK: 10,
           noise: true,
           jargon: true,
@@ -2156,7 +2721,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
           S.hoursLeft += 1;
           S.hoursLimit = Math.max(S.hoursLimit, S.hoursLeft);
         }
-        nextMission.activeMidEvent = clone(MID_STAGE_EVENTS.jargon_burst);
+        nextMission.activeMidEvent = stripMidEventForState('jargon_burst', MID_STAGE_EVENTS.jargon_burst);
       }
     }
   }
@@ -2171,7 +2736,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
   nextMission.capriceDone = false;
   if (!nextMission.tutorial && (nextMission.act >= 2 || (S.run && S.run.active) || (S.daily && S.daily.active))) {
     const capIdx = Math.floor(deterministicFloat(S.seed, S.stage + 3, nextMission.num || 1, 59) * LENA_CAPRICES.length);
-    nextMission.caprice = clone(LENA_CAPRICES[capIdx] || LENA_CAPRICES[0]);
+    nextMission.caprice = stripCapriceForState(LENA_CAPRICES[capIdx] || LENA_CAPRICES[0]);
   } else {
     nextMission.caprice = null;
   }
@@ -2180,25 +2745,23 @@ function enterMissionStage(S, nextMission, tookRetro) {
   S.levelLog = [];
   S.handSalt = (S.handSalt || 0) + 1;
   S.activeStrip = (!S.practiceMode && !(S.run && S.run.active) && !(S.daily && S.daily.active) && nextMission.stripBefore && COMIC_STRIPS[nextMission.stripBefore])
-    ? COMIC_STRIPS[nextMission.stripBefore]
+    ? stripComicForState(COMIC_STRIPS[nextMission.stripBefore])
     : null;
   syncMirrors(S);
 }
 
-function makeRunMapMission(day, dayLabel, overtimeDay = 0) {
+function makeRunMapMission(day, overtimeDay = 0) {
   const isOt = overtimeDay > 0;
-  const otTitle = isOt ? getOvertimeDayLabel(day, overtimeDay) : `${dayLabel} · Выбор маршрута`;
-  const title = isOt ? otTitle : `${dayLabel} · Выбор маршрута`;
-  const text = overtimeDay >= 3
-    ? 'Бот шепчет: «Почему календарь пошёл по кругу? Мэтт что-то скрывает — попробуй нажать на его портрет…»'
-    : (isOt
-      ? 'Овертайм в разгаре! Выбери один из двух узлов на карте — нагрузка растёт, но и рекорд выше.'
-      : (day === 1
-        ? 'Свободный забег по сиду! Выбери один из двух узлов на Понедельник — до Пятницы-босса 5 дней.'
-        : `Новый день забега (${dayLabel}). Сравни риск и награду двух узлов и выбери следующий маршрут.`));
-  const bark = overtimeDay >= 3
-    ? 'Погоди… мы уже были в этом дне?!'
-    : (day === 1 ? 'Выбери первый узел забега!' : 'Выбери маршрут на следующий день.');
+  const dayDesc = getRunDayDescriptor(day, overtimeDay, { isBoss: day === 5 && !isOt });
+  const titleKey = isOt ? dayDesc.key : 'run_map_title_day';
+  const titleParams = isOt ? dayDesc.params : { day: dayDesc };
+  const textKey = overtimeDay >= 3
+    ? 'run_map_intro_loop'
+    : (isOt ? 'run_map_intro_overtime' : (day === 1 ? 'run_map_intro_day1' : 'run_map_intro_day'));
+  const textParams = (!isOt && day > 1) ? { day: dayDesc } : undefined;
+  const barkKey = overtimeDay >= 3
+    ? 'run_map_bark_loop'
+    : (day === 1 ? 'run_map_bark_day1' : 'run_map_bark_day');
 
   return {
     num: 10,
@@ -2206,10 +2769,12 @@ function makeRunMapMission(day, dayLabel, overtimeDay = 0) {
     archetype: 'run_map',
     scenarioId: 'run-map',
     domain: 'payments',
-    domainLabel: isOt ? 'Овертайм' : 'Свободный забег',
-    title,
+    domainLabelKey: isOt ? 'run_domain_overtime' : 'run_domain_free_run',
+    titleKey,
+    ...(titleParams && Object.keys(titleParams).length ? { titleParams } : {}),
     act: day <= 2 ? 2 : 3,
-    day: isOt ? getOvertimeDayLabel(day, overtimeDay) : dayLabel,
+    dayKey: dayDesc.key,
+    ...(dayDesc.params && Object.keys(dayDesc.params).length ? { dayParams: dayDesc.params } : {}),
     beat: 'map',
     difficulty: Math.min(5, 2 + day),
     smartZoneOverride: isOt ? getOvertimeSmartMax(overtimeDay) : null,
@@ -2223,8 +2788,9 @@ function makeRunMapMission(day, dayLabel, overtimeDay = 0) {
     intro: {
       speaker: overtimeDay >= 3 ? 'bot' : 'matt',
       emotion: overtimeDay >= 3 ? 'focus' : (day === 1 ? 'explain' : 'calm'),
-      text,
-      bark,
+      textKey,
+      ...(textParams ? { textParams } : {}),
+      barkKey,
     },
     hoursBudget: 0,
     turnBudget: 0,
@@ -2306,7 +2872,6 @@ function advanceStage(S, tookRetro) {
       nodeId: m.runNodeId,
       type: m.runNodeType,
       scenarioId: m.scenarioId,
-      title: m.title,
     });
 
     S.mission.retroWindow = false;
@@ -2316,9 +2881,11 @@ function advanceStage(S, tookRetro) {
     if (r.day >= 5) {
       r.bossDefeated = true;
       r.phase = 'overtime_choice';
-      S.lastStamp = r.isOvertime ? `ОВЕРТАЙМ · ДЕНЬ ${r.day} ЗАКРЫТ!` : 'ПЯТНИЦА-БОСС ПРОЙДЕН!';
-      S.lastConsequence = 'Можно зафиксировать рекорд или пойти в бесконечный Овертайм за новым рекордом.';
-      S.lastBark = { speaker: 'lena', emotion: 'happy', text: 'Прод стоит! Идём в Овертайм?' };
+      S.lastStamp = r.isOvertime
+        ? msg('stamp_overtime_day_cleared', { n: r.day })
+        : msg('stamp_friday_boss_cleared');
+      S.lastConsequence = msg('notice_overtime_choice');
+      S.lastBark = barkDesc('lena', 'happy', 'bark_overtime_choice');
       syncMirrors(S);
       return;
     }
@@ -2327,26 +2894,27 @@ function advanceStage(S, tookRetro) {
     r.day += 1;
     S.stage += 1;
     if (r.day < 5) {
-      const fork = buildRunDayFork(S.seed, r.day, r.usedScenarioIds, 0);
+      const fork = buildRunDayFork(S.seed, r.day, r.usedScenarioIds, 0).map(stripRunNodeForState);
       r.currentChoices = fork;
       const nextEntry = r.mapDays.find((d) => d.day === r.day);
       if (nextEntry) nextEntry.choices = fork;
-      const dayLabel = (nextEntry && nextEntry.label) || `День ${r.day}`;
       resetStageShelf(S);
       S.stack = [];
       S.hoursLeft = 0;
       S.hoursLimit = 0;
-      S.mission = makeRunMapMission(r.day, dayLabel, 0);
+      S.mission = makeRunMapMission(r.day, 0);
       r.phase = 'map';
-      S.lastStamp = `ДЕНЬ ${r.day} · ВЫБЕРИ ВЕТКУ`;
-      S.lastConsequence = S.mission.intro.text;
-      S.lastBark = { speaker: 'matt', emotion: 'calm', text: S.mission.intro.bark };
+      S.lastStamp = msg('stamp_run_choose_branch', { n: r.day });
+      S.lastConsequence = S.mission.intro.textKey ? msg(S.mission.intro.textKey, S.mission.intro.textParams) : S.mission.intro.text;
+      S.lastBark = S.mission.intro.barkKey
+        ? barkDesc('matt', 'calm', S.mission.intro.barkKey, S.mission.intro.barkParams)
+        : { speaker: 'matt', emotion: 'calm', text: S.mission.intro.bark };
       syncMirrors(S);
       return;
     }
 
     // Day 5: Friday Boss!
-    const bossNode = buildRunBossNode(S.seed, r.usedScenarioIds);
+    const bossNode = stripRunNodeForState(buildRunBossNode(S.seed, r.usedScenarioIds));
     r.usedScenarioIds.push(bossNode.scenarioId);
     const bossEntry = r.mapDays.find((d) => d.day === 5);
     if (bossEntry) {
@@ -2363,9 +2931,11 @@ function advanceStage(S, tookRetro) {
       overtimeDay: 0,
     });
     enterMissionStage(S, bossMission, tookRetro);
-    S.lastStamp = 'ПЯТНИЦА · БОСС!';
-    S.lastConsequence = bossMission.intro.text;
-    S.lastBark = { speaker: bossMission.intro.speaker, emotion: bossMission.intro.emotion, text: bossMission.intro.bark };
+    S.lastStamp = msg('stamp_friday_boss');
+    S.lastConsequence = bossMission.intro.textKey ? msg(bossMission.intro.textKey, bossMission.intro.textParams) : bossMission.intro.text;
+    S.lastBark = bossMission.intro.barkKey
+      ? barkDesc(bossMission.intro.speaker, bossMission.intro.emotion, bossMission.intro.barkKey, bossMission.intro.barkParams)
+      : { speaker: bossMission.intro.speaker, emotion: bossMission.intro.emotion, text: bossMission.intro.bark };
     syncMirrors(S);
     return;
   }
@@ -2375,10 +2945,10 @@ function advanceStage(S, tookRetro) {
   if (S.stagesCleared >= S.totalStages) {
     S.mission.retroWindow = false;
     S.epilogue = computeEpilogueArchetype(S);
-    S.activeStrip = (S.practiceMode || (S.daily && S.daily.active)) ? null : COMIC_STRIPS.strip_victory_epilogue;
+    S.activeStrip = (S.practiceMode || (S.daily && S.daily.active)) ? null : stripComicForState(COMIC_STRIPS.strip_victory_epilogue);
     S.lastStamp = S.daily && S.daily.active
-      ? `ГРИЛЬ ДНЯ #${S.daily.dayNumber} ПРОЙДЕН!`
-      : (S.practiceMode ? `ЭТАП ${S.mission.num} ЗАКРЫТ!` : 'НЕДЕЛЯ В ПРОДЕ!');
+      ? msg('stamp_daily_won', { n: S.daily.dayNumber })
+      : (S.practiceMode ? msg('stamp_practice_won', { n: S.mission.num }) : msg('stamp_campaign_won'));
     S.ok = true;
     syncMirrors(S);
     return;
@@ -2424,7 +2994,17 @@ function recordOutcome(S, actionId, ok, notice, stamp, {
   S.lastNotice = notice;
   S.lastStamp = stamp;
   S.lastConsequence = consequence;
-  S.lastBark = bark ? { speaker, emotion, text: bark } : null;
+  if (bark && typeof bark === 'object') {
+    if (bark.msgKey) {
+      S.lastBark = barkDesc(bark.speaker || speaker, bark.emotion || emotion, bark.msgKey, bark.msgParams);
+    } else if (bark.key) {
+      S.lastBark = barkDesc(speaker, emotion, bark.key, bark.params);
+    } else {
+      S.lastBark = { speaker: bark.speaker || speaker, emotion: bark.emotion || emotion, text: bark.text || '' };
+    }
+  } else {
+    S.lastBark = bark ? { speaker, emotion, text: bark } : null;
+  }
   S.lastCascade = cascade;
   if (ok) {
     S.goodMoves += 1;
@@ -2434,7 +3014,18 @@ function recordOutcome(S, actionId, ok, notice, stamp, {
     S.badMoves += 1;
     if (S.mission) S.mission.stageMistakes = (S.mission.stageMistakes || 0) + 1;
   }
-  S.events = [{ kind: notice, action: actionId, ok, stamp, consequence, speaker, emotion, bark, cascade, ...extra }];
+  S.events = [{
+    kind: notice,
+    action: actionId,
+    ok,
+    stamp: S.lastStamp,
+    consequence: S.lastConsequence,
+    speaker: S.lastBark ? S.lastBark.speaker : speaker,
+    emotion: S.lastBark ? S.lastBark.emotion : emotion,
+    bark: S.lastBark,
+    cascade,
+    ...extra,
+  }];
   syncMirrors(S);
 }
 
@@ -2487,9 +3078,8 @@ function maybeTriggerMidStageEvent(S, lastActionId) {
     if (S.run && m.overtimeGuaranteedEvent) S.run.lastOvertimeEvent = 'jargon_burst';
     // Synergy: fresh_glossary cancels first jargon burst on stage when GLOSSARY.md is on Shelf!
     if (S.shelf.glossary && hasChip(S, 'fresh_glossary') && consumeSynergyUse(S, 'fresh_glossary')) {
-      const syn = RETRO_UPGRADES.find((u) => u.id === 'fresh_glossary');
-      S.lastBark = syn.bark;
-      S.lastConsequence = 'Свежий словарь на Полке погасил внезапный жаргонный всплеск в Зоне риска!';
+      S.lastBark = barkDesc('matt', 'calm', 'synergy_fresh_glossary_bark');
+      S.lastConsequence = msg('notice_fresh_glossary_burst');
       syncMirrors(S);
       return;
     }
@@ -2497,7 +3087,7 @@ function maybeTriggerMidStageEvent(S, lastActionId) {
     const addK = Math.min(12, Math.max(6, 138 - S.contextK));
     pushStackBlock(S, {
       kind: 'jargon',
-      label: 'Внезапный жаргон Бота',
+      msgKey: 'stack_sudden_jargon',
       tokensK: addK,
       noise: true,
       jargon: true,
@@ -2505,8 +3095,10 @@ function maybeTriggerMidStageEvent(S, lastActionId) {
     m.jargonFog = true;
     m.jargonCleared = false;
     if (S.hoursLeft <= 3) S.hoursLeft += 1; // Fairness guard only when critically low on hours
-    m.activeMidEvent = clone(MID_STAGE_EVENTS.jargon_burst);
-    S.lastBark = { speaker: m.activeMidEvent.speaker, emotion: m.activeMidEvent.emotion, text: m.activeMidEvent.bark };
+    m.activeMidEvent = stripMidEventForState('jargon_burst', MID_STAGE_EVENTS.jargon_burst);
+    S.lastBark = m.activeMidEvent.barkKey
+      ? barkDesc(m.activeMidEvent.speaker, m.activeMidEvent.emotion, m.activeMidEvent.barkKey)
+      : { speaker: m.activeMidEvent.speaker, emotion: m.activeMidEvent.emotion, text: m.activeMidEvent.bark };
     syncMirrors(S);
     return;
   }
@@ -2528,8 +3120,10 @@ function maybeTriggerMidStageEvent(S, lastActionId) {
     m.humanWall = true;
     m.wizardDone = false;
     if (S.hoursLeft <= 3) S.hoursLeft += 1; // Fairness guard only when critically low on hours
-    m.activeMidEvent = clone(MID_STAGE_EVENTS.oauth_wall);
-    S.lastBark = { speaker: m.activeMidEvent.speaker, emotion: m.activeMidEvent.emotion, text: m.activeMidEvent.bark };
+    m.activeMidEvent = stripMidEventForState('oauth_wall', MID_STAGE_EVENTS.oauth_wall);
+    S.lastBark = m.activeMidEvent.barkKey
+      ? barkDesc(m.activeMidEvent.speaker, m.activeMidEvent.emotion, m.activeMidEvent.barkKey)
+      : { speaker: m.activeMidEvent.speaker, emotion: m.activeMidEvent.emotion, text: m.activeMidEvent.bark };
     syncMirrors(S);
   }
 }
@@ -2603,13 +3197,13 @@ function completeMissionRelease(S, actionId, {
     markSynergyTriggered(S, 'double_review');
     const noiseIdx = S.stack.findIndex((b) => b.noise);
     if (noiseIdx >= 0) S.stack.splice(noiseIdx, 1);
-    synBark = RETRO_UPGRADES.find((u) => u.id === 'double_review').bark;
+    synBark = barkDesc('matt', 'approve', 'synergy_double_review_bark');
   }
   if (reviewClean && m.publishPr && hasChip(S, 'clean_pr')) {
     markSynergyTriggered(S, 'clean_pr');
     S.nextStageBonusHours = (S.nextStageBonusHours || 0) + 1;
     S.repoHealth = clamp(S.repoHealth + 3, 0, S.maxRepoHealth);
-    synBark = RETRO_UPGRADES.find((u) => u.id === 'clean_pr').bark;
+    synBark = barkDesc('lena', 'happy', 'synergy_clean_pr_bark');
   }
   if (reviewClean && actionId === 'implement-spec' && hasChip(S, 'spec_fanout')) {
     markSynergyTriggered(S, 'spec_fanout');
@@ -2633,11 +3227,11 @@ function completeMissionRelease(S, actionId, {
   // In Free Run, Friday Boss (Day 5) goes to overtime_choice directly.
   // On Overtime days (Day 6+), honor the node's /retro synergy reward when chips remain! (F9)
   if (S.run && S.run.active && S.run.day === 5) {
-    recordOutcome(S, actionId, true, 'runBossCleared', 'БОСС ПЯТНИЦЫ ПРОЙДЕН!', {
-      consequence: 'Финальный релиз в проде! Зафиксируй рекорд или рискни уйти в Овертайм.',
+    recordOutcome(S, actionId, true, 'runBossCleared', msg('stamp_run_boss_cleared'), {
+      consequence: msg('notice_run_boss_cleared'),
       speaker: 'lena',
       emotion: 'happy',
-      bark: 'Успели! Прод светится зелёным!',
+      bark: msg('bark_prod_green'),
       cascade,
       subagents,
     });
@@ -2648,11 +3242,11 @@ function completeMissionRelease(S, actionId, {
   if (S.run && S.run.active && S.run.day > 5 && pickRetroChoices(S).length === 0) {
     S.repoHealth = clamp(S.repoHealth + 12, 0, S.maxRepoHealth);
     S.score += 50;
-    recordOutcome(S, actionId, true, 'runOvertimeCleared', `ОВЕРТАЙМ · ДЕНЬ ${S.run.day} ЗАКРЫТ!`, {
-      consequence: 'Все 10 синергий уже собраны — бонус +12% Здоровья репо и +50 очков!',
+    recordOutcome(S, actionId, true, 'runOvertimeCleared', msg('stamp_overtime_day_cleared', { n: S.run.day }), {
+      consequence: msg('notice_overtime_all_chips'),
       speaker: 'lena',
       emotion: 'happy',
-      bark: 'Все чипы собраны — прод сияет!',
+      bark: msg('bark_all_chips_collected'),
       cascade,
       subagents,
     });
@@ -2667,18 +3261,16 @@ function completeMissionRelease(S, actionId, {
     const isDaily = Boolean(S.daily && S.daily.active);
     const winNotice = isDaily ? 'dailyWon' : (S.practiceMode ? 'practiceWon' : 'sprintWon');
     const winStamp = isDaily
-      ? `ГРИЛЬ ДНЯ #${S.daily.dayNumber} ПРОЙДЕН!`
-      : (S.practiceMode ? `ЭТАП ${m.num} ЗАКРЫТ!` : 'РЕЛИЗ В ПРОДЕ!');
+      ? msg('stamp_daily_won', { n: S.daily.dayNumber })
+      : (S.practiceMode ? msg('stamp_practice_won', { n: m.num }) : msg('stamp_prod_shipped'));
     const winConseq = isDaily
-      ? 'Оба этапа Гриля дня закрыты! Забирай карточку без спойлеров для Telegram.'
-      : (S.practiceMode
-        ? 'Тренировочный этап закрыт без сбоев.'
-        : 'Все этапы недели пройдены — релиз выдержал пятничный дедлайн!');
+      ? msg('notice_daily_won')
+      : (S.practiceMode ? msg('notice_practice_won') : msg('notice_sprint_won'));
     recordOutcome(S, actionId, true, winNotice, winStamp, {
       consequence: winConseq,
       speaker: 'lena',
       emotion: 'happy',
-      bark: isDaily ? 'Гриль дня в кармане — делись с командой!' : 'Успели! Прод светится зелёным!',
+      bark: isDaily ? msg('bark_daily_won') : msg('bark_prod_green'),
       cascade,
       subagents,
     });
@@ -2694,57 +3286,57 @@ function completeMissionRelease(S, actionId, {
     ? 'bugFixedRetro'
     : (subagents >= 3 ? 'prMergedParallel' : 'prMergedSingle');
   const stamp = onTheEdge
-    ? 'НА ТОНЕНЬКОГО! ×1.5 · /retro'
+    ? msg('stamp_on_the_edge')
     : (bugOnlyFinish
-      ? 'БАГ ЗАКРЫТ · /retro!'
-      : (m.publishPr ? 'TDD → РЕВЬЮ → PR!' : 'TDD → ВЕТКА ГОТОВА!'));
+      ? msg('stamp_bug_closed_retro')
+      : (m.publishPr ? msg('stamp_tdd_review_pr') : msg('stamp_tdd_branch_ready')));
 
   // Round 11 (Q3-A): Reactive table-memory team barks driven by S.trail & S.repoHealth!
   const pickReactiveCloseBark = () => {
-    if (onTheEdge) return { speaker: 'denis', emotion: 'cocky', text: 'На тоненького! ×1.5 очков — огонь!' };
-    if (debtOutcome === 'cleared') return { speaker: 'denis', emotion: 'respect', text: 'Ладно, швы реально работают — беру кофе!' };
-    if (debtOutcome === 'skipped') return { speaker: 'denis', emotion: 'cocky', text: 'Видишь, сэкономили час — успеем к демо!' };
+    if (onTheEdge) return barkDesc('denis', 'cocky', 'bark_close_on_the_edge');
+    if (debtOutcome === 'cleared') return barkDesc('denis', 'respect', 'bark_close_debt_cleared');
+    if (debtOutcome === 'skipped') return barkDesc('denis', 'cocky', 'bark_close_debt_skipped');
     if ((S.trail.unresolvedDebt || 0) > 0 && m.num >= 8) {
-      return { speaker: 'denis', emotion: 'panic', text: 'Ладно, мой шестой if реально был лишним…' };
+      return barkDesc('denis', 'panic', 'bark_close_debt_regret');
     }
     if ((S.trail.denisHacksUsed || 0) >= 1 && m.denisHackUsedThisStage) {
-      return { speaker: 'matt', emotion: 'skeptic', text: 'Успели на скотче. Запишу, какой ценой.' };
+      return barkDesc('matt', 'skeptic', 'bark_close_duct_tape');
     }
     if ((S.trail.tornadoHits || 0) === 0 && S.repoHealth >= 85 && m.num >= 7) {
-      return { speaker: 'lena', emotion: 'happy', text: 'Мы правда не горим в четверг?! Отменяю пиццу!' };
+      return barkDesc('lena', 'happy', 'bark_close_no_fire');
     }
     if ((S.trail.reviewBounces || 0) > 0 && fixedReview) {
-      return { speaker: 'matt', emotion: 'approve', text: 'Починили в 17:58 — репо цело!' };
+      return barkDesc('matt', 'approve', 'bark_close_fixed_review');
     }
     if (m.num === 6) {
-      return { speaker: 'denis', emotion: 'respect', text: 'Если Бот всё соберёт сам… дай проверю кейсы!' };
+      return barkDesc('denis', 'respect', 'bark_close_stage6_denis');
     }
     const fallback = [
-      { speaker: 'lena', emotion: 'happy', text: 'Обещаю до вечера скоуп не менять… почти!' },
-      { speaker: 'lena', emotion: 'happy', text: 'Стейкхолдеры в восторге, слайды спасены!' },
-      { speaker: 'bot', emotion: 'smart', text: 'Зелёный CI — мой любимый цвет!' },
-      { speaker: 'matt', emotion: 'approve', text: 'Чистый финиш — бери синергию /retro.' },
+      barkDesc('lena', 'happy', 'bark_close_fallback_0'),
+      barkDesc('lena', 'happy', 'bark_close_fallback_1'),
+      barkDesc('bot', 'smart', 'bark_close_fallback_2'),
+      barkDesc('matt', 'approve', 'bark_close_fallback_3'),
     ];
     return fallback[(S.stage + (S.turn || 0)) % fallback.length];
   };
 
   let consequence;
   if (onTheEdge) {
-    consequence = 'Чистая сборка из Зоны риска — премия «НА ТОНЕНЬКОГО! ×1.5»! Запусти /retro до /clear.';
+    consequence = msg('notice_close_on_the_edge');
   } else if (fixedReview) {
-    consequence = 'Дефект ревью исправлен чисто — релиз закрыт! Запусти /retro до /clear.';
+    consequence = msg('notice_close_fixed_review');
   } else if (debtOutcome === 'cleared') {
-    consequence = 'Глубокий модуль в репо — налог техдолга снят навсегда! Запусти /retro до /clear.';
+    consequence = msg('notice_close_debt_cleared');
   } else if (debtOutcome === 'skipped') {
-    consequence = 'Собрали поверх кома грязи — часы сэкономлены, но техдолг аукнется позже. Пора в /retro.';
+    consequence = msg('notice_close_debt_skipped');
   } else if (bugOnlyFinish) {
-    consequence = 'Баг воспроизведён, исправлен и закрыт тестом в одном окне. Пора в /retro до очистки.';
+    consequence = msg('notice_close_bug_only');
   } else if (riskyBuild) {
-    consequence = 'Сборка проскочила в Зоне риска и сэкономила часы. Запусти /retro до /clear.';
+    consequence = msg('notice_close_risky_build');
   } else if (subagents >= 3) {
-    consequence = 'Субагенты собрали ветку параллельно — можно брать синергию /retro до очистки.';
+    consequence = msg('notice_close_parallel');
   } else {
-    consequence = 'Срез прошёл тесты и ревью. Запусти /retro до /clear ради выбора чипов среды.';
+    consequence = msg('notice_close_single');
   }
 
   const barkObj = pickReactiveCloseBark() || synBark;
@@ -2753,7 +3345,7 @@ function completeMissionRelease(S, actionId, {
     consequence,
     speaker: barkObj.speaker,
     emotion: barkObj.emotion,
-    bark: barkObj.text,
+    bark: barkObj,
     cascade,
     subagents,
     riskyBuild,
@@ -2771,122 +3363,43 @@ const TORNADO_JUNK_LABELS = [
   'Починил баг, удалив фичу',
 ];
 
-// Round 10 (Q2-A + Q8): Secret Fighting-Game Boss — «Тёмный Мэтт · Автор Правил» (220 HP, Phase 2 <= 120, Feint & Controlled CD-Conflicts)
+// Round 10 (Q2-A + Q8): Secret Fighting-Game Boss — Dark Matt · The Rulemaker (220 HP, Phase 2 <= 135, Feint & Controlled CD-Conflicts)
 export const BOSS_ATTACKS = [
-  {
-    id: 'vibe_flood',
-    phase: 1,
-    name: 'ЗАЛП ВАЙБКОДА',
-    badge: 'ПЕРЕГРЕВ СЕССИИ',
-    telegraph: 'Всю историю недели в один чат! Полка подождёт — давай докрутим прямо поверх каши!',
-    counterId: 'boss_clear',
-    counterLabel: '⚡ Блок /clear',
-    dmg: 24,
-  },
-  {
-    id: 'jargon_storm',
-    phase: 1,
-    name: 'ШКВАЛ ЖАРГОНА',
-    badge: 'СИНЕРГЕТИЧЕСКАЯ МОНАДА',
-    telegraph: 'Идемпотентный полиморфизм гидратора в гексагональной шине! Переведёшь или сдашься?!',
-    counterId: 'boss_wait_what',
-    counterLabel: '🗣 Парирование /wait-what',
-    dmg: 24,
-  },
-  {
-    id: 'denis_ambush',
-    phase: 1,
-    name: 'ПОДСТАВА ДЕНИСА',
-    badge: 'СЛЕПОЙ PR В 17:58',
-    telegraph: 'Денис принёс фичу на 1200 строк: «клиенты сами поймут, как работает» — мёржи без вопросов!',
-    counterId: 'boss_grill',
-    counterLabel: '🔍 Хук /grill-with-docs',
-    dmg: 24,
-  },
-  {
-    id: 'log_avalanche',
-    phase: 1,
-    name: 'ЛАВИНА ЛОГОВ PRO MAX',
-    badge: 'ШУМ В ОСНОВНОМ ТРЕДЕ',
-    telegraph: 'Вываливаю ночные дампы из прода прямо в главную комнату — попробуй не утонуть!',
-    counterId: 'boss_subagent',
-    counterLabel: '🤖 Апперкот Subagent',
-    dmg: 24,
-  },
-  {
-    id: 'oauth_curse',
-    phase: 2,
-    name: 'УЛЬТА: ПРОКЛЯТИЕ OAUTH',
-    badge: 'СТЕНА КАПЧИ И СЕКРЕТОВ',
-    telegraph: 'Консоль OAuth с капчей и токенами! Роботам сюда вход воспрещён!',
-    counterId: 'boss_wizard',
-    counterLabel: '🧙 Бросок /wizard',
-    dmg: 28,
-  },
-  {
-    id: 'feint_bait',
-    phase: 2,
-    name: 'ОБМАНКА МЭТТА!',
-    badge: '⚠ ЛОЖНЫЙ ЗАМАХ · БЛОКИРУЙ!',
-    telegraph: 'Якобы летит шквал логов и жаргона разом… Стой — это обманка на жадный контр!',
-    counterId: 'boss_guard',
-    counterLabel: '🛡 Глухой блок',
-    isFeint: true,
-    dmg: 30,
-  },
-  {
-    id: 'scope_creep',
-    phase: 2,
-    name: 'СРОЧНЫЙ СКОУП-КРИП',
-    badge: 'ТРИ ФИЧИ ЗА ЧАС ДО ДЕМО',
-    telegraph: 'А давай ещё тёмную тему и крипто-оплату в этот же релиз без обсуждения!',
-    counterId: 'boss_grill',
-    counterLabel: '🔍 Хук /grill-with-docs',
-    dmg: 28,
-  },
-  {
-    id: 'zombie_thread',
-    phase: 2,
-    name: 'ЗОМБИ-ТРЕД НА 160K',
-    badge: 'ПЕРЕПОЛНЕНИЕ ОКНА',
-    telegraph: 'Не смей начинать заново — дописывай пятничный хотфикс в тот же утренний чат!',
-    counterId: 'boss_clear',
-    counterLabel: '⚡ Блок /clear',
-    dmg: 28,
-  },
-  {
-    id: 'trace_deluge',
-    phase: 2,
-    name: 'ПОТОП КРАШ-ДАМПОВ',
-    badge: 'ГРЯЗНЫЙ ВЫВОД CI',
-    telegraph: 'Скинул три гигабайта логов интеграций прямо в основной диалог — разгребай сам!',
-    counterId: 'boss_subagent',
-    counterLabel: '🤖 Апперкот Subagent',
-    dmg: 28,
-  },
+  { id: 'vibe_flood', phase: 1, counterId: 'boss_clear', dmg: 24 },
+  { id: 'jargon_storm', phase: 1, counterId: 'boss_wait_what', dmg: 24 },
+  { id: 'denis_ambush', phase: 1, counterId: 'boss_grill', dmg: 24 },
+  { id: 'log_avalanche', phase: 1, counterId: 'boss_subagent', dmg: 24 },
+  { id: 'oauth_curse', phase: 2, counterId: 'boss_wizard', dmg: 28 },
+  { id: 'feint_bait', phase: 2, counterId: 'boss_guard', isFeint: true, dmg: 30 },
+  { id: 'scope_creep', phase: 2, counterId: 'boss_grill', dmg: 28 },
+  { id: 'zombie_thread', phase: 2, counterId: 'boss_clear', dmg: 28 },
+  { id: 'trace_deluge', phase: 2, counterId: 'boss_subagent', dmg: 28 },
 ];
 
-const BOSS_COUNTER_TAUNTS = {
-  boss_clear: [
-    'Сбросил весь мой вайбкод в ноль?! Ладно, Полка тебя спасла…',
-    'Эй, я полчаса копил этот мусор в Стеке — а ты его одним /clear!',
-  ],
-  boss_wait_what: [
-    'Перевёл мою заумь на человеческий?! Нечестно, я готовил эти термины с понедельника!',
-    'Фу, /wait-what сломал весь мой энтерпразный туман!',
-  ],
-  boss_grill: [
-    'Прибил подставу к фактам и словарю? Денис, ты уволен со стикеров!',
-    'Жёсткая прожарка! Даже скоуп-крип не пролез мимо GLOSSARY.md!',
-  ],
-  boss_subagent: [
-    'Выкинул мои ночные дампы стажёру в соседнюю комнату?! Хитрый ход!',
-    'Subagent переварил весь шум за копейки — уважаю!',
-  ],
-  boss_wizard: [
-    'Прошёл капчу через wizard.sh?! Даже OAuth тебя не остановил!',
-    'Чёрт, интерактивный скрипт снял мой главный козырь!',
-  ],
+const BOSS_COUNTER_TAUNT_KEYS = {
+  boss_clear: ['boss_taunt_counter_boss_clear_0', 'boss_taunt_counter_boss_clear_1'],
+  boss_wait_what: ['boss_taunt_counter_boss_wait_what_0', 'boss_taunt_counter_boss_wait_what_1'],
+  boss_grill: ['boss_taunt_counter_boss_grill_0', 'boss_taunt_counter_boss_grill_1'],
+  boss_subagent: ['boss_taunt_counter_boss_subagent_0', 'boss_taunt_counter_boss_subagent_1'],
+  boss_wizard: ['boss_taunt_counter_boss_wizard_0', 'boss_taunt_counter_boss_wizard_1'],
+};
+
+const BOSS_ARCHETYPE_IDS = new Set([
+  'architect',
+  'night_sprinter',
+  'adrenaline_firefighter',
+  'king_of_duct_tape',
+]);
+
+const BOSS_ARCHETYPE_TITLE_TO_ID = {
+  'Архитектор чистого репо': 'architect',
+  'Clean-Repo Architect': 'architect',
+  'Ночной спринтер': 'night_sprinter',
+  'Night Sprinter': 'night_sprinter',
+  'Пожарный на адреналине': 'adrenaline_firefighter',
+  'Adrenaline Firefighter': 'adrenaline_firefighter',
+  'Король костылей': 'king_of_duct_tape',
+  'King of Duct Tape': 'king_of_duct_tape',
 };
 
 export const BOSS_MOVES = {
@@ -2895,91 +3408,132 @@ export const BOSS_MOVES = {
     key: '1',
     cmd: '/clear',
     label: '⚡ /clear',
-    sub: 'Сбрасывает перегретый Стек',
-    flavor: 'Сжечь всё, оставить только Полку.',
     counterDmg: 18,
     superGain: 20,
-    callout: 'КРИТ /clear!',
   },
   boss_wait_what: {
     id: 'boss_wait_what',
     key: '2',
     cmd: '/wait-what',
     label: '🗣 /wait-what',
-    sub: 'Снимает туман заумных терминов',
-    flavor: 'Перевод с «энтерпразного» на человеческий.',
     counterDmg: 18,
     superGain: 20,
-    callout: 'ПАРИРОВАНИЕ!',
   },
   boss_grill: {
     id: 'boss_grill',
     key: '3',
     cmd: '/grill-with-docs',
     label: '🔍 /grill-with-docs',
-    sub: 'Прибивает сырую идею к фактам',
-    flavor: 'Выбить правду и прибить к Полке.',
     counterDmg: 20,
     superGain: 20,
-    callout: 'КОНТР-ХУК!',
   },
   boss_subagent: {
     id: 'boss_subagent',
     key: '4',
     cmd: 'Subagent',
     label: '🤖 Subagent',
-    sub: 'Выносит тяжёлый разбор в фон',
-    flavor: 'Стажёр в соседней комнате вернул 4k.',
     counterDmg: 20,
     superGain: 20,
-    callout: 'АППЕРКОТ +4k!',
   },
   boss_wizard: {
     id: 'boss_wizard',
     key: '5',
     cmd: '/wizard',
     label: '🧙 /wizard',
-    sub: 'Передаёт ручной шаг человеку',
-    flavor: 'Интерактивный wizard.sh — и стена пала.',
     counterDmg: 22,
     superGain: 25,
-    callout: 'БРОСОК /wizard!',
   },
   boss_guard: {
     id: 'boss_guard',
     key: '6',
-    cmd: 'БЛОК',
-    label: '🛡 Глухой блок',
-    sub: 'Гасит удар до −6 HP · ловит Обманку!',
-    flavor: 'Без комбо, зато не поймаешь обманку.',
     guard: true,
     counterDmg: 18,
     superGain: 25,
     guardDmg: 6,
     guardSuperGain: 15,
-    callout: 'ПЕРЕХВАТ ОБМАНКИ!',
   },
   boss_vibecode: {
     id: 'boss_vibecode',
     key: '7',
-    cmd: 'ВАЙБКОД',
-    label: '🎲 Вайбкод на удачу*',
-    sub: 'Обещает 999 урона* (подарок Мэтта)',
-    flavor: '*Мелкий шрифт: урон летит в тебя.',
     trap: true,
-    callout: 'ЛОВУШКА!',
   },
   boss_super: {
     id: 'boss_super',
     key: 'Space',
     cmd: '/retro + /implement-spec',
-    label: '💥 УЛЬТА: /retro + веер!',
-    sub: '−35 HP · пробивает любую атаку и Обманку!',
-    flavor: 'Чиним среду и бьём веером субагентов!',
     superDmg: 35,
-    callout: 'УЛЬТА −35 HP!',
   },
 };
+
+function localizeBossMove(id, locale = 'ru', { disguised = false } = {}) {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const base = BOSS_MOVES[id];
+  if (!base) return null;
+  const cmdEntry = getLocaleEntry(loc, `boss_move_${id}_cmd`);
+  const labelEntry = getLocaleEntry(loc, `boss_move_${id}_label`);
+  const label = disguised
+    ? i18nT(loc, 'boss_move_vibecode_disguised_label')
+    : (typeof labelEntry === 'string' ? labelEntry : (base.label || id));
+  const sub = disguised
+    ? i18nT(loc, 'boss_move_vibecode_disguised_sub')
+    : i18nT(loc, `boss_move_${id}_sub`);
+  return {
+    ...base,
+    cmd: typeof cmdEntry === 'string' ? cmdEntry : (base.cmd || id),
+    label,
+    sub,
+    flavor: i18nT(loc, `boss_move_${id}_flavor`),
+    callout: i18nT(loc, `boss_move_${id}_callout`),
+  };
+}
+
+function localizeBossAttack(atk, locale = 'ru', { hideSpoilerBadges = false } = {}) {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  if (!atk) return null;
+  const base = BOSS_ATTACKS.find((a) => a.id === atk.id) || atk;
+  const isHardcoreFeint = Boolean(hideSpoilerBadges && base.isFeint);
+  return {
+    ...clone(base),
+    ...(atk.isCdTrap ? { isCdTrap: true } : {}),
+    name: i18nT(loc, isHardcoreFeint ? 'boss_atk_feint_bait_hardcore_name' : `boss_atk_${base.id}_name`),
+    badge: i18nT(loc, `boss_atk_${base.id}_badge`),
+    telegraph: i18nT(loc, isHardcoreFeint ? 'boss_atk_feint_bait_hardcore_telegraph' : `boss_atk_${base.id}_telegraph`),
+    counterLabel: i18nT(loc, `boss_move_${base.counterId}_counter_label`),
+  };
+}
+
+function resolveBossMessage(key, params = {}, locale = 'ru', fallback = '') {
+  if (!key) return fallback || '';
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const resolved = { ...(params || {}) };
+  if (resolved.attackId) {
+    const atk = localizeBossAttack({ id: resolved.attackId }, loc, { hideSpoilerBadges: false });
+    if (atk) {
+      resolved.attackName = atk.name;
+      resolved.counterLabel = atk.counterLabel;
+    }
+  }
+  if (resolved.moveId) {
+    const mv = localizeBossMove(resolved.moveId, loc);
+    if (mv) {
+      resolved.moveCmd = mv.cmd;
+      resolved.moveCallout = mv.callout;
+    }
+  }
+  if (resolved.archetypeId && BOSS_ARCHETYPE_IDS.has(resolved.archetypeId)) {
+    resolved.archetype = i18nT(loc, `boss_archetype_${resolved.archetypeId}`);
+  } else if (resolved.archetypeTitle) {
+    const mapped = BOSS_ARCHETYPE_TITLE_TO_ID[resolved.archetypeTitle];
+    resolved.archetype = mapped ? i18nT(loc, `boss_archetype_${mapped}`) : resolved.archetypeTitle;
+  }
+  if (key === 'boss_callout_counter') {
+    return `${resolved.moveCallout || ''} −${resolved.dmg ?? 0}`.trim();
+  }
+  if (key === 'boss_stamp_counter') {
+    return `${resolved.moveCallout || ''} (×${resolved.combo ?? 1})`.trim();
+  }
+  return i18nT(loc, key, resolved);
+}
 
 function buildBossAttackBag(seed, salt, phase, prevId = null) {
   const pool = phase >= 2 ? BOSS_ATTACKS : BOSS_ATTACKS.filter((a) => a.phase === 1);
@@ -3065,12 +3619,14 @@ function drawNextBossAttack(seed, b, prevId = null, { enteredPhase2 = false } = 
   return clone(byId(chosenId) || pool[0]);
 }
 
-export function buildBossCertificateJson(S) {
+export function buildBossCertificateJson(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const b = (S && S.boss) || {};
   const hardcore = Boolean(S && S.hardcoreQualified && S.settings && S.settings.hideBadgesFromAct1);
   return JSON.stringify({
     verdict: 'PROMOTED_TO_PROD',
-    title: 'Автор Правил',
+    title: i18nT(loc, 'boss_cert_title'),
+    opponent: i18nT(loc, 'boss_cert_opponent'),
     rounds: b.round || 0,
     max_combo: b.maxCombo || 0,
     player_hp: b.playerHp ?? 100,
@@ -3085,11 +3641,18 @@ function startBossState(seed, _tools, options = {}) {
   const firstId = initBag.shift();
   const firstAttack = clone(BOSS_ATTACKS.find((a) => a.id === firstId) || BOSS_ATTACKS[0]);
   const summary = options.campaignSummary || null;
-  let openingTaunt = 'Думаешь, Денис сам придумал триажить тикеты? Это тест-кейс bait_denis_04! Включаю Red-Team бенчмарк!';
+  let tauntKey = 'boss_taunt_open_default';
+  let tauntParams = {};
   if (summary && summary.tornadoHits > 0) {
-    openingTaunt = `Поймал Торнадо на неделе (${summary.tornadoHits}), а лезешь в Red-Team арену? Проверим блок!`;
+    tauntKey = 'boss_taunt_open_tornado';
+    tauntParams = { count: summary.tornadoHits };
+  } else if (summary && summary.archetypeId && BOSS_ARCHETYPE_IDS.has(summary.archetypeId)) {
+    tauntKey = 'boss_taunt_open_archetype';
+    tauntParams = { archetypeId: summary.archetypeId };
   } else if (summary && summary.archetypeTitle) {
-    openingTaunt = `О, к нам пожаловал «${summary.archetypeTitle}»? Посмотрим, как Полка выдержит мой Red-Team!`;
+    const mappedId = BOSS_ARCHETYPE_TITLE_TO_ID[summary.archetypeTitle];
+    tauntKey = 'boss_taunt_open_archetype';
+    tauntParams = mappedId ? { archetypeId: mappedId } : { archetypeTitle: summary.archetypeTitle };
   }
   const S = {
     seed: s,
@@ -3097,7 +3660,7 @@ function startBossState(seed, _tools, options = {}) {
     stage: 10,
     practiceMode: false,
     campaignRunCount: 1,
-    persona: PERSONAS[0],
+    persona: stripPersonaForState(PERSONAS[0]),
     handSlots: [],
     playedScenarios: [],
     playedSkills: [],
@@ -3120,7 +3683,7 @@ function startBossState(seed, _tools, options = {}) {
     smartZoneLimit: SMART_ZONE_LIMIT,
     zone: getContextZone(0),
     shift: 'night',
-    shiftMeta: { id: 'night', label: 'Арена босса', subtitle: 'Файтинг 1-на-1' },
+    shiftMeta: { id: 'night' },
     botEmotion: 'focus',
     settings: {
       hideBadgesFromAct1: Boolean(options.hideBadgesFromAct1),
@@ -3169,18 +3732,18 @@ function startBossState(seed, _tools, options = {}) {
       id: 'secret_boss_matt',
       kind: 'secret_boss_matt',
       act: 3,
-      day: 'Пасхалка · Финальный раунд',
+      dayKey: 'boss_mission_day',
       beat: 'boss_fight',
       difficulty: 5,
-      title: 'Тёмный Мэтт · Автор Правил',
+      titleKey: 'boss_mission_title',
       domain: 'auth',
-      domainLabel: 'Секретная арена',
+      domainLabelKey: 'boss_mission_domain',
       scenarioId: 'secret_boss_matt',
       intro: {
         speaker: 'matt',
         emotion: 'boss',
-        text: 'Ха! Дениса и OAuth в пятницу подсунул я! Сразимся по моим правилам — РАУНД 1!',
-        bark: 'Снимаю очки — погнали в файтинг!',
+        textKey: 'boss_mission_intro_text',
+        barkKey: 'boss_mission_intro_bark',
       },
       retroWindow: false,
       retroCleared: false,
@@ -3216,18 +3779,31 @@ function startBossState(seed, _tools, options = {}) {
       whisperHijackPending: false,
       whisperHijackUsed: false,
       attackHistory: [firstAttack.id],
+      currentAttackId: firstAttack.id,
       currentAttack: firstAttack,
-      taunt: openingTaunt,
+      tauntKey,
+      tauntParams,
       lastExchange: {
         kind: 'intro',
         playerDmg: 0,
         bossDmg: 0,
-        callout: 'РАУНД 1 · БОЙ!',
+        calloutKey: 'boss_callout_intro',
+        calloutParams: {},
         attacker: 'boss',
         seq: 0,
       },
+      feedback: {
+        stampKey: 'boss_callout_intro',
+        stampParams: {},
+        consequenceKey: 'boss_intro_consequence',
+        consequenceParams: {},
+        barkKey: 'boss_intro_bark',
+        barkParams: {},
+        speaker: 'matt',
+        emotion: 'boss',
+      },
     },
-    activeStrip: clone(COMIC_STRIPS.strip_boss_matt_intro),
+    activeStrip: stripComicForState(COMIC_STRIPS.strip_boss_matt_intro),
     epilogue: null,
     levelLog: [],
     runLog: [],
@@ -3235,9 +3811,9 @@ function startBossState(seed, _tools, options = {}) {
     lastAction: null,
     ok: true,
     lastNotice: 'bossIntro',
-    lastStamp: 'РАУНД 1 · БОЙ!',
-    lastConsequence: 'Читай атаку Тёмного Мэтта и бей точным скиллом. 5 ударов заряжают Ульту, а Глухой блок ловит Обманки!',
-    lastBark: { speaker: 'matt', emotion: 'boss', text: 'Покажи, чему научился за неделю!' },
+    lastStamp: '',
+    lastConsequence: '',
+    lastBark: null,
     lastCascade: [],
     lastCause: '',
     rolledBack: false,
@@ -3252,9 +3828,9 @@ function applyBossAction(S, id) {
   const b = S.boss;
   if (!b || !b.active || b.bossHp <= 0 || b.playerHp <= 0) return;
 
-  const atk = b.currentAttack;
+  const atk = b.currentAttack || BOSS_ATTACKS.find((a) => a.id === b.currentAttackId);
   const move = BOSS_MOVES[id];
-  if (!move) return;
+  if (!move || !atk) return;
   if (b.lockedMoveId && id === b.lockedMoveId) return;
 
   const seq = (b.lastExchange ? b.lastExchange.seq : 0) + 1;
@@ -3266,6 +3842,7 @@ function applyBossAction(S, id) {
     // F9 fix: Expire Feint whisper hijack whenever moving off the Feint round!
     b.whisperHijackPending = false;
     const next = drawNextBossAttack(S.seed, b, atk.id, { enteredPhase2 });
+    b.currentAttackId = next.id;
     b.currentAttack = next;
     if (!Array.isArray(b.attackHistory)) b.attackHistory = [];
     b.attackHistory.push(next.id);
@@ -3282,18 +3859,35 @@ function applyBossAction(S, id) {
     b.bossHp = clamp(b.bossHp - dmg, 0, b.bossMaxHp);
     S.score += 90;
     S.botEmotion = 'smart';
-    b.lastExchange = { kind: b.bossHp <= 0 ? 'ko' : 'super', playerDmg: 0, bossDmg: dmg, callout: b.bossHp <= 0 ? 'НОКАУТ!!' : move.callout, attacker: 'player', seq };
+    b.lastExchange = {
+      kind: b.bossHp <= 0 ? 'ko' : 'super',
+      playerDmg: 0,
+      bossDmg: dmg,
+      calloutKey: b.bossHp <= 0 ? 'boss_callout_ko' : 'boss_move_boss_super_callout',
+      calloutParams: {},
+      attacker: 'player',
+      seq,
+    };
 
     if (b.bossHp <= 0) {
       S.stagesCleared = 1;
       b.whisperHijackPending = false;
-      S.activeStrip = clone(COMIC_STRIPS.strip_boss_matt_twist);
-      b.taunt = 'Ладно-ладно, нокаут! Снимаю плащ — пора открыть правду...';
-      recordOutcome(S, id, true, 'bossKO', 'НОКАУТ! ПОКОК ПОВЕРЖЕН!', {
-        consequence: 'Ульта пробила Тёмного Мэтта! Смотри финальный твист после титров.',
+      S.activeStrip = stripComicForState(COMIC_STRIPS.strip_boss_matt_twist);
+      b.tauntKey = 'boss_taunt_ko';
+      b.tauntParams = {};
+      b.feedback = {
+        stampKey: 'boss_stamp_ko',
+        stampParams: {},
+        consequenceKey: 'boss_conseq_super_ko',
+        consequenceParams: {},
+        barkKey: 'boss_bark_super_ko',
+        barkParams: {},
         speaker: 'bot',
         emotion: 'smart',
-        bark: 'НОКАУТ! Чиним среду и берём пояс!',
+      };
+      recordOutcome(S, id, true, 'bossKO', '', {
+        speaker: 'bot',
+        emotion: 'smart',
         cascade: ['retro', 'implement-spec'],
       });
       return;
@@ -3302,22 +3896,29 @@ function applyBossAction(S, id) {
     const enteredPhase2 = b.phase === 1 && b.bossHp <= 135;
     if (enteredPhase2) b.phase = 2;
     const nextAtk = advanceTurn(enteredPhase2);
-    b.taunt = enteredPhase2
-      ? 'Ай! Хватит разминки — ФАЗА 2: РЕЖИМ never! Повтор приёма блокируется!'
-      : (nextAtk && nextAtk.isCdTrap
-        ? 'КД на твоём скилле, ха! Блок или Ульта — выкручивайся!'
-        : 'Ого, прямо моим же /retro по носу! Попробуй отбить вот это!');
-    recordOutcome(S, id, true, 'bossSuperHit', enteredPhase2 ? 'ФАЗА 2: РЕЖИМ never!' : move.callout, {
-      consequence: `Ульта сняла −${dmg} HP Мэтту! ${enteredPhase2 ? 'Открыт /wizard, но приёмы уходят на 1 ход КД!' : 'Следующая атака уже летит.'}`,
+    b.tauntKey = enteredPhase2
+      ? 'boss_taunt_super_p2'
+      : (nextAtk && nextAtk.isCdTrap ? 'boss_taunt_super_cd_trap' : 'boss_taunt_super_hit');
+    b.tauntParams = {};
+    b.feedback = {
+      stampKey: enteredPhase2 ? 'boss_stamp_phase2' : 'boss_move_boss_super_callout',
+      stampParams: {},
+      consequenceKey: enteredPhase2 ? 'boss_conseq_super_p2' : 'boss_conseq_super_hit',
+      consequenceParams: { dmg },
+      barkKey: 'boss_bark_super_hit',
+      barkParams: {},
       speaker: 'bot',
       emotion: 'smart',
-      bark: 'Лови веер субагентов и /retro!',
+    };
+    recordOutcome(S, id, true, 'bossSuperHit', '', {
+      speaker: 'bot',
+      emotion: 'smart',
       cascade: ['retro', 'implement-spec'],
     });
     return;
   }
 
-  // 2. MUNCHKIN TRAP: «Вайбкод на удачу*» / Phase 2 disguised «⚡ Авто-контр* (0 КД!)»
+  // 2. MUNCHKIN TRAP: Lucky Vibecode* / Phase 2 disguised Auto-Counter* (0 CD!)
   if (id === 'boss_vibecode') {
     const selfDmg = 25;
     b.vibecodeTriggered = true;
@@ -3327,14 +3928,31 @@ function applyBossAction(S, id) {
     S.repoHealth = b.playerHp;
     S.trail.tornadoHits += 1;
     S.botEmotion = 'tornado';
-    b.lastExchange = { kind: 'trap', playerDmg: selfDmg, bossDmg: 0, callout: `ВАЙБКОД −${selfDmg} HP!`, attacker: 'self', seq };
-    b.taunt = 'Ха-ха! Звёздочку мелким шрифтом не читали! Попались на вайбкод!';
+    b.lastExchange = {
+      kind: 'trap',
+      playerDmg: selfDmg,
+      bossDmg: 0,
+      calloutKey: 'boss_callout_vibecode',
+      calloutParams: { dmg: selfDmg },
+      attacker: 'self',
+      seq,
+    };
+    b.tauntKey = 'boss_taunt_vibecode';
+    b.tauntParams = {};
     if (b.playerHp > 0) advanceTurn(false);
-    recordOutcome(S, id, false, 'bossVibecodeTrap', 'ЛОВУШКА ВАЙБКОДА!', {
-      consequence: `Кнопка-соблазн от Мэтта запустила Торнадо прямо в Бота (−${selfDmg} HP, комбо сброшено)!`,
+    b.feedback = {
+      stampKey: 'boss_stamp_vibecode',
+      stampParams: {},
+      consequenceKey: 'boss_conseq_vibecode',
+      consequenceParams: { dmg: selfDmg },
+      barkKey: 'boss_bark_vibecode',
+      barkParams: {},
       speaker: 'matt',
       emotion: 'boss',
-      bark: 'Ха! Попались на вайбкод!',
+    };
+    recordOutcome(S, id, false, 'bossVibecodeTrap', '', {
+      speaker: 'matt',
+      emotion: 'boss',
     });
     if (b.playerHp <= 0) S.lastCause = 'bossKO';
     return;
@@ -3343,29 +3961,38 @@ function applyBossAction(S, id) {
   // 3. TACTICAL GUARD against a normal attack (safe trade: -6 HP, +15% super, clears lock!)
   if (id === 'boss_guard' && !atk.isFeint) {
     const chipSelf = move.guardDmg || 6;
+    const superGain = move.guardSuperGain || 15;
     b.combo = 0;
     b.lockedMoveId = null;
     b.playerHp = clamp(b.playerHp - chipSelf, 0, b.playerMaxHp);
-    b.superCharge = clamp(b.superCharge + (move.guardSuperGain || 15), 0, 100);
+    b.superCharge = clamp(b.superCharge + superGain, 0, 100);
     S.repoHealth = b.playerHp;
     S.botEmotion = 'focus';
     b.lastExchange = {
       kind: 'guard',
       playerDmg: chipSelf,
       bossDmg: 0,
-      callout: `БЛОК −${chipSelf} HP`,
+      calloutKey: 'boss_callout_guard',
+      calloutParams: { dmg: chipSelf },
       attacker: 'boss',
       seq,
     };
     if (b.playerHp > 0) advanceTurn(false);
-    b.taunt = atk.isCdTrap
-      ? 'Умно! Пережил ловушку на КД глухим блоком и подзарядил Ульту…'
-      : 'Глухая защита? Выжил, но меня не пробил — темп всё ещё у меня!';
-    recordOutcome(S, id, true, 'bossGuard', `ГЛУХОЙ БЛОК (−${chipSelf} HP)`, {
-      consequence: `Блок смягчил «${atk.name}» до −${chipSelf} HP и дал +${move.guardSuperGain || 15}% Ульты (КД снят).`,
+    b.tauntKey = atk.isCdTrap ? 'boss_taunt_guard_cd_trap' : 'boss_taunt_guard_normal';
+    b.tauntParams = {};
+    b.feedback = {
+      stampKey: 'boss_stamp_guard',
+      stampParams: { dmg: chipSelf },
+      consequenceKey: 'boss_conseq_guard',
+      consequenceParams: { attackId: atk.id, dmg: chipSelf, superGain },
+      barkKey: 'boss_bark_guard',
+      barkParams: { dmg: chipSelf },
       speaker: 'bot',
       emotion: 'focus',
-      bark: `Глухой блок смягчил удар (−${chipSelf} HP)!`,
+    };
+    recordOutcome(S, id, true, 'bossGuard', '', {
+      speaker: 'bot',
+      emotion: 'focus',
     });
     if (b.playerHp <= 0) S.lastCause = 'bossKO';
     return;
@@ -3387,7 +4014,8 @@ function applyBossAction(S, id) {
       kind: isKO ? 'ko' : 'counter',
       playerDmg: 0,
       bossDmg: dmg,
-      callout: isKO ? 'НОКАУТ!!' : `${move.callout} −${dmg}`,
+      calloutKey: isKO ? 'boss_callout_ko' : 'boss_callout_counter',
+      calloutParams: isKO ? {} : { moveId: id, dmg },
       attacker: 'player',
       seq,
     };
@@ -3396,13 +4024,22 @@ function applyBossAction(S, id) {
       S.stagesCleared = 1;
       b.lockedMoveId = null;
       b.whisperHijackPending = false;
-      S.activeStrip = clone(COMIC_STRIPS.strip_boss_matt_twist);
-      b.taunt = 'Ладно-ладно, нокаут! Снимаю плащ — пора открыть правду...';
-      recordOutcome(S, id, true, 'bossKO', 'НОКАУТ! ПОКОК ПОВЕРЖЕН!', {
-        consequence: `Идеальный приём ${move.cmd} добил Тёмного Мэтта! Открывается финальный твист.`,
+      S.activeStrip = stripComicForState(COMIC_STRIPS.strip_boss_matt_twist);
+      b.tauntKey = 'boss_taunt_ko';
+      b.tauntParams = {};
+      b.feedback = {
+        stampKey: 'boss_stamp_ko',
+        stampParams: {},
+        consequenceKey: 'boss_conseq_counter_ko',
+        consequenceParams: { moveId: id },
+        barkKey: 'boss_bark_counter_ko',
+        barkParams: {},
         speaker: 'bot',
         emotion: 'smart',
-        bark: 'НОКАУТ! Автор Правил повержен!',
+      };
+      recordOutcome(S, id, true, 'bossKO', '', {
+        speaker: 'bot',
+        emotion: 'smart',
       });
       return;
     }
@@ -3412,26 +4049,46 @@ function applyBossAction(S, id) {
     // In Phase 2 (never stance), a skill counter goes on 1-turn cooldown (guard never locks!)
     b.lockedMoveId = (b.phase >= 2 && id !== 'boss_guard') ? id : null;
     const nextAtk = advanceTurn(enteredPhase2);
-    const tauntPool = BOSS_COUNTER_TAUNTS[id];
-    const uniqueTaunt = tauntPool
-      ? tauntPool[(b.round + b.combo) % tauntPool.length]
-      : `Больно! Отбить «${atk.name}» через ${move.cmd} — достойно!`;
-    b.taunt = enteredPhase2
-      ? 'Неплохо! Снимаю перчатки — ФАЗА 2: РЕЖИМ never! Обманки, OAuth и КД на приём!'
-      : (nextAtk && nextAtk.isCdTrap
-        ? `КД на ${move.cmd}, ха! Посмотрим, выберешь Глухой блок или Ульту!`
-        : (isFeintCatch
-          ? 'Ой! Поймал мою обманку блоком — и сразу в контратаку?!'
-          : uniqueTaunt));
-    recordOutcome(S, id, true, 'bossCounter', enteredPhase2 ? 'ФАЗА 2: РЕЖИМ never!' : `${move.callout} (×${b.combo})`, {
-      consequence: isFeintCatch
-        ? `Обманка перехвачена! −${dmg} HP Мэтту, Ульта ${b.superCharge}%.`
-        : `Точный контр! −${dmg} HP Мэтту, Ульта ${b.superCharge}%.${b.lockedMoveId ? ` (${move.cmd} на КД 1 ход)` : ''}${b.superCharge >= 100 ? ' Жми УЛЬТУ!' : ''}`,
+    const tauntKeyPool = BOSS_COUNTER_TAUNT_KEYS[id];
+    if (enteredPhase2) {
+      b.tauntKey = 'boss_taunt_counter_p2';
+      b.tauntParams = {};
+    } else if (nextAtk && nextAtk.isCdTrap) {
+      b.tauntKey = 'boss_taunt_counter_cd_trap';
+      b.tauntParams = { moveId: id };
+    } else if (isFeintCatch) {
+      b.tauntKey = 'boss_taunt_counter_feint';
+      b.tauntParams = {};
+    } else if (tauntKeyPool) {
+      b.tauntKey = tauntKeyPool[(b.round + b.combo) % tauntKeyPool.length];
+      b.tauntParams = {};
+    } else {
+      b.tauntKey = 'boss_taunt_counter_fallback';
+      b.tauntParams = { attackId: atk.id, moveId: id };
+    }
+
+    const superReady = b.superCharge >= 100;
+    const consequenceKey = isFeintCatch
+      ? 'boss_conseq_counter_feint'
+      : b.lockedMoveId
+        ? (superReady ? 'boss_conseq_counter_cd_super' : 'boss_conseq_counter_cd')
+        : (superReady ? 'boss_conseq_counter_super' : 'boss_conseq_counter');
+    const barkKey = isFeintCatch
+      ? 'boss_bark_counter_feint'
+      : (superReady ? 'boss_bark_counter_super_ready' : 'boss_bark_counter_combo');
+    b.feedback = {
+      stampKey: enteredPhase2 ? 'boss_stamp_phase2' : 'boss_stamp_counter',
+      stampParams: enteredPhase2 ? {} : { moveId: id, combo: b.combo },
+      consequenceKey,
+      consequenceParams: { dmg, superCharge: b.superCharge, moveId: id },
+      barkKey,
+      barkParams: { combo: b.combo },
       speaker: 'bot',
       emotion: 'smart',
-      bark: isFeintCatch
-        ? 'Обманку поймали — Мэтт открыт!'
-        : (b.superCharge >= 100 ? 'УЛЬТА ЗАРЯЖЕНА — ЖМИ!' : `Комбо ×${b.combo}! Отличный контр!`),
+    };
+    recordOutcome(S, id, true, 'bossCounter', '', {
+      speaker: 'bot',
+      emotion: 'smart',
     });
     return;
   }
@@ -3450,22 +4107,28 @@ function applyBossAction(S, id) {
     kind: 'hit',
     playerDmg: bossHit,
     bossDmg: 0,
-    callout: atk.isFeint ? `ОБМАНКА −${bossHit}!` : `ПРОБИТ БЛОК −${bossHit}`,
+    calloutKey: atk.isFeint ? 'boss_callout_feint_hit' : 'boss_callout_guard_broken',
+    calloutParams: { dmg: bossHit },
     attacker: 'boss',
     seq,
   };
 
   if (b.playerHp > 0) advanceTurn(false);
-  b.taunt = atk.isFeint
-    ? 'Ха-ха! Повёлся на обманку! Против ложного замаха нужен Глухой блок!'
-    : `Мимо! Против «${atk.name}» нужен был «${atk.counterLabel}»!`;
-  recordOutcome(S, id, false, 'bossGuardBroken', atk.isFeint ? 'ПОЙМАН НА ОБМАНКУ!' : 'ПРОБИТ БЛОК!', {
-    consequence: atk.isFeint
-      ? `Жадный удар влетел прямо в Обманку Мэтта (−${bossHit} HP)! Против Обманки жми «🛡 Глухой блок».`
-      : `«${atk.name}» пробил защиту (−${bossHit} HP). Против него работает ${atk.counterLabel}!`,
+  b.tauntKey = atk.isFeint ? 'boss_taunt_wrong_feint' : 'boss_taunt_wrong_normal';
+  b.tauntParams = atk.isFeint ? {} : { attackId: atk.id };
+  b.feedback = {
+    stampKey: atk.isFeint ? 'boss_stamp_wrong_feint' : 'boss_stamp_wrong_normal',
+    stampParams: {},
+    consequenceKey: atk.isFeint ? 'boss_conseq_wrong_feint' : 'boss_conseq_wrong_normal',
+    consequenceParams: { attackId: atk.id, dmg: bossHit },
+    barkKey: atk.isFeint ? 'boss_bark_wrong_feint' : 'boss_bark_wrong_normal',
+    barkParams: { attackId: atk.id },
     speaker: 'bot',
     emotion: 'strained',
-    bark: atk.isFeint ? 'Это была обманка — нужен блок!' : `Ай! Нужен был ${atk.counterLabel}!`,
+  };
+  recordOutcome(S, id, false, 'bossGuardBroken', '', {
+    speaker: 'bot',
+    emotion: 'strained',
   });
   if (b.playerHp <= 0) S.lastCause = 'bossKO';
 }
@@ -3485,16 +4148,20 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
   const current = queue[idx];
   if (!current.tutorial && current.act >= 2 && !current.caprice) {
     const capIdx = Math.floor(deterministicFloat(seed, idx + 3, current.num || 1, 59) * LENA_CAPRICES.length);
-    current.caprice = clone(LENA_CAPRICES[capIdx] || LENA_CAPRICES[0]);
+    current.caprice = stripCapriceForState(LENA_CAPRICES[capIdx] || LENA_CAPRICES[0]);
   }
   const remaining = practiceMode ? [] : queue.slice(idx + 1);
   const carriedChips = RETRO_UPGRADES.filter((c) => !c.cursed).slice(0, Math.min(4, idx)).map((c) => c.id);
   const replayIntroText = (idx === 0 && !practiceMode && campaignRunCount >= 1)
-    ? `Прогон #${campaignRunCount + 1}, сид зафиксирован… кхм! Доброе утро, новая неделя до прода.`
-    : (current.intro ? current.intro.text : '');
+    ? msg('notice_replay_intro', { n: campaignRunCount + 1 })
+    : (current.intro ? (current.intro.textKey ? msg(current.intro.textKey, current.intro.textParams) : current.intro.text) : '');
   const replayIntroBark = (idx === 0 && !practiceMode && campaignRunCount >= 1)
-    ? { speaker: 'matt', emotion: 'explain', text: `Прогон #${campaignRunCount + 1}… кхм, доброе утро!` }
-    : (current.intro ? { speaker: current.intro.speaker, emotion: current.intro.emotion, text: current.intro.bark } : null);
+    ? barkDesc('matt', 'explain', 'bark_replay_intro', { n: campaignRunCount + 1 })
+    : (current.intro
+      ? (current.intro.barkKey
+        ? barkDesc(current.intro.speaker, current.intro.emotion, current.intro.barkKey, current.intro.barkParams)
+        : { speaker: current.intro.speaker, emotion: current.intro.emotion, text: current.intro.bark })
+      : null);
 
   const S = {
     seed,
@@ -3502,7 +4169,7 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
     stage: idx,
     practiceMode,
     campaignRunCount,
-    persona: PERSONAS[0],
+    persona: stripPersonaForState(PERSONAS[0]),
     handSlots: [],
     playedScenarios: [],
     playedSkills: [],
@@ -3523,9 +4190,9 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
     tokens: 0,
     peakTokens: 0,
     smartZoneLimit: SMART_ZONE_LIMIT,
-    zone: getContextZone(0),
+    zone: getContextZoneCore(0),
     shift: 'day',
-    shiftMeta: { id: 'day', label: 'Дневная смена', subtitle: 'Смысл и план' },
+    shiftMeta: { id: 'day' },
     botEmotion: 'smart',
     settings: {
       hideBadgesFromAct1: Boolean(options.hideBadgesFromAct1),
@@ -3597,13 +4264,13 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
     mission: current,
     future: remaining,
     activeStrip: (!practiceMode && current.stripBefore && COMIC_STRIPS[current.stripBefore])
-      ? COMIC_STRIPS[current.stripBefore]
+      ? stripComicForState(COMIC_STRIPS[current.stripBefore])
       : null,
     epilogue: null,
     ok: true,
     lastAction: '',
     lastNotice: idx === 0 ? 'opening' : 'levelJumped',
-    lastStamp: `ЭТАП ${current.num}`,
+    lastStamp: msg('stamp_stage_num', { n: current.num }),
     lastConsequence: replayIntroText,
     lastBark: replayIntroBark,
     lastCause: '',
@@ -3634,8 +4301,8 @@ function startRunState(seed, _tools, options = {}) {
   const s = (seed >>> 0) || 1;
   const tier = clamp(Number(options.tier ?? 2), 0, 2);
   const persona = PERSONAS.find((p) => p.id === options.personaId) || PERSONAS[0];
-  const fork1 = buildRunDayFork(s, 1, [], 0);
-  const placeholderMission = makeRunMapMission(1, 'Понедельник', 0);
+  const fork1 = buildRunDayFork(s, 1, [], 0).map(stripRunNodeForState);
+  const placeholderMission = makeRunMapMission(1, 0);
   const startChips = (persona.startChips || []).map((cid) => (cid === 'fan_out_implement' ? 'spec_fanout' : cid));
 
   const S = {
@@ -3644,7 +4311,7 @@ function startRunState(seed, _tools, options = {}) {
     stage: 0,
     practiceMode: false,
     campaignRunCount: 1,
-    persona,
+    persona: stripPersonaForState(persona),
     handSlots: [],
     playedScenarios: [],
     playedSkills: [],
@@ -3665,9 +4332,9 @@ function startRunState(seed, _tools, options = {}) {
     tokens: 0,
     peakTokens: 0,
     smartZoneLimit: SMART_ZONE_LIMIT,
-    zone: getContextZone(0),
+    zone: getContextZoneCore(0),
     shift: 'day',
-    shiftMeta: { id: 'day', label: 'Дневная смена', subtitle: 'Смысл и план' },
+    shiftMeta: { id: 'day' },
     botEmotion: 'smart',
     settings: {
       hideBadgesFromAct1: true,
@@ -3736,11 +4403,11 @@ function startRunState(seed, _tools, options = {}) {
       lastOvertimeEvent: '',
       usedScenarioIds: [],
       mapDays: [
-        { day: 1, label: 'Понедельник', choices: fork1, chosenNodeId: null, completed: false },
-        { day: 2, label: 'Вторник', choices: null, chosenNodeId: null, completed: false },
-        { day: 3, label: 'Среда', choices: null, chosenNodeId: null, completed: false },
-        { day: 4, label: 'Четверг', choices: null, chosenNodeId: null, completed: false },
-        { day: 5, label: 'Пятница · Босс', choices: null, chosenNodeId: null, completed: false },
+        { day: 1, overtimeDay: 0, choices: fork1, chosenNodeId: null, completed: false },
+        { day: 2, overtimeDay: 0, choices: null, chosenNodeId: null, completed: false },
+        { day: 3, overtimeDay: 0, choices: null, chosenNodeId: null, completed: false },
+        { day: 4, overtimeDay: 0, choices: null, chosenNodeId: null, completed: false },
+        { day: 5, overtimeDay: 0, isBoss: true, choices: null, chosenNodeId: null, completed: false },
       ],
       currentChoices: fork1,
       completedNodes: [],
@@ -3753,9 +4420,11 @@ function startRunState(seed, _tools, options = {}) {
     ok: true,
     lastAction: '',
     lastNotice: 'runOpened',
-    lastStamp: 'СВОБОДНЫЙ ЗАБЕГ · ДЕНЬ 1',
-    lastConsequence: placeholderMission.intro.text,
-    lastBark: { speaker: 'matt', emotion: 'explain', text: placeholderMission.intro.bark },
+    lastStamp: msg('stamp_run_day_1'),
+    lastConsequence: placeholderMission.intro.textKey ? msg(placeholderMission.intro.textKey, placeholderMission.intro.textParams) : placeholderMission.intro.text,
+    lastBark: placeholderMission.intro.barkKey
+      ? barkDesc('matt', 'explain', placeholderMission.intro.barkKey, placeholderMission.intro.barkParams)
+      : { speaker: 'matt', emotion: 'explain', text: placeholderMission.intro.bark },
     lastCause: '',
     lastCascade: [],
     lastHandoffDir: 'out',
@@ -3787,7 +4456,7 @@ function startDailyState(dateStr, _tools, options = {}) {
   const current = queue[0];
   if (!current.caprice) {
     const capIdx = Math.floor(deterministicFloat(info.seed, 3, current.num || 1, 59) * LENA_CAPRICES.length);
-    current.caprice = clone(LENA_CAPRICES[capIdx] || LENA_CAPRICES[0]);
+    current.caprice = stripCapriceForState(LENA_CAPRICES[capIdx] || LENA_CAPRICES[0]);
   }
   const remaining = queue.slice(1);
 
@@ -3797,7 +4466,7 @@ function startDailyState(dateStr, _tools, options = {}) {
     stage: 0,
     practiceMode: false,
     campaignRunCount: 1,
-    persona: PERSONAS[0],
+    persona: stripPersonaForState(PERSONAS[0]),
     handSlots: [],
     playedScenarios: [],
     playedSkills: [],
@@ -3818,9 +4487,9 @@ function startDailyState(dateStr, _tools, options = {}) {
     tokens: 0,
     peakTokens: 0,
     smartZoneLimit: SMART_ZONE_LIMIT,
-    zone: getContextZone(0),
+    zone: getContextZoneCore(0),
     shift: 'day',
-    shiftMeta: { id: 'day', label: 'Дневная смена', subtitle: 'Смысл и план' },
+    shiftMeta: { id: 'day' },
     botEmotion: 'smart',
     settings: {
       hideBadgesFromAct1: true,
@@ -3893,7 +4562,7 @@ function startDailyState(dateStr, _tools, options = {}) {
       active: true,
       dateStr: info.dateStr,
       dayNumber: info.dayNumber,
-      modifier: clone(info.modifier),
+      modifier: stripDailyModifierForState(info.modifier),
     },
     mission: current,
     future: remaining,
@@ -3902,9 +4571,13 @@ function startDailyState(dateStr, _tools, options = {}) {
     ok: true,
     lastAction: '',
     lastNotice: 'dailyOpened',
-    lastStamp: `ГРИЛЬ ДНЯ #${info.dayNumber}`,
-    lastConsequence: info.modifier.desc,
-    lastBark: current.intro ? { speaker: current.intro.speaker, emotion: current.intro.emotion, text: current.intro.bark } : null,
+    lastStamp: msg('stamp_daily_day', { n: info.dayNumber }),
+    lastConsequence: info.modifier && info.modifier.id ? msg(`dailyMod_${info.modifier.id}_desc`) : '',
+    lastBark: current.intro
+      ? (current.intro.barkKey
+        ? barkDesc(current.intro.speaker, current.intro.emotion, current.intro.barkKey, current.intro.barkParams)
+        : { speaker: current.intro.speaker, emotion: current.intro.emotion, text: current.intro.bark })
+      : null,
     lastCause: '',
     lastCascade: [],
     lastHandoffDir: 'out',
@@ -3934,19 +4607,563 @@ export function formatDailyMoveStrip(S) {
 }
 
 /**
- * Spoiler-free 3-line Telegram / clipboard share card for «Гриль дня».
+ * Spoiler-free 3-line share card for «Гриль дня» / Daily Grill.
  */
-export function buildDailyShareText(S, shareUrl = '') {
-  const d = (S && S.daily) || { dayNumber: 1, dateStr: '2026-12-08', modifier: { title: 'Гриль дня' } };
-  const modTitle = (d.modifier && d.modifier.title) || 'Гриль дня';
+export function buildDailyShareText(S, shareUrl = '', locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const d = (S && S.daily) || { dayNumber: 1, dateStr: '2026-12-08', modifier: null };
+  const localizedMod = d.modifier ? localizeDailyModifier(d.modifier, loc) : null;
+  const modTitle = (localizedMod && localizedMod.title) || i18nT(loc, 'daily_share_fallback_mod');
   const strip = formatDailyMoveStrip(S);
-  const peak = Math.round(S.peakTokens || S.contextK || 0);
-  const tornados = (S.trail && S.trail.tornadoHits) || 0;
-  const health = Math.round(S.repoHealth ?? 100);
-  const line1 = `🔥 Скилл-Гриль · День #${d.dayNumber} (${d.dateStr}) · «${modTitle}»`;
-  const line2 = `${strip} · пик ${peak}k · торнадо: ${tornados} · репо: ${health}%`;
-  const line3 = shareUrl ? `Сыграй сегодня: ${shareUrl}` : 'Прожарь идею раньше, чем сгорит агент!';
+  const peak = Math.round((S && (S.peakTokens || S.contextK)) || 0);
+  const tornados = (S && S.trail && S.trail.tornadoHits) || 0;
+  const health = Math.round((S && S.repoHealth) ?? 100);
+  const line1 = i18nT(loc, 'daily_share_line1', { dayNumber: d.dayNumber, dateStr: d.dateStr, modTitle });
+  const line2 = i18nT(loc, 'daily_share_line2', { strip, peak, tornados, health });
+  const line3 = shareUrl
+    ? i18nT(loc, 'daily_share_line3_url', { shareUrl })
+    : i18nT(loc, 'daily_share_line3_plain');
   return `${line1}\n${line2}\n${line3}`;
+}
+
+function resolveViewForHelper(stateOrView, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  if (!stateOrView || typeof stateOrView !== 'object') return null;
+  if (stateOrView.resources && stateOrView.campaign && stateOrView.locale === loc) {
+    return stateOrView;
+  }
+  if (stateOrView.mission && !stateOrView.resources) {
+    return getViewModel(stateOrView, loc);
+  }
+  const relocalizedSynergies = Array.isArray(stateOrView.synergies)
+    ? stateOrView.synergies.map((s) => {
+      if (!s || !s.id) return s;
+      const def = RETRO_UPGRADES.find((u) => u.id === s.id);
+      return def ? { ...s, ...localizeRetroChip(def, loc) } : s;
+    })
+    : stateOrView.synergies;
+  return {
+    ...stateOrView,
+    locale: loc,
+    persona: stateOrView.persona ? localizePersona(stateOrView.persona, loc) : stateOrView.persona,
+    synergies: relocalizedSynergies,
+    daily: stateOrView.daily
+      ? {
+          ...stateOrView.daily,
+          modifier: stateOrView.daily.modifier ? localizeDailyModifier(stateOrView.daily.modifier, loc) : null,
+        }
+      : stateOrView.daily,
+    campaign: stateOrView.campaign
+      ? {
+          ...stateOrView.campaign,
+          epilogue: stateOrView.campaign.epilogue ? localizeEpilogue(stateOrView.campaign.epilogue, loc) : null,
+        }
+      : stateOrView.campaign,
+  };
+}
+
+/**
+ * Pure zero-DOM data builder for all 4 Release Pass PNG card variants
+ * (Ship Week, Free Run, Daily Grill, Dark Matt KO) in 'ru' or 'en'.
+ */
+export function buildReleasePassData(stateOrView, locale = 'ru', opts = {}) {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const view = resolveViewForHelper(stateOrView, loc) || {};
+  const isBoss = Boolean(view.boss && view.boss.active);
+  const isDaily = Boolean(!isBoss && view.daily && view.daily.active);
+  const isRun = Boolean(!isBoss && !isDaily && view.run && view.run.active);
+  const mode = isBoss ? 'boss' : (isDaily ? 'daily' : (isRun ? 'run' : 'campaign'));
+
+  const headerColor = isBoss ? '#842950' : (isDaily ? '#d96b1f' : (isRun ? '#20584d' : '#1b1713'));
+  const rankLetter = isBoss ? 'KO' : ((view.rank && view.rank.rank) || 'A');
+  const stampLabel = isBoss ? i18nT(loc, 'boss_png_stamp') : i18nT(loc, 'pass_stamp_rank');
+
+  const repoHealth = Math.round((view.resources && view.resources.repoHealth) ?? 100);
+  const score = Math.round((view.rank && view.rank.score) ?? (view.campaign && view.campaign.score) ?? 0);
+  const tornados = isDaily
+    ? Math.round((view.daily && view.daily.tornadoCount) || 0)
+    : Math.round((view.trail && view.trail.tornadoHits) || 0);
+
+  let title = '';
+  let subtitle = '';
+  let detailsLine1 = '';
+  let detailsLine2 = '';
+
+  if (isBoss) {
+    title = i18nT(loc, 'boss_png_title');
+    subtitle = i18nT(loc, 'boss_png_sub', {
+      round: view.boss.round || 1,
+      hp: view.boss.playerHp ?? 0,
+      maxCombo: view.boss.maxCombo || 0,
+    });
+    detailsLine1 = i18nT(loc, view.boss.vibecodeTriggered ? 'boss_png_line1_vibecode' : 'boss_png_line1_clean');
+    detailsLine2 = i18nT(loc, 'boss_png_line2');
+  } else if (isDaily) {
+    title = i18nT(loc, 'pass_daily_title', {
+      dayNumber: view.daily.dayNumber || 1,
+      dateStr: view.daily.dateStr || '',
+    });
+    subtitle = i18nT(loc, 'pass_metrics_daily', {
+      peak: Math.round(view.daily.peakContextK || 0),
+      tornados,
+      hp: repoHealth,
+    });
+    detailsLine1 = i18nT(loc, 'pass_line1_daily_moves', {
+      strip: view.daily.moveStrip || '🟢✅',
+    });
+    const modTitle = view.daily.modifier && view.daily.modifier.title;
+    detailsLine2 = modTitle
+      ? i18nT(loc, 'pass_line2_daily_mod', { mod: modTitle })
+      : i18nT(loc, 'pass_line2_style', { style: (view.persona && view.persona.name) || i18nT(loc, 'pass_default_style') });
+  } else if (isRun) {
+    const daysDone = Array.isArray(view.run.completedNodes) ? view.run.completedNodes.length : 0;
+    title = i18nT(loc, 'pass_run_title', {
+      days: formatUnit(loc, 'day', daysDone),
+      seed: view.run.seed || 1,
+    });
+    subtitle = i18nT(loc, 'pass_metrics_default', { hp: repoHealth, score, tornados });
+    const chipNames = (view.synergies || []).map((s) => s.name).filter(Boolean).slice(0, 3);
+    detailsLine1 = i18nT(loc, 'pass_line1_chips', {
+      chips: chipNames.length ? chipNames.join(', ') : i18nT(loc, 'pass_clean_stack'),
+    });
+    detailsLine2 = i18nT(loc, 'pass_line2_style', {
+      style: (view.persona && view.persona.name) || i18nT(loc, 'pass_default_style'),
+    });
+  } else {
+    const ep = view.campaign && view.campaign.epilogue;
+    title = (ep && ep.title) || i18nT(loc, 'pass_campaign_fallback_title');
+    subtitle = i18nT(loc, 'pass_metrics_default', { hp: repoHealth, score, tornados });
+    const chipNames = (view.synergies || []).map((s) => s.name).filter(Boolean).slice(0, 3);
+    detailsLine1 = i18nT(loc, 'pass_line1_chips', {
+      chips: chipNames.length ? chipNames.join(', ') : i18nT(loc, 'pass_clean_stack'),
+    });
+    const styleLabel = (ep && ep.badge)
+      || (view.persona && view.persona.name)
+      || i18nT(loc, 'pass_default_style');
+    detailsLine2 = i18nT(loc, 'pass_line2_style', { style: styleLabel });
+  }
+
+  return {
+    locale: loc,
+    mode,
+    headerColor,
+    header: i18nT(loc, 'pass_header'),
+    stampValue: rankLetter,
+    stampLabel,
+    stampHighlight: rankLetter === 'S' || rankLetter === 'KO',
+    title,
+    subtitle,
+    detailsLine1,
+    detailsLine2,
+    footer: i18nT(loc, 'pass_footer'),
+    filename: opts.filename || 'skill-grill-pass.png',
+    shareTitle: i18nT(loc, 'pass_share_title'),
+    shareText: title,
+    readyStatus: i18nT(loc, 'sharePngReady'),
+    failedStatus: i18nT(loc, 'sharePngFailed'),
+  };
+}
+
+// --- Cross-Language Duels (?challenge=<b64> & ?duel=<b64> alias) ---
+
+export const DUEL_PAYLOAD_VERSION = 2;
+
+function toBase64Url(str) {
+  try {
+    if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+      return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function fromBase64Url(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  try {
+    const cleaned = raw.trim().replace(/-/g, '+').replace(/_/g, '/');
+    if (!cleaned || /[^A-Za-z0-9+/=]/.test(cleaned)) return '';
+    const padLen = (4 - (cleaned.length % 4)) % 4;
+    const padded = cleaned + '='.repeat(padLen);
+    if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+      return Buffer.from(padded, 'base64').toString('utf8');
+    }
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeDuelNickname(val) {
+  if (typeof val !== 'string') return '';
+  return val.replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 24);
+}
+
+function sanitizeDuelRank(val) {
+  if (typeof val !== 'string') return 'A';
+  const norm = val.trim().toUpperCase();
+  return /^[A-Z][+-]?$/.test(norm) && norm.length <= 2 ? norm : 'A';
+}
+
+function sanitizeDuelArchetypeId(val) {
+  if (typeof val !== 'string' || !val) return '';
+  if (Array.isArray(EPILOGUE_ARCHETYPES)) {
+    return EPILOGUE_ARCHETYPES.some((a) => a.id === val) ? val : '';
+  }
+  return Object.prototype.hasOwnProperty.call(EPILOGUE_ARCHETYPES, val) ? val : '';
+}
+
+function sanitizeDuelModifierId(val, normDate) {
+  if (typeof val === 'string' && DAILY_MODIFIERS.some((m) => m.id === val)) {
+    return val;
+  }
+  const info = normDate ? getDailyInfo(normDate) : null;
+  return (info && info.modifier && info.modifier.id) || DAILY_MODIFIERS[0].id;
+}
+
+function normalizeDuelObject(obj, { defaultVersion = 1 } = {}) {
+  if (!obj || typeof obj !== 'object') return null;
+  const verNum = Number(obj.v);
+  const v = Number.isInteger(verNum) && verNum >= 1 ? verNum : defaultVersion;
+  const nickname = sanitizeDuelNickname(obj.nickname);
+  const archetypeId = sanitizeDuelArchetypeId(obj.archetypeId);
+
+  if (obj.mode === 'daily') {
+    const normDate = normalizeDailyDate(obj.date);
+    if (!normDate) return null;
+    const info = getDailyInfo(normDate);
+    const out = {
+      v,
+      mode: 'daily',
+      date: normDate,
+      dayNumber: Math.max(1, Math.round(Number(obj.dayNumber) || info.dayNumber)),
+      modifierId: sanitizeDuelModifierId(obj.modifierId, normDate),
+      score: Math.max(0, Math.round(Number(obj.score) || 0)),
+      rank: sanitizeDuelRank(obj.rank),
+      hp: Math.max(0, Math.min(100, Math.round(Number(obj.hp) || 0))),
+      moves: Math.max(0, Math.round(Number(obj.moves) || 0)),
+    };
+    if (nickname) out.nickname = nickname;
+    if (archetypeId) out.archetypeId = archetypeId;
+    return out;
+  }
+
+  if (obj.mode === 'run') {
+    const seedNum = (Number(obj.seed) >>> 0);
+    if (!Number.isFinite(Number(obj.seed)) || seedNum <= 0) return null;
+    const pid = typeof obj.personaId === 'string' ? obj.personaId : 'default';
+    if (!PERSONAS.some((p) => p.id === pid)) return null;
+    const out = {
+      v,
+      mode: 'run',
+      seed: seedNum,
+      personaId: pid,
+      days: Math.max(0, Math.round(Number(obj.days) || 0)),
+      score: Math.max(0, Math.round(Number(obj.score) || 0)),
+      rank: sanitizeDuelRank(obj.rank),
+      hp: Math.max(0, Math.min(100, Math.round(Number(obj.hp) || 0))),
+    };
+    if (nickname) out.nickname = nickname;
+    if (archetypeId) out.archetypeId = archetypeId;
+    return out;
+  }
+
+  return null;
+}
+
+/**
+ * Create a language-agnostic v2 duel payload from game state S or ViewModel.
+ */
+export function createDuelPayload(stateOrView, opts = {}) {
+  if (!stateOrView || typeof stateOrView !== 'object') return null;
+  const isDaily = Boolean(stateOrView.daily && stateOrView.daily.active);
+  const isRun = Boolean(!isDaily && stateOrView.run && stateOrView.run.active);
+  if (!isDaily && !isRun) return null;
+
+  const isRawState = Boolean(stateOrView.mission && !stateOrView.resources);
+  const rankObj = isRawState ? computeRank(stateOrView, 'en') : stateOrView.rank;
+  const score = Math.round(
+    (rankObj && rankObj.score)
+    ?? (stateOrView.campaign && stateOrView.campaign.score)
+    ?? stateOrView.score
+    ?? 0,
+  );
+  const rank = sanitizeDuelRank((rankObj && rankObj.rank) || 'A');
+  const hp = Math.round(
+    (stateOrView.resources && stateOrView.resources.repoHealth)
+    ?? stateOrView.repoHealth
+    ?? 100,
+  );
+  const epilogueId = (stateOrView.campaign && stateOrView.campaign.epilogue && stateOrView.campaign.epilogue.id)
+    || (stateOrView.epilogue && stateOrView.epilogue.id)
+    || '';
+  const archetypeId = sanitizeDuelArchetypeId(opts.archetypeId !== undefined ? opts.archetypeId : epilogueId);
+  const nickname = sanitizeDuelNickname(opts.nickname);
+
+  if (isDaily) {
+    const rawModId = stateOrView.daily.modifier && stateOrView.daily.modifier.id;
+    const moves = opts.moves !== undefined ? opts.moves : (stateOrView.turn || 0);
+    return normalizeDuelObject({
+      v: DUEL_PAYLOAD_VERSION,
+      mode: 'daily',
+      date: stateOrView.daily.dateStr,
+      dayNumber: stateOrView.daily.dayNumber,
+      modifierId: rawModId,
+      score,
+      rank,
+      hp,
+      moves,
+      nickname,
+      archetypeId,
+    }, { defaultVersion: DUEL_PAYLOAD_VERSION });
+  }
+
+  return normalizeDuelObject({
+    v: DUEL_PAYLOAD_VERSION,
+    mode: 'run',
+    seed: stateOrView.run.seed ?? stateOrView.seed,
+    personaId: (stateOrView.persona && stateOrView.persona.id) || 'default',
+    days: Array.isArray(stateOrView.run.completedNodes) ? stateOrView.run.completedNodes.length : 0,
+    score,
+    rank,
+    hp,
+    nickname,
+    archetypeId,
+  }, { defaultVersion: DUEL_PAYLOAD_VERSION });
+}
+
+export function encodeDuelPayload(payloadOrState, opts = {}) {
+  if (!payloadOrState || typeof payloadOrState !== 'object') return '';
+  const isPayloadShape = payloadOrState.mode === 'daily' || payloadOrState.mode === 'run';
+  const normalized = isPayloadShape
+    ? normalizeDuelObject(payloadOrState, { defaultVersion: DUEL_PAYLOAD_VERSION })
+    : createDuelPayload(payloadOrState, opts);
+  if (!normalized) return '';
+  return toBase64Url(JSON.stringify(normalized));
+}
+
+export function decodeDuelPayload(raw) {
+  const json = fromBase64Url(raw);
+  if (!json) return null;
+  try {
+    const obj = JSON.parse(json);
+    return normalizeDuelObject(obj, { defaultVersion: 1 });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parse duel payload from a URL or query string.
+ * Supports canonical ?challenge=<b64> and ?duel=<b64> alias.
+ */
+export function parseDuelFromSearch(searchOrUrl) {
+  if (!searchOrUrl || typeof searchOrUrl !== 'string') return null;
+  try {
+    let queryStr = searchOrUrl;
+    if (/^https?:\/\//i.test(searchOrUrl)) {
+      queryStr = new URL(searchOrUrl).search;
+    } else {
+      const hashIdx = queryStr.indexOf('#');
+      if (hashIdx >= 0) queryStr = queryStr.slice(0, hashIdx);
+      const qIdx = queryStr.indexOf('?');
+      if (qIdx >= 0) queryStr = queryStr.slice(qIdx + 1);
+    }
+    const params = new URLSearchParams(queryStr);
+    const raw = params.get('challenge') || params.get('duel');
+    return decodeDuelPayload(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function buildDuelUrl(stateOrView, baseUrl = '', opts = {}) {
+  const base = String(baseUrl || '');
+  const payload = createDuelPayload(stateOrView, opts);
+  if (!payload) return `${base}?mode=boss`;
+  const b64 = encodeDuelPayload(payload);
+  const paramName = opts.paramName === 'duel' ? 'duel' : 'challenge';
+  return b64 ? `${base}?${paramName}=${b64}` : base;
+}
+
+export function isDuelMatchingView(duel, stateOrView) {
+  if (!duel || !stateOrView) return false;
+  if (duel.mode === 'daily') {
+    return Boolean(
+      stateOrView.daily
+      && stateOrView.daily.active
+      && stateOrView.daily.dateStr === normalizeDailyDate(duel.date),
+    );
+  }
+  if (duel.mode === 'run') {
+    const viewPersonaId = (stateOrView.persona && stateOrView.persona.id) || 'default';
+    const seedVal = stateOrView.run ? (stateOrView.run.seed ?? stateOrView.seed) : stateOrView.seed;
+    return Boolean(
+      stateOrView.run
+      && stateOrView.run.active
+      && Number(seedVal) === Number(duel.seed)
+      && viewPersonaId === (duel.personaId || 'default'),
+    );
+  }
+  return false;
+}
+
+export function buildDuelBannerData(duel, stateOrView, locale = 'ru', opts = {}) {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const view = resolveViewForHelper(stateOrView, loc);
+  if (!duel || !view || !isDuelMatchingView(duel, view)) {
+    return {
+      visible: false,
+      locale: loc,
+      mode: duel ? duel.mode : null,
+      title: '',
+      targetText: '',
+      fullText: '',
+      personaName: '',
+      modifierTitle: '',
+      archetypeTitle: '',
+      nickname: '',
+    };
+  }
+
+  const nickname = duel.nickname || '';
+  const title = nickname
+    ? i18nT(loc, 'duelBannerTitleFrom', { name: nickname })
+    : i18nT(loc, 'duelBannerTitle');
+  const archetypeTitle = duel.archetypeId
+    ? i18nT(loc, `epilogue_${duel.archetypeId}_title`)
+    : '';
+
+  if (duel.mode === 'daily') {
+    const modId = sanitizeDuelModifierId(duel.modifierId, duel.date);
+    const modObj = DAILY_MODIFIERS.find((m) => m.id === modId) || DAILY_MODIFIERS[0];
+    const localizedMod = localizeDailyModifier(modObj, loc);
+    const modifierTitle = (localizedMod && localizedMod.title) || i18nT(loc, 'daily_share_fallback_mod');
+    const targetText = i18nT(loc, 'duelBannerDaily', {
+      n: duel.dayNumber || (view.daily && view.daily.dayNumber) || 1,
+      mod: modifierTitle,
+      score: duel.score,
+      rank: duel.rank || 'A',
+      hp: duel.hp,
+    });
+    return {
+      visible: true,
+      locale: loc,
+      mode: 'daily',
+      title,
+      targetText,
+      fullText: `${title} ${targetText}`,
+      personaName: '',
+      modifierTitle,
+      archetypeTitle,
+      nickname,
+    };
+  }
+
+  const pObj = PERSONAS.find((p) => p.id === (duel.personaId || 'default')) || PERSONAS[0];
+  const personaName = i18nT(loc, `persona_${pObj.id}_name`);
+  const personaUnlocked = opts.personaUnlocked !== undefined ? Boolean(opts.personaUnlocked) : true;
+  const guestNote = !personaUnlocked && pObj.id !== 'default'
+    ? i18nT(loc, 'duelGuestAccess', { name: personaName })
+    : (pObj.id !== 'default' ? ` · ${personaName}` : '');
+  const targetText = i18nT(loc, 'duelBannerRun', {
+    seed: duel.seed,
+    guest: guestNote,
+    days: formatUnit(loc, 'day', duel.days),
+    score: duel.score,
+  });
+
+  return {
+    visible: true,
+    locale: loc,
+    mode: 'run',
+    title,
+    targetText,
+    fullText: `${title} ${targetText}`,
+    personaName,
+    modifierTitle: '',
+    archetypeTitle,
+    nickname,
+  };
+}
+
+export function buildDuelVerdictData(duel, stateOrView, locale = 'ru', opts = {}) {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const view = resolveViewForHelper(stateOrView, loc);
+  if (!duel || !view || !isDuelMatchingView(duel, view)) {
+    return {
+      visible: false,
+      locale: loc,
+      beat: false,
+      myScore: 0,
+      targetScore: 0,
+      myDays: 0,
+      targetDays: 0,
+      text: '',
+      shareMessage: '',
+    };
+  }
+
+  const won = view.status === 'won';
+  const isRun = Boolean(view.run && view.run.active);
+  const myScore = Math.round((view.rank && view.rank.score) ?? (view.campaign && view.campaign.score) ?? 0);
+  const myDays = isRun
+    ? (Array.isArray(view.run.completedNodes) ? view.run.completedNodes.length : 0)
+    : ((view.daily && view.daily.stagesCleared) || 0);
+  const targetScore = Number(duel.score) || 0;
+  const targetDays = Number(duel.days) || 0;
+  const beat = won && (isRun
+    ? (myDays > targetDays || (myDays === targetDays && myScore > targetScore))
+    : (myScore >= targetScore));
+
+  const text = beat
+    ? i18nT(loc, 'duelVerdictBeat', { my: myScore, target: targetScore })
+    : i18nT(loc, 'duelVerdictBehind', { my: myScore, target: targetScore });
+
+  const shareUrl = opts.url || '';
+  let shareMessage = '';
+  if (isRun) {
+    shareMessage = i18nT(loc, 'duelShareRun', {
+      seed: view.run.seed,
+      days: formatUnit(loc, 'day', myDays),
+      score: myScore,
+      url: shareUrl,
+    }).trim();
+  } else {
+    const modTitle = (view.daily && view.daily.modifier && view.daily.modifier.title)
+      || i18nT(loc, 'daily_share_fallback_mod');
+    shareMessage = i18nT(loc, 'duelShareDaily', {
+      n: (view.daily && view.daily.dayNumber) || duel.dayNumber || 1,
+      mod: modTitle,
+      score: myScore,
+      rank: (view.rank && view.rank.rank) || 'A',
+      hp: Math.round((view.resources && view.resources.repoHealth) ?? 100),
+      url: shareUrl,
+    }).trim();
+  }
+
+  return {
+    visible: true,
+    locale: loc,
+    beat,
+    myScore,
+    targetScore,
+    myDays,
+    targetDays,
+    text,
+    shareMessage,
+  };
 }
 
 // --- Tutorial Wrapper (Fix #41: ONLY 1st mistake rolled back; tutorialShieldUsed tracked!) ---
@@ -4060,11 +5277,12 @@ function applyAction(S, act) {
       overtimeDay: S.run.overtimeDay,
     });
     enterMissionStage(S, mission, false);
-    recordOutcome(S, id, true, 'runNodeChosen', `${node.dayLabel.toUpperCase()}`, {
-      consequence: mission.intro.text,
+    const nodeDayDesc = getRunDayDescriptor(node.day, S.run.overtimeDay, { isBoss: node.type === 'friday_boss' });
+    recordOutcome(S, id, true, 'runNodeChosen', msg('stamp_run_node_day', { day: { ...nodeDayDesc, upper: true } }), {
+      consequence: mission.intro.textKey ? msg(mission.intro.textKey, mission.intro.textParams) : mission.intro.text,
       speaker: mission.intro.speaker,
       emotion: mission.intro.emotion,
-      bark: mission.intro.bark,
+      bark: mission.intro.barkKey ? msg(mission.intro.barkKey, mission.intro.barkParams) : mission.intro.bark,
     });
     return;
   }
@@ -4083,11 +5301,11 @@ function applyAction(S, act) {
         archetype: S.epilogue.id,
         score: S.score + S.run.completedNodes.length * 40 + S.repoHealth,
       };
-      recordOutcome(S, id, true, 'runFinished', 'ЗАБЕГ ЗАВЕРШЁН!', {
-        consequence: `Рекорд зафиксирован: дней пройдено ${S.run.record.daysCleared}, Здоровье репо ${S.repoHealth}%.`,
+      recordOutcome(S, id, true, 'runFinished', msg('stamp_run_finished'), {
+        consequence: msg('notice_run_finished', { days: S.run.record.daysCleared, hp: S.repoHealth }),
         speaker: S.epilogue.speaker,
         emotion: S.epilogue.emotion,
-        bark: S.epilogue.bark,
+        bark: S.epilogue.barkKey ? msg(S.epilogue.barkKey) : S.epilogue.bark,
       });
       return;
     }
@@ -4099,12 +5317,11 @@ function applyAction(S, act) {
       S.stage += 1;
       S.totalStages = S.run.day;
       const allChipsOwned = (S.shelf.retroChips || []).length >= RETRO_UPGRADES.length;
-      const fork = buildRunDayFork(S.seed, S.run.day, S.run.usedScenarioIds, S.run.overtimeDay, { allChipsOwned });
+      const fork = buildRunDayFork(S.seed, S.run.day, S.run.usedScenarioIds, S.run.overtimeDay, { allChipsOwned }).map(stripRunNodeForState);
       S.run.currentChoices = fork;
-      const otLabel = `Овертайм · День ${S.run.day}`;
       S.run.mapDays.push({
         day: S.run.day,
-        label: otLabel,
+        overtimeDay: S.run.overtimeDay,
         choices: fork,
         chosenNodeId: null,
         completed: false,
@@ -4113,13 +5330,13 @@ function applyAction(S, act) {
       S.stack = [];
       S.hoursLeft = 0;
       S.hoursLimit = 0;
-      S.mission = makeRunMapMission(S.run.day, otLabel, S.run.overtimeDay);
+      S.mission = makeRunMapMission(S.run.day, S.run.overtimeDay);
       S.run.phase = 'map';
-      recordOutcome(S, id, true, 'overtimeEntered', `ОВЕРТАЙМ · ДЕНЬ ${S.run.day}!`, {
-        consequence: S.mission.intro.text,
+      recordOutcome(S, id, true, 'overtimeEntered', msg('stamp_overtime_entered', { n: S.run.day }), {
+        consequence: S.mission.intro.textKey ? msg(S.mission.intro.textKey, S.mission.intro.textParams) : S.mission.intro.text,
         speaker: 'denis',
         emotion: 'rush',
-        bark: 'В Овертайм! Выше ставки — ярче рекорд!',
+        bark: msg('bark_overtime_entered'),
       });
       return;
     }
@@ -4145,7 +5362,7 @@ function applyAction(S, act) {
       finishPendingBuild(S, choice.sourceAction, choice.sourceMeta, {
         reviewClean: true,
         fixedReview: true,
-        overrideStamp: 'ДЕФЕКТ ПОЧИНЕН ЧИСТО!',
+        overrideStamp: msg('stamp_review_fixed'),
       });
       checkLossCause(S);
       return;
@@ -4158,18 +5375,18 @@ function applyAction(S, act) {
       const { dmg, shielded } = resolveBuildFailureDamage(S, choice.pushDamage, 'review_push', { useRaw: true });
       S.repoHealth = clamp(S.repoHealth - dmg, 0, S.maxRepoHealth);
       if (S.repoHealth <= 0) {
-        recordOutcome(S, id, false, 'reviewPushFatal', 'РЕПО НЕ ВЫДЕРЖАЛО ПУШ!', {
-          consequence: 'Пропихнули дефектный PR на критическом Здоровье репо — прод упал.',
+        recordOutcome(S, id, false, 'reviewPushFatal', msg('stamp_review_push_fatal'), {
+          consequence: msg('notice_review_push_fatal'),
           speaker: 'matt',
           emotion: 'skeptic',
-          bark: 'Репо треснуло от сырого PR!',
+          bark: msg('bark_review_push_fatal'),
         });
         checkLossCause(S, 'repoHealth');
         return;
       }
       finishPendingBuild(S, choice.sourceAction, choice.sourceMeta, {
         reviewClean: false,
-        overrideStamp: shielded ? 'ШВЫ /tdd СПАСЛИ РЕПО!' : `PR ПРОПИХНУТ (−${dmg}% РЕПО)`,
+        overrideStamp: shielded ? msg('stamp_tdd_seams_saved') : msg('stamp_review_pushed', { dmg }),
       });
       checkLossCause(S);
       return;
@@ -4204,11 +5421,11 @@ function applyAction(S, act) {
         const idxNoise = S.stack.findIndex((b) => b.noise && !b.jargon);
         if (idxNoise >= 0) S.stack.splice(idxNoise, 1);
       }
-      recordOutcome(S, id, true, 'denisHackApplied', 'ХАК ДЕНИСА: // @ts-ignore!', {
-        consequence: 'Проблема заткнута за 0 ч и 0k! На Полку легла Бомба Дениса (+15% риска ревью до конца недели).',
+      recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_ts_ignore'), {
+        consequence: msg('notice_hack_ts_ignore'),
         speaker: 'denis',
         emotion: 'cocky',
-        bark: hack.bark,
+        bark: msg(`denisHack_${hack.id}_bark`),
       });
       if (m.bugOnly && m.bugFixed && (!m.humanWall || m.wizardDone)) {
         completeMissionRelease(S, 'diagnose', { bugOnlyFinish: true, baseScore: 30, diffBonus: 4, reviewClean: false });
@@ -4228,11 +5445,11 @@ function applyAction(S, act) {
         m.wizardDone = true;
         S.shelf.wizardScript = true;
       }
-      recordOutcome(S, id, true, 'denisHackApplied', 'ХАК ДЕНИСА: КОПИПАСТ!', {
-        consequence: 'Блокер обойдён за 0 ч! На Полке Бомба Дениса (+20k шума на старте следующих этапов).',
+      recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_copypaste'), {
+        consequence: msg('notice_hack_copypaste'),
         speaker: 'denis',
         emotion: 'cocky',
-        bark: hack.bark,
+        bark: msg(`denisHack_${hack.id}_bark`),
       });
       if (m.bugOnly && m.bugFixed && (!m.humanWall || m.wizardDone)) {
         completeMissionRelease(S, 'wizard', { bugOnlyFinish: true, baseScore: 30, diffBonus: 4, reviewClean: false });
@@ -4242,7 +5459,7 @@ function applyAction(S, act) {
     }
 
     if (hack.id === 'hack_make_pretty') {
-      pushStackBlock(S, { kind: 'noise', label: 'Промпт «Сделай красиво»', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_hack_make_pretty', tokensK: cost, noise: true });
       if (!m.grilled) {
         m.grilled = true;
         m.grillSource = 'stack';
@@ -4251,11 +5468,11 @@ function applyAction(S, act) {
         m.specDone = true;
         S.shelf.spec = true;
       }
-      recordOutcome(S, id, true, 'denisHackApplied', 'ХАК ДЕНИСА: «СДЕЛАЙ КРАСИВО»!', {
-        consequence: 'Прожарка и спека срезаны за 1 ч! На Полке Бомба Дениса (жаргон на следующих этапах).',
+      recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_make_pretty'), {
+        consequence: msg('notice_hack_make_pretty'),
         speaker: 'denis',
         emotion: 'cocky',
-        bark: hack.bark,
+        bark: msg(`denisHack_${hack.id}_bark`),
       });
       if (m.overtimeGuaranteedEvent && (!Array.isArray(m.midEventsFired) || m.midEventsFired.length === 0)) {
         maybeTriggerMidStageEvent(S, 'grill');
@@ -4271,11 +5488,11 @@ function applyAction(S, act) {
     if (id === 'retro-salvage-hours') {
       S.nextStageBonusHours = (S.nextStageBonusHours || 0) + 2;
       S.score += 25;
-      recordOutcome(S, id, true, 'retroSalvaged', 'УТИЛИЗАЦИЯ: +2 ЧАСА!', {
-        consequence: 'Лишний чип разобран на темп: +2 ч на следующий этап и +25 очков.',
+      recordOutcome(S, id, true, 'retroSalvaged', msg('stamp_retro_salvage_hours'), {
+        consequence: msg('notice_retro_salvage_hours'),
         speaker: 'bot',
         emotion: 'smart',
-        bark: 'Разобрали чип — плюс два часа!',
+        bark: msg('bark_retro_salvage_hours'),
       });
       advanceStage(S, true);
       return;
@@ -4284,11 +5501,11 @@ function applyAction(S, act) {
     if (id === 'retro-salvage-heal') {
       S.repoHealth = clamp(S.repoHealth + 15, 0, S.maxRepoHealth);
       S.score += 25;
-      recordOutcome(S, id, true, 'retroSalvaged', 'УТИЛИЗАЦИЯ: +15% РЕПО!', {
-        consequence: 'Лишний чип пошёл на рефакторинг: +15% Здоровья репо и +25 очков.',
+      recordOutcome(S, id, true, 'retroSalvaged', msg('stamp_retro_salvage_heal'), {
+        consequence: msg('notice_retro_salvage_heal'),
         speaker: 'matt',
         emotion: 'approve',
-        bark: 'Репо подлечили на +15%!',
+        bark: msg('bark_retro_salvage_heal'),
       });
       advanceStage(S, true);
       return;
@@ -4316,19 +5533,31 @@ function applyAction(S, act) {
       const replaced = installRetroChip(chipObj);
       S.repoHealth = clamp(S.repoHealth + 4, 0, S.maxRepoHealth);
       S.score += 35;
-      const stamp = chipObj ? `СИНЕРГИЯ: ${chipObj.name.toUpperCase()}` : 'СИНЕРГИЯ /retro!';
-      const rawConseq = chipObj
-        ? (replaced
-          ? `«${chipObj.name}» заменил «${replaced.name}»: ${chipObj.effect}.`
-          : `Синергия «${chipObj.name}»: ${chipObj.effect}.`)
-        : 'Синергия среды записана на Полку.';
+      const stamp = chipObj ? msg('stamp_retro_synergy', { name: { chipId: chipObj.id, upper: true } }) : msg('stamp_retro_default');
+      let conseqDesc = msg('notice_retro_default');
+      if (chipObj) {
+        const candDesc = replaced
+          ? msg('notice_retro_replaced', {
+            name: { chipId: chipObj.id },
+            replaced: { chipId: replaced.id },
+            effect: { key: `synergy_${chipObj.id}_effect` },
+          })
+          : msg('notice_retro_installed', {
+            name: { chipId: chipObj.id },
+            effect: { key: `synergy_${chipObj.id}_effect` },
+          });
+        conseqDesc = {
+          ...candDesc,
+          maxLen: { ru: 120, en: 125 },
+          shortFallback: msg('notice_retro_installed_short', { name: { chipId: chipObj.id } }),
+        };
+      }
       recordOutcome(S, id, true, 'retroUpgraded', stamp, {
-        consequence: rawConseq.length <= 120 ? rawConseq : `Чип «${chipObj.name}» установлен в слот Полки.`,
+        consequence: conseqDesc,
         speaker: chipObj ? chipObj.bark.speaker : 'matt',
         emotion: chipObj ? chipObj.bark.emotion : 'approve',
-        bark: chipObj ? chipObj.bark.text : 'Чиним среду — не только промпты.',
+        bark: chipObj ? msg(`synergy_${chipObj.id}_bark`) : msg('bark_retro_default'),
         chip: chipObj ? chipObj.id : 'mastery',
-        chipName: chipObj ? chipObj.name : '',
       });
       advanceStage(S, true);
       return;
@@ -4342,18 +5571,17 @@ function applyAction(S, act) {
       const replaced = installRetroChip(chipObj);
       S.repoHealth = clamp(S.repoHealth + 2, 0, S.maxRepoHealth);
       S.score += 22;
-      const stamp = chipObj ? `ЛОГ /retro: ${chipObj.name.toUpperCase()}` : 'РЕТРО ПО ЛОГУ!';
+      const stamp = chipObj ? msg('stamp_retro_log_synergy', { name: { chipId: chipObj.id, upper: true } }) : msg('stamp_retro_log_default');
       recordOutcome(S, id, true, 'retroFromLog', stamp, {
         consequence: chipObj
           ? (replaced
-            ? `По логу «${chipObj.name}» заменил «${replaced.name}» на Полке.`
-            : `После /clear ретро прочитало лог сессии: получена синергия «${chipObj.name}».`)
-          : 'Ретро по логу завершено.',
+            ? msg('notice_retro_log_replaced', { name: { chipId: chipObj.id }, replaced: { chipId: replaced.id } })
+            : msg('notice_retro_log_installed', { name: { chipId: chipObj.id } }))
+          : msg('notice_retro_log_default'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'По логу тоже сработало, без выбора.',
+        bark: msg('bark_retro_log'),
         chip: chipObj ? chipObj.id : 'mastery',
-        chipName: chipObj ? chipObj.name : '',
       });
       advanceStage(S, true);
       return;
@@ -4363,19 +5591,19 @@ function applyAction(S, act) {
       if (!m.retroCleared) {
         S.stack = [];
         m.retroCleared = true;
-        recordOutcome(S, id, true, 'retroClearToLog', 'СТЕК 0k · /retro ПО ЛОГУ', {
-          consequence: 'Окно очищено — выбор из двух пропал, но /retro всё ещё может прочитать лог сессии.',
+        recordOutcome(S, id, true, 'retroClearToLog', msg('stamp_retro_clear_to_log'), {
+          consequence: msg('notice_retro_clear_to_log'),
           speaker: 'matt',
           emotion: 'explain',
-          bark: 'Лог остался — запусти /retro по нему.',
+          bark: msg('bark_retro_clear_to_log'),
         });
         return;
       }
-      recordOutcome(S, id, true, 'retroSkippedClean', 'ПЕРЕХОД ДАЛЬШЕ', {
-        consequence: 'Переход к следующему этапу без новой синергии среды.',
+      recordOutcome(S, id, true, 'retroSkippedClean', msg('stamp_retro_skip'), {
+        consequence: msg('notice_retro_skip'),
         speaker: 'bot',
         emotion: 'smart',
-        bark: 'Двигаем к следующей задаче!',
+        bark: msg('bark_retro_skip'),
       });
       advanceStage(S, false);
       return;
@@ -4401,11 +5629,11 @@ function applyAction(S, act) {
   S.hoursLeft -= hCost;
 
   if (id === 'wait') {
-    recordOutcome(S, id, true, 'wait', 'ЧАС ПРОПУЩЕН', {
-      consequence: `Потрачен 1 час — осталось ${formatHours(S.hoursLeft)}.`,
+    recordOutcome(S, id, true, 'wait', msg('stamp_wait'), {
+      consequence: msg('notice_wait', { hours: { unit: 'hour', n: S.hoursLeft } }),
       speaker: 'bot',
       emotion: 'smart',
-      bark: 'Жду команду — Стек без изменений.',
+      bark: msg('bark_wait'),
     });
     checkLossCause(S, 'deadline');
     return;
@@ -4440,81 +5668,66 @@ function applyAction(S, act) {
     }
 
     const freeBark = S.synergyState.triggeredThisStep.includes('quick_clear')
-      ? RETRO_UPGRADES.find((u) => u.id === 'quick_clear').bark.text
+      ? msg('synergy_quick_clear_bark')
       : null;
 
     if (wasWayfinder) {
       S.score += 14;
       const wf = S.shelf.wayfinderMap;
       const rem = wf ? Math.max(0, wf.total - wf.resolved) : 1;
-      recordOutcome(S, id, true, 'clearWayfinder', 'НОВАЯ СЕССИЯ КАРТЫ!', {
-        consequence: lostStackGrill
-          ? `Стек сброшен в 0k, карта на Полке цела (${formatBranches(rem)}), но несохранённый /grill-me сгорел в Стеке.`
-          : `Стек сброшен в 0k, карта на Полке цела — можно закрывать следующую развилку (${formatBranches(rem)}).`,
+      recordOutcome(S, id, true, 'clearWayfinder', msg('stamp_clear_wayfinder'), {
+        consequence: msg(lostStackGrill ? 'notice_clear_wayfinder_lost_grill' : 'notice_clear_wayfinder', { rem: { unit: 'branch', n: rem } }),
         speaker: 'matt',
         emotion: 'calm',
-        bark: freeBark || 'Чистое окно под следующую развилку.',
+        bark: freeBark || msg('bark_clear_wayfinder'),
       });
     } else if (lostStackGrill) {
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 10), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'clearWipedGrillMe', 'СГОРЕЛ /grill-me!', {
-        consequence: 'Итоги /grill-me жили только в Стеке и исчезли при /clear. /grill-with-docs сохранил бы доки на Полке.',
+      recordOutcome(S, id, false, 'clearWipedGrillMe', msg('stamp_clear_wiped_grill_me'), {
+        consequence: msg('notice_clear_wiped_grill_me'),
         speaker: 'bot',
         emotion: 'strained',
-        bark: 'В голове белый шум… расскажешь заново?',
+        bark: msg('bark_clear_wiped_grill_me'),
       });
     } else if (wasReady) {
       S.score += 15;
-      const clearBarks = m.act >= 2
-        ? [
-          'Привет, прошлый я! Полка — наш дневник!',
-          'Странно… у Лены та же фраза про Stripe?',
-          'Стек чистый, Полка на месте — поехали!',
-          'Уже седьмой Бот за неделю, но Полка цела!',
-        ]
-        : [
-          'Голова свежая — 0k, поехали!',
-          'Стек чистый, Полка на месте!',
-          'Перезагрузился — снова в Умной зоне!',
-        ];
-      recordOutcome(S, id, true, 'clearClean', 'СТЕК 0k — УМНАЯ ЗОНА!', {
-        consequence: 'Стек очищен в 0k, а все артефакты с Полки остались на месте.',
+      const clearBarkKeys = m.act >= 2
+        ? ['bark_clear_clean_act2_0', 'bark_clear_clean_act2_1', 'bark_clear_clean_act2_2', 'bark_clear_clean_act2_3']
+        : ['bark_clear_clean_act1_0', 'bark_clear_clean_act1_1', 'bark_clear_clean_act1_2'];
+      recordOutcome(S, id, true, 'clearClean', msg('stamp_clear_clean'), {
+        consequence: msg('notice_clear_clean'),
         speaker: 'bot',
         emotion: 'smart',
-        bark: freeBark || clearBarks[(S.stage + S.turn) % clearBarks.length],
+        bark: freeBark || msg(clearBarkKeys[(S.stage + S.turn) % clearBarkKeys.length]),
       });
     } else if (lostMultiGrill) {
       S.planningContextLost = true;
       m.grilled = false;
       m.grillSource = null;
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 12), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'clearTooEarly', 'НИТЬ ДО СПЕКИ СТЁРТА!', {
-        consequence: 'Стек очищен до /to-spec — детали интервью ушли. Глоссарий на Полке цел, но прожарку придётся повторить.',
+      recordOutcome(S, id, false, 'clearTooEarly', msg('stamp_clear_too_early'), {
+        consequence: msg('notice_clear_too_early'),
         speaker: 'bot',
         emotion: 'strained',
-        bark: 'Ой, до /to-spec всё интервью стёрлось!',
+        bark: msg('bark_clear_too_early'),
       });
     } else if (prevK >= 50) {
       const subagentFits = hadHeavyNoise && knownSkills(m.num || 1).has('subagent');
       const compactFits = !subagentFits && hasOpenWork(S) && prevK >= 85 && knownSkills(m.num || 1).has('compact');
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 8), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, compactFits ? 'clearLostThreadCompact' : 'clearLostThread', 'СБРОС ПОСРЕДИ ФАЗЫ!', {
-        consequence: subagentFits
-          ? 'Фаза ещё не закрыта — тяжёлый шум лучше вынести через Subagent, а не стирать весь Стек.'
-          : (compactFits
-            ? 'Фаза ещё не закрыта — /clear оборвал нить. Посреди открытой фазы на 85k+ спасает /compact.'
-            : 'Фаза ещё не закрыта — в Умной зоне лучше просто играть следующий скилл.'),
+      recordOutcome(S, id, false, compactFits ? 'clearLostThreadCompact' : 'clearLostThread', msg('stamp_clear_lost_thread'), {
+        consequence: msg(subagentFits ? 'notice_clear_lost_subagent' : (compactFits ? 'notice_clear_lost_compact' : 'notice_clear_lost_continue')),
         speaker: subagentFits ? 'bot' : 'matt',
         emotion: subagentFits ? 'strained' : 'explain',
-        bark: subagentFits ? 'Шум лучше вынести через Subagent!' : (compactFits ? 'Посреди фазы нужен /compact.' : 'Рано чистить — продолжай поток.'),
+        bark: msg(subagentFits ? 'bark_clear_lost_subagent' : (compactFits ? 'bark_clear_lost_compact' : 'bark_clear_lost_continue')),
       });
     } else {
       S.repoHealth = clamp(S.repoHealth - 5, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'clearUnneeded', 'ЛИШНИЙ /clear', {
-        consequence: 'В Стеке и так мало токенов — /clear потратил час впустую.',
+      recordOutcome(S, id, false, 'clearUnneeded', msg('stamp_clear_unneeded'), {
+        consequence: msg('notice_clear_unneeded'),
         speaker: 'bot',
         emotion: 'smart',
-        bark: 'У меня и так пусто — зря жжёшь час!',
+        bark: msg('bark_clear_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4532,7 +5745,7 @@ function applyAction(S, act) {
     S.stack = [{
       id: `blk-compact-${S.stage + 1}-${S.turn + 1}`,
       kind: 'compact',
-      label: 'Сжатый пересказ',
+      msgKey: 'stack_compact_summary',
       tokensK: nextK,
       noise: true,
       jargon: hadJargon,
@@ -4547,29 +5760,27 @@ function applyAction(S, act) {
     const compactMinK = getCompactMinK(S);
     if (hasOpenWork(S) && prevK >= compactMinK) {
       S.score += 14;
-      recordOutcome(S, id, true, 'compactSaved', `СЖАТО ${prevK}k → ${nextK}k`, {
-        consequence: hasSmart
-          ? 'Умный /compact сжал Стек до 34% и урезал риск возврата ревью вдвое.'
-          : 'Стек сжат в мутный пересказ — торнадо отступил, но точность ниже и риск ревью выше.',
+      recordOutcome(S, id, true, 'compactSaved', msg('stamp_compact_saved', { prevK, nextK }), {
+        consequence: msg(hasSmart ? 'notice_compact_smart' : 'notice_compact_normal'),
         speaker: 'bot',
         emotion: hasSmart ? 'focus' : 'strained',
-        bark: hasSmart ? 'Умный /compact удержал детали!' : 'Сжал в пересказ — детали мутноваты.',
+        bark: msg(hasSmart ? 'synergy_smart_compact_bark' : 'bark_compact_normal'),
       });
     } else if (!hasOpenWork(S)) {
       S.repoHealth = clamp(S.repoHealth - 8, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'compactEarly', 'В НОЧНОЙ СМЕНЕ НУЖЕН /clear!', {
-        consequence: 'Артефакты уже на Полке — в Ночной смене чисть Стек через /clear, а не мни его через /compact.',
+      recordOutcome(S, id, false, 'compactEarly', msg('stamp_compact_night'), {
+        consequence: msg('notice_compact_night'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: 'Фаза закрыта — чисть через /clear!',
+        bark: msg('bark_compact_night'),
       });
     } else {
       S.repoHealth = clamp(S.repoHealth - 8, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'compactEarly', 'РАНО: ТЕРЯЕМ ПЕРВОИСТОЧНИК!', {
-        consequence: `Первоисточник превратился в мутный пересказ без нужды. /compact — крайняя мера на ${compactMinK}k+.`,
+      recordOutcome(S, id, false, 'compactEarly', msg('stamp_compact_early'), {
+        consequence: msg('notice_compact_early', { minK: compactMinK }),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: 'Не сжимай свежий первоисточник!',
+        bark: msg('bark_compact_early'),
       });
     }
     checkLossCause(S);
@@ -4585,7 +5796,7 @@ function applyAction(S, act) {
         S.stack = [{
           id: `blk-handoff-${S.stage + 1}-${S.turn + 1}`,
           kind: 'handoff',
-          label: 'Файл передачи ($TMPDIR)',
+          msgKey: 'stack_handoff_tmpdir',
           tokensK: cap,
           noise: false,
           jargon: false,
@@ -4595,33 +5806,31 @@ function applyAction(S, act) {
         }];
       }
       S.score += 18;
-      recordOutcome(S, id, true, 'handoffReady', 'ПЕРЕДАЧА В $TMPDIR!', {
-        consequence: 'Контекст упакован в $TMPDIR для отдельного каталога — теперь запускай /prototype.',
+      recordOutcome(S, id, true, 'handoffReady', msg('stamp_handoff_ready'), {
+        consequence: msg('notice_handoff_ready'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Передача готова — иди в /prototype.',
+        bark: msg('bark_handoff_ready'),
       });
     } else if (isReadyForHandoffBack(m)) {
       m.prototypeReturned = true;
       m.planningInWindow = true;
       S.lastHandoffDir = 'back';
       S.score += 18;
-      recordOutcome(S, id, true, 'handoffBack', 'ВЫВОДЫ ВЕРНУЛИСЬ!', {
-        consequence: 'Выводы макета перенесены обратно в главный поток — можно продолжать план.',
+      recordOutcome(S, id, true, 'handoffBack', msg('stamp_handoff_back'), {
+        consequence: msg('notice_handoff_back'),
         speaker: 'lena',
         emotion: 'happy',
-        bark: 'Отлично, макет яснее тысячи слов!',
+        bark: msg('bark_handoff_back'),
       });
     } else {
       const blockedByJargon = Boolean(m.uiFog && !m.prototyped && m.jargonFog && !m.jargonCleared);
       S.repoHealth = clamp(S.repoHealth - 8, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'handoffUnneeded', blockedByJargon ? 'СНАЧАЛА /wait-what!' : 'ПЕРЕДАЧА НЕ НУЖНА!', {
-        consequence: blockedByJargon
-          ? 'Сначала сними жаргон через /wait-what, иначе в $TMPDIR уедет заумная каша, а потом делай /handoff.'
-          : '/handoff нужен для смены каталога, харнеса, передачи коллеге или форка макета.',
+      recordOutcome(S, id, false, 'handoffUnneeded', msg(blockedByJargon ? 'stamp_handoff_jargon' : 'stamp_handoff_unneeded'), {
+        consequence: msg(blockedByJargon ? 'notice_handoff_jargon' : 'notice_handoff_unneeded'),
         speaker: blockedByJargon ? 'bot' : 'matt',
         emotion: blockedByJargon ? 'strained' : 'explain',
-        bark: blockedByJargon ? 'Сначала сними жаргон — потом /handoff!' : 'Здесь нечего передавать наружу.',
+        bark: msg(blockedByJargon ? 'bark_handoff_jargon' : 'bark_handoff_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4645,7 +5854,7 @@ function applyAction(S, act) {
       if (summaryCost > 0) {
         pushStackBlock(S, {
           kind: 'subagent',
-          label: 'Выжимка Subagent',
+          msgKey: 'stack_subagent_summary',
           tokensK: summaryCost,
           noise: false,
           jargon: false,
@@ -4654,31 +5863,35 @@ function applyAction(S, act) {
       S.shelf.subagentReport = true;
       m.subagentReviewed = true;
       S.score += 18;
-      const savedMsg = heaviestNoise && removedK >= 18
-        ? `Субагент вынес тяжёлый блок «${heaviestNoise.label}» (−${removedK}k) и вернул выжимку ${summaryCost}k — риск ревью снижен.`
-        : `Субагент провёл изолированное ревью (+${summaryCost}k) — риск возврата /code-review упал на 65%.`;
-      recordOutcome(S, id, true, 'subagentDone', 'ВЫЖИМКА SUBAGENT!', {
-        consequence: savedMsg,
+      const savedDesc = heaviestNoise && removedK >= 18
+        ? msg('notice_subagent_offload', {
+          block: heaviestNoise.msgKey ? msg(heaviestNoise.msgKey, heaviestNoise.msgParams) : { raw: heaviestNoise.label || '' },
+          removedK,
+          summaryCost,
+        })
+        : msg('notice_subagent_review', { summaryCost });
+      recordOutcome(S, id, true, 'subagentDone', msg('stamp_subagent_done'), {
+        consequence: savedDesc,
         speaker: 'bot',
         emotion: 'smart',
-        bark: wasFree ? 'Пул субагентов снял шум за 0 ч!' : 'Субагент вынес тяжёлый шум в фон!',
+        bark: msg(wasFree ? 'bark_subagent_free' : 'bark_subagent_done'),
         cascade: ['subagent'],
       });
     } else {
       if (summaryCost > 0) {
         pushStackBlock(S, {
           kind: 'subagent',
-          label: 'Пустая сводка Subagent',
+          msgKey: 'stack_subagent_empty',
           tokensK: summaryCost,
           noise: true,
         });
       }
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'subagentUnneeded', 'СУБАГЕНТ НЕ НУЖЕН', {
-        consequence: 'Стек чистый и риска ревью нет — проще продолжать основной поток.',
+      recordOutcome(S, id, false, 'subagentUnneeded', msg('stamp_subagent_unneeded'), {
+        consequence: msg('notice_subagent_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'В чистом окне субагент лишний.',
+        bark: msg('bark_subagent_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4698,25 +5911,27 @@ function applyAction(S, act) {
           b.jargon = false;
           b.noise = false;
           b.clarified = true;
-          b.label = 'Прояснённый термин';
+          b.msgKey = 'stack_clarified_term';
+          delete b.msgParams;
+          delete b.label;
         }
       }
-      pushStackBlock(S, { kind: 'task', label: 'Пересказ /wait-what', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'task', msgKey: 'stack_wait_what_recap', tokensK: cost, noise: false });
       S.score += 22;
-      recordOutcome(S, id, true, 'waitWhatDone', `ЯСНО! +${cost}k В СТЕК`, {
-        consequence: `Жаргонный блок переведён простым языком (+${cost}k в Стек — пересказ не сжимает окно, но снимает ступор).`,
+      recordOutcome(S, id, true, 'waitWhatDone', msg('stamp_wait_what_done', { cost }), {
+        consequence: msg('notice_wait_what_done', { cost }),
         speaker: 'bot',
         emotion: 'smart',
-        bark: 'Ага! Теперь всё по-человечески!',
+        bark: msg('bark_wait_what_done'),
       });
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Лишний пересказ', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_wait_what_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'waitWhatUnneeded', 'ЖАРГОНА НЕТ', {
-        consequence: 'В Стеке нет жаргонного ступора — лишний пересказ лишь добавил токенов.',
+      recordOutcome(S, id, false, 'waitWhatUnneeded', msg('stamp_wait_what_unneeded'), {
+        consequence: msg('notice_wait_what_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Тут и так всё понятно — двигай дальше.',
+        bark: msg('bark_wait_what_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4731,23 +5946,23 @@ function applyAction(S, act) {
 
   // --- /setup-matt-pocock-skills ---
   if (id === 'setup') {
-    pushStackBlock(S, { kind: 'task', label: 'Настройка docs/agents', tokensK: cost, noise: false });
+    pushStackBlock(S, { kind: 'task', msgKey: 'stack_setup_docs', tokensK: cost, noise: false });
     if (!S.shelf.docsAgents) {
       S.shelf.docsAgents = true;
       S.score += 20;
-      recordOutcome(S, id, true, 'setupDone', 'DOCS/AGENTS НА ПОЛКЕ!', {
-        consequence: 'Трекер и правила docs/agents легли на Полку — теперь доступны /to-spec, /to-tickets и /triage.',
+      recordOutcome(S, id, true, 'setupDone', msg('stamp_setup_done'), {
+        consequence: msg('notice_setup_done'),
         speaker: 'matt',
         emotion: 'approve',
-        bark: 'База готова — Полка работает на тебя.',
+        bark: msg('bark_setup_done'),
       });
     } else {
       S.repoHealth = clamp(S.repoHealth - 4, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'setupAlready', 'УЖЕ НАСТРОЕНО', {
-        consequence: 'docs/agents уже лежит на Полке — повторный /setup-matt-pocock-skills тратит токены и час.',
+      recordOutcome(S, id, false, 'setupAlready', msg('stamp_setup_already'), {
+        consequence: msg('notice_setup_already'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Репо уже настроено — не повторяй.',
+        bark: msg('bark_setup_already'),
       });
     }
     checkLossCause(S);
@@ -4756,13 +5971,13 @@ function applyAction(S, act) {
 
   // Honest precondition: /setup-matt-pocock-skills required ONLY for tracker skills!
   if (TRACKER_SKILLS.has(id) && !S.shelf.docsAgents) {
-    pushStackBlock(S, { kind: 'noise', label: 'Сбой без docs/agents', tokensK: cost, noise: true });
+    pushStackBlock(S, { kind: 'noise', msgKey: 'stack_err_no_docs', tokensK: cost, noise: true });
     S.repoHealth = clamp(S.repoHealth - damageAmount(S, 14), 0, S.maxRepoHealth);
-    recordOutcome(S, id, false, 'needSetup', 'НУЖЕН /setup-matt-pocock-skills!', {
-      consequence: `Команда ${SKILLS[id].shortCmd} работает с трекером — сначала запусти /setup-matt-pocock-skills.`,
+    recordOutcome(S, id, false, 'needSetup', msg('stamp_need_setup'), {
+      consequence: msg('notice_need_setup', { cmd: SKILLS[id].shortCmd }),
       speaker: 'matt',
       emotion: 'skeptic',
-      bark: 'Трекер не связан — настрой репо!',
+      bark: msg('bark_need_setup'),
     });
     checkLossCause(S);
     return;
@@ -4770,13 +5985,13 @@ function applyAction(S, act) {
 
   // Jargon blocks comprehension until /wait-what
   if (m.jargonFog && !m.jargonCleared) {
-    pushStackBlock(S, { kind: 'noise', label: 'Сбой из-за жаргона', tokensK: cost, noise: true });
+    pushStackBlock(S, { kind: 'noise', msgKey: 'stack_err_jargon', tokensK: cost, noise: true });
     S.repoHealth = clamp(S.repoHealth - damageAmount(S, 16), 0, S.maxRepoHealth);
-    recordOutcome(S, id, false, 'needWaitWhat', 'ЖАРГОННЫЙ СТУПОР!', {
-      consequence: 'Бот тонет в псевдонаучном жаргоне — сначала переведи блок через /wait-what.',
+    recordOutcome(S, id, false, 'needWaitWhat', msg('stamp_need_wait_what'), {
+      consequence: msg('notice_need_wait_what'),
       speaker: 'bot',
       emotion: 'strained',
-      bark: 'Я сам не понял, что написал…',
+      bark: msg('bark_need_wait_what'),
     });
     checkLossCause(S);
     return;
@@ -4785,33 +6000,33 @@ function applyAction(S, act) {
   // --- /triage (including Denis decoy trap on own /to-tickets!) ---
   if (id === 'triage') {
     if (S.shelf.tickets && m.multiTicket && m.ticketsDone) {
-      pushStackBlock(S, { kind: 'noise', label: 'Лишний триаж своих тикетов', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_triage_own', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 12), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'triageOwnTickets', 'ТИКЕТЫ УЖЕ ГОТОВЫ!', {
-        consequence: 'Тикеты из /to-tickets уже готовы к сборке — /triage нужен только чужому завалу, не ведись на Дениса!',
+      recordOutcome(S, id, false, 'triageOwnTickets', msg('stamp_triage_own'), {
+        consequence: msg('notice_triage_own'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: 'Свои тикеты из /to-tickets не триажат!',
+        bark: msg('bark_triage_own'),
       });
     } else if (m.backlogChaos && !m.triaged) {
       m.triaged = true;
-      pushStackBlock(S, { kind: 'task', label: 'Разобранный тикет', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'task', msgKey: 'stack_triage_done', tokensK: cost, noise: false });
       S.score += 22;
-      recordOutcome(S, id, true, 'triageDone', 'READY-FOR-AGENT!', {
-        consequence: 'Чужой завал разобран — задача отмечена ready-for-agent и готова к сборке.',
+      recordOutcome(S, id, true, 'triageDone', msg('stamp_triage_done'), {
+        consequence: msg('notice_triage_done'),
         speaker: 'matt',
         emotion: 'approve',
-        bark: 'Отсеяли шум — бери чистый тикет.',
+        bark: msg('bark_triage_done'),
       });
       maybeTriggerMidStageEvent(S, id);
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Пустой триаж', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_triage_empty', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'triageUnneeded', 'ЧУЖОГО ЗАВАЛА НЕТ', {
-        consequence: 'В трекере нет неразобранного чужого бэклога — /triage не нужен.',
+      recordOutcome(S, id, false, 'triageUnneeded', msg('stamp_triage_unneeded'), {
+        consequence: msg('notice_triage_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Здесь триажить нечего.',
+        bark: msg('bark_triage_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4823,7 +6038,7 @@ function applyAction(S, act) {
     if (m.bugActive && !m.bugFixed) {
       m.bugFixed = true;
       m.redLoopBuilt = true;
-      pushStackBlock(S, { kind: 'diag', label: 'Red-цикл → фикс + тест', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'diag', msgKey: 'stack_diagnose_done', tokensK: cost, noise: false });
       S.score += 28;
 
       if (m.bugOnly && (!m.humanWall || m.wizardDone)) {
@@ -4834,25 +6049,24 @@ function applyAction(S, act) {
           bugOnlyFinish: true,
         });
       } else {
-        recordOutcome(S, id, true, 'bugFixedInWindow', 'БАГ ЗАКРЫТ С ТЕСТОМ!', {
-          consequence: m.bugOnly && m.humanWall && !m.wizardDone
-            ? 'Баг закрыт с регрессионным тестом! Осталось пройти ручную стену через /wizard.'
-            : 'Полный цикл /diagnosing-bugs в одном окне: воспроизведение, фикс и регрессионный тест готовы!',
+        const wallLeft = Boolean(m.bugOnly && m.humanWall && !m.wizardDone);
+        recordOutcome(S, id, true, 'bugFixedInWindow', msg('stamp_bug_fixed'), {
+          consequence: msg(wallLeft ? 'notice_bug_fixed_wall' : 'notice_bug_fixed'),
           speaker: 'bot',
           emotion: 'smart',
-          bark: m.bugOnly && m.humanWall && !m.wizardDone ? 'Баг закрыт — теперь /wizard!' : 'Поймал, починил, закрыл тестом!',
+          bark: msg(wallLeft ? 'bark_bug_fixed_wall' : 'bark_bug_fixed'),
           cascade: ['diagnosing-bugs', 'regression-test'],
         });
         maybeTriggerMidStageEvent(S, id);
       }
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Поиск несуществующего бага', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_diagnose_empty', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'diagnoseUnneeded', 'БАГА НЕТ', {
-        consequence: 'Активного бага нет — запускай основной поток задачи.',
+      recordOutcome(S, id, false, 'diagnoseUnneeded', msg('stamp_diagnose_unneeded'), {
+        consequence: msg('notice_diagnose_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Диагностировать нечего.',
+        bark: msg('bark_diagnose_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4863,28 +6077,28 @@ function applyAction(S, act) {
   if (id === 'arch') {
     if (m.mudDebt && !m.archSurveyed) {
       m.archSurveyed = true;
-      const cand = m.archCandidateTitle || 'Глубокий модуль домена';
-      S.shelf.archCandidates.push(cand);
-      pushStackBlock(S, { kind: 'research', label: 'Обзор архитектуры (HTML)', tokensK: cost, noise: false });
+      const candDesc = m.archCandidateTitleKey
+        ? msg(m.archCandidateTitleKey)
+        : (m.archCandidateTitle ? { raw: m.archCandidateTitle } : msg('shelf_arch_candidate_default'));
+      S.shelf.archCandidates.push(candDesc);
+      pushStackBlock(S, { kind: 'research', msgKey: 'stack_arch_survey', tokensK: cost, noise: false });
       S.score += 22;
-      recordOutcome(S, id, true, 'archSurveyed', 'КАНДИДАТ НА ПОЛКЕ!', {
-        consequence: `Обзор готов: проведи «${cand}» через /grill-with-docs и сборку, чтобы снять техдолг.`,
+      recordOutcome(S, id, true, 'archSurveyed', msg('stamp_arch_surveyed'), {
+        consequence: msg('notice_arch_surveyed', { cand: candDesc }),
         speaker: 'matt',
         emotion: 'explain',
-        bark: 'Обзор дал кандидата — неси в поток!',
+        bark: msg('bark_arch_surveyed'),
         cascade: ['codebase-design'],
       });
       maybeTriggerMidStageEvent(S, id);
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Повторный обзор', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_arch_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'archUnneeded', 'ОБЗОР УЖЕ ЕСТЬ', {
-        consequence: m.archSurveyed
-          ? 'Кандидат уже лежит на Полке — прогони его через /grill-with-docs.'
-          : 'Критичного техдолга сейчас нет — сфокусируйся на задаче.',
+      recordOutcome(S, id, false, 'archUnneeded', msg('stamp_arch_unneeded'), {
+        consequence: msg(m.archSurveyed ? 'notice_arch_unneeded_surveyed' : 'notice_arch_unneeded_clean'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: m.archSurveyed ? 'Кандидат ждёт в /grill-with-docs.' : 'С архитектурой сейчас порядок.',
+        bark: msg(m.archSurveyed ? 'bark_arch_unneeded_surveyed' : 'bark_arch_unneeded_clean'),
       });
     }
     checkLossCause(S);
@@ -4897,24 +6111,24 @@ function applyAction(S, act) {
       m.researched = true;
       m.planningInWindow = true;
       S.shelf.researchDoc = true;
-      pushStackBlock(S, { kind: 'research', label: 'Сводка research.md', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'research', msgKey: 'stack_research_done', tokensK: cost, noise: false });
       S.score += 24;
-      recordOutcome(S, id, true, 'researchDone', 'RESEARCH.MD НА ПОЛКЕ!', {
-        consequence: `Фоновый субагент собрал источники на Полку (всего +${cost}k в Стек). Неси факты в /grill-with-docs.`,
+      recordOutcome(S, id, true, 'researchDone', msg('stamp_research_done'), {
+        consequence: msg('notice_research_done', { cost }),
         speaker: 'bot',
         emotion: 'smart',
-        bark: 'Фон всё изучил — Стек почти не вырос!',
+        bark: msg('bark_research_done'),
         cascade: ['research'],
       });
       maybeTriggerMidStageEvent(S, id);
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Лишняя разведка', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_research_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'researchUnneeded', 'ДОКА УЖЕ ЯСНА', {
-        consequence: 'Незнакомого внешнего API сейчас нет — лишний /research тратит час.',
+      recordOutcome(S, id, false, 'researchUnneeded', msg('stamp_research_unneeded'), {
+        consequence: msg('notice_research_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Документация уже известна.',
+        bark: msg('bark_research_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4927,23 +6141,23 @@ function applyAction(S, act) {
       m.questionnaireDone = true;
       m.planningInWindow = true;
       S.shelf.questionnaireDoc = true;
-      pushStackBlock(S, { kind: 'task', label: 'Ответы to-questionnaire.md', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'task', msgKey: 'stack_questionnaire_done', tokensK: cost, noise: false });
       S.score += 24;
-      recordOutcome(S, id, true, 'questionnaireDone', 'ОТВЕТЫ НА ПОЛКЕ!', {
-        consequence: 'Анкета вернулась с ответами коллеги — материал лежит на Полке для потока.',
+      recordOutcome(S, id, true, 'questionnaireDone', msg('stamp_questionnaire_done'), {
+        consequence: msg('notice_questionnaire_done'),
         speaker: 'lena',
         emotion: 'happy',
-        bark: 'Коллеги ответили — догадки не нужны!',
+        bark: msg('bark_questionnaire_done'),
       });
       maybeTriggerMidStageEvent(S, id);
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Лишняя анкета', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_questionnaire_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'questionnaireUnneeded', 'ВОПРОСОВ К КОЛЛЕГАМ НЕТ', {
-        consequence: 'Все продуктовые и смежные решения уже ясны — анкета не нужна.',
+      recordOutcome(S, id, false, 'questionnaireUnneeded', msg('stamp_questionnaire_unneeded'), {
+        consequence: msg('notice_questionnaire_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Ответы уже есть — иди дальше.',
+        bark: msg('bark_questionnaire_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4955,7 +6169,7 @@ function applyAction(S, act) {
     if (m.humanWall && !m.wizardDone) {
       m.wizardDone = true;
       S.shelf.wizardScript = true;
-      pushStackBlock(S, { kind: 'task', label: 'Скрипт wizard.sh', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'task', msgKey: 'stack_wizard_done', tokensK: cost, noise: false });
       S.score += 26;
       const freeWiz = S.synergyState.triggeredThisStep.includes('auto_wizard');
       if (m.bugOnly && m.bugFixed) {
@@ -4966,24 +6180,22 @@ function applyAction(S, act) {
           bugOnlyFinish: true,
         });
       } else {
-        recordOutcome(S, id, true, 'wizardDone', 'WIZARD.SH НА ПОЛКЕ!', {
-          consequence: freeWiz
-            ? 'Авто-/wizard провёл человека по ручным секретам за 0 часов — стена снята!'
-            : 'Интерактивный мастер провёл человека по ручным секретам — стена снята.',
+        recordOutcome(S, id, true, 'wizardDone', msg('stamp_wizard_done'), {
+          consequence: msg(freeWiz ? 'notice_wizard_done_free' : 'notice_wizard_done'),
           speaker: 'bot',
           emotion: freeWiz ? 'focus' : 'smart',
-          bark: freeWiz ? 'Авто-/wizard прошёл стену за 0 ч!' : 'Секреты в .env — дорога открыта!',
+          bark: msg(freeWiz ? 'bark_wizard_done_free' : 'bark_wizard_done'),
           cascade: ['wizard'],
         });
       }
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Лишний wizard.sh', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_wizard_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'wizardUnneeded', 'РУЧНОЙ СТЕНЫ НЕТ', {
-        consequence: '/wizard нужен только для шагов, которые агент не может сделать сам.',
+      recordOutcome(S, id, false, 'wizardUnneeded', msg('stamp_wizard_unneeded'), {
+        consequence: msg('notice_wizard_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Это агент сделает сам — без /wizard.',
+        bark: msg('bark_wizard_unneeded'),
       });
     }
     checkLossCause(S);
@@ -4993,26 +6205,26 @@ function applyAction(S, act) {
   // --- /wayfinder: MULTI-SESSION mini-arc on Shelf! ---
   if (id === 'wayfinder') {
     if (!m.epicScale || m.wayfound) {
-      pushStackBlock(S, { kind: 'noise', label: 'Лишняя карта развилок', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_wayfinder_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'wayfinderUnneeded', 'ЗАДАЧА УЖЕ ОЧЕРЧЕНА', {
-        consequence: '/wayfinder нужен только крупным развилкам, а не очерченной фиче.',
+      recordOutcome(S, id, false, 'wayfinderUnneeded', msg('stamp_wayfinder_unneeded'), {
+        consequence: msg('notice_wayfinder_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Для ясной фичи карта лишняя.',
+        bark: msg('bark_wayfinder_unneeded'),
       });
       checkLossCause(S);
       return;
     }
 
     if (m.wayfinderJustWorkedInWindow) {
-      pushStackBlock(S, { kind: 'noise', label: 'Спешка по карте без /clear', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_wayfinder_no_clear', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 14), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'wayfinderNeedClear', 'ОДНА РАЗВИЛКА ЗА СЕССИЮ!', {
-        consequence: 'Правило /wayfinder: составление карты и каждая развилка идут в свежей сессии. Сначала нажми /clear!',
+      recordOutcome(S, id, false, 'wayfinderNeedClear', msg('stamp_wayfinder_need_clear'), {
+        consequence: msg('notice_wayfinder_need_clear'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: 'Стой! Сначала /clear — карта на Полке.',
+        bark: msg('bark_wayfinder_need_clear'),
       });
       checkLossCause(S);
       return;
@@ -5022,24 +6234,26 @@ function applyAction(S, act) {
       const cfg = m.wayfinderConfig || {
         destination: 'spec',
         tickets: [
-          { id: 'wf-1', title: 'Выбор контракта модуля' },
-          { id: 'wf-2', title: 'План безопасного отката' },
+          { id: 'wf-1', titleKey: 'shelf_wf_default_1' },
+          { id: 'wf-2', titleKey: 'shelf_wf_default_2' },
         ],
       };
       S.shelf.wayfinderMap = {
         destination: cfg.destination || 'spec',
         total: cfg.tickets.length,
         resolved: 0,
-        tickets: cfg.tickets.map((t) => ({ id: t.id, title: t.title, resolved: false })),
+        tickets: cfg.tickets.map((t) => (t.titleKey
+          ? { id: t.id, titleKey: t.titleKey, ...(t.titleParams ? { titleParams: t.titleParams } : {}), resolved: false }
+          : { id: t.id, title: t.title, resolved: false })),
       };
       m.wayfinderJustWorkedInWindow = true;
-      pushStackBlock(S, { kind: 'research', label: 'Карта wayfinder:map', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'research', msgKey: 'stack_wayfinder_map', tokensK: cost, noise: false });
       S.score += 20;
-      recordOutcome(S, id, true, 'wayfinderCharted', `КАРТА: ${formatBranches(cfg.tickets.length).toUpperCase()}!`, {
-        consequence: `Карта легла на Полку (${formatBranches(cfg.tickets.length)}). Это одна сессия — очисти Стек через /clear.`,
+      recordOutcome(S, id, true, 'wayfinderCharted', msg('stamp_wayfinder_charted', { branches: { unit: 'branch', n: cfg.tickets.length, upper: true } }), {
+        consequence: msg('notice_wayfinder_charted', { branches: { unit: 'branch', n: cfg.tickets.length } }),
         speaker: 'matt',
         emotion: 'explain',
-        bark: 'Карта на Полке — теперь /clear!',
+        bark: msg('bark_wayfinder_charted'),
       });
       checkLossCause(S);
       return;
@@ -5051,10 +6265,14 @@ function applyAction(S, act) {
       nextTicket.resolved = true;
       wf.resolved += 1;
     }
+    const nextTitleDesc = nextTicket
+      ? (nextTicket.titleKey ? msg(nextTicket.titleKey, nextTicket.titleParams) : { raw: nextTicket.title || '' })
+      : msg('stack_wayfinder_branch_fallback');
     m.wayfinderJustWorkedInWindow = true;
     pushStackBlock(S, {
       kind: 'grill',
-      label: `Решение: ${nextTicket ? nextTicket.title : 'развилка'}`,
+      msgKey: 'stack_wayfinder_decision',
+      msgParams: { title: nextTitleDesc },
       tokensK: cost,
       noise: false,
     });
@@ -5068,23 +6286,21 @@ function applyAction(S, act) {
       m.planningInWindow = true;
       const otherBlocker = firstBlocker(m);
       const destMsg = otherBlocker
-        ? `Карта расчищена! Осталось закрыть блокер (${otherBlocker.stamp.toLowerCase()}) перед основным потоком.`
-        : (wf.destination === 'inplace'
-          ? 'Карта расчищена — пункт назначения это правка на месте: можно идти в /implement!'
-          : 'Карта расчищена — все развилки закрыты, можно переходить в /to-spec!');
-      recordOutcome(S, id, true, 'wayfinderCleared', 'КАРТА РАСЧИЩЕНА!', {
+        ? msg('notice_wayfinder_cleared_blocker', { blocker: { key: otherBlocker.stampKey, lower: true } })
+        : msg(wf.destination === 'inplace' ? 'notice_wayfinder_cleared_inplace' : 'notice_wayfinder_cleared_spec');
+      recordOutcome(S, id, true, 'wayfinderCleared', msg('stamp_wayfinder_cleared'), {
         consequence: destMsg,
         speaker: 'matt',
         emotion: 'approve',
-        bark: otherBlocker ? 'Карта готова — добиваем оставшийся блокер!' : 'Все развилки закрыты — отличный ход!',
+        bark: msg(otherBlocker ? 'bark_wayfinder_cleared_blocker' : 'bark_wayfinder_cleared'),
       });
     } else {
       const rem = wf.total - wf.resolved;
-      recordOutcome(S, id, true, 'wayfinderTicketDone', `РАЗВИЛКА ${wf.resolved}/${wf.total} ЗАКРЫТА!`, {
-        consequence: `Закрыто «${nextTicket ? nextTicket.title : 'решение'}». Впереди ещё ${formatBranches(rem)} — сделай /clear.`,
+      recordOutcome(S, id, true, 'wayfinderTicketDone', msg('stamp_wayfinder_ticket_done', { resolved: wf.resolved, total: wf.total }), {
+        consequence: msg('notice_wayfinder_ticket_done', { title: nextTitleDesc, rem: { unit: 'branch', n: rem } }),
         speaker: 'bot',
         emotion: 'smart',
-        bark: 'Одна развилка готова — жми /clear!',
+        bark: msg('bark_wayfinder_ticket_done'),
       });
     }
     checkLossCause(S);
@@ -5094,13 +6310,13 @@ function applyAction(S, act) {
   // --- Dilemma 1: /grill-with-docs (Shelf) vs /grill-me (Stack only, BOTH legal!) ---
   if (id === 'grill') {
     if (m.externalUnknown && !m.researched) {
-      pushStackBlock(S, { kind: 'noise', label: 'Прожарка без доки API', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_grill_no_api', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 14), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'needResearch', 'СНАЧАЛА /research!', {
-        consequence: 'Без фактов по чужому API интервью уходит в догадки — запусти фоновый /research.',
+      recordOutcome(S, id, false, 'needResearch', msg('stamp_need_research'), {
+        consequence: msg('notice_need_research_grill'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: 'Сначала факты через /research!',
+        bark: msg('bark_need_research'),
       });
     } else if (m.archSurveyed && !m.archPlanned) {
       m.archPlanned = true;
@@ -5112,13 +6328,13 @@ function applyAction(S, act) {
       S.shelf.adrCount += 1;
       S.trail.skippedGlossary = false;
       S.repoHealth = clamp(S.repoHealth + 2, 0, S.maxRepoHealth);
-      pushStackBlock(S, { kind: 'grill', label: 'План глубокого модуля', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'grill', msgKey: 'stack_arch_plan', tokensK: cost, noise: false });
       S.score += 24;
-      recordOutcome(S, id, true, 'archGrilledIntoFlow', 'РЕФАКТОР В ПОТОКЕ!', {
-        consequence: 'Кандидат из обзора прожарен и оформлен в ADR — сборка закроет техдолг навсегда.',
+      recordOutcome(S, id, true, 'archGrilledIntoFlow', msg('stamp_arch_grilled'), {
+        consequence: msg('notice_arch_grilled'),
         speaker: 'matt',
         emotion: 'approve',
-        bark: 'Вот так техдолг и лечат — через поток!',
+        bark: msg('bark_arch_grilled'),
         cascade: ['grilling', 'domain-modeling'],
       });
       maybeTriggerMidStageEvent(S, id);
@@ -5129,29 +6345,25 @@ function applyAction(S, act) {
       S.shelf.glossary = true;
       S.shelf.adrCount += 1;
       S.trail.skippedGlossary = false;
-      pushStackBlock(S, { kind: 'grill', label: 'Прожарка + GLOSSARY/ADR', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'grill', msgKey: 'stack_grill_docs', tokensK: cost, noise: false });
       S.score += 26;
-      const grillBarks = [
-        'GLOSSARY.md на Полке — −25% токенов!',
-        'Термины в словаре — теперь Бот не гадает.',
-        'Смысл прибит к Полке — поехали дальше!',
-      ];
-      recordOutcome(S, id, true, 'grillDocsDone', 'GLOSSARY.MD НА ПОЛКЕ!', {
-        consequence: 'Смысл прожарен, а GLOSSARY.md и ADR легли на Полку: скидка −25% токенов и меньше возвратов ревью.',
+      const grillBarkKeys = ['bark_grill_docs_0', 'bark_grill_docs_1', 'bark_grill_docs_2'];
+      recordOutcome(S, id, true, 'grillDocsDone', msg('stamp_grill_docs_done'), {
+        consequence: msg('notice_grill_docs_done'),
         speaker: 'matt',
         emotion: 'approve',
-        bark: grillBarks[(S.stage + S.turn) % grillBarks.length],
+        bark: msg(grillBarkKeys[(S.stage + S.turn) % grillBarkKeys.length]),
         cascade: ['grilling', 'domain-modeling'],
       });
       maybeTriggerMidStageEvent(S, id);
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Повторная прожарка', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_grill_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'alreadyGrilled', 'УЖЕ ПРОЖАРЕНО', {
-        consequence: 'Требования уже прояснены — двигайся к макету, спеке или сборке.',
+      recordOutcome(S, id, false, 'alreadyGrilled', msg('stamp_already_grilled'), {
+        consequence: msg('notice_already_grilled_docs'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Идея уже прожарена — иди дальше.',
+        bark: msg('bark_already_grilled_docs'),
       });
     }
     checkLossCause(S);
@@ -5160,13 +6372,13 @@ function applyAction(S, act) {
 
   if (id === 'grill-me') {
     if (m.externalUnknown && !m.researched) {
-      pushStackBlock(S, { kind: 'noise', label: 'Прожарка без доки API', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_grill_no_api', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 14), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'needResearch', 'СНАЧАЛА /research!', {
-        consequence: 'Без фактов по внешнему API интервью упрётся в пустоту — сначала /research.',
+      recordOutcome(S, id, false, 'needResearch', msg('stamp_need_research'), {
+        consequence: msg('notice_need_research_grill_me'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: 'Сначала факты через /research!',
+        bark: msg('bark_need_research'),
       });
     } else if (!m.grilled) {
       m.grilled = true;
@@ -5174,27 +6386,25 @@ function applyAction(S, act) {
       m.planningInWindow = true;
       S.trail.grillMeUsed += 1;
       if (!S.shelf.glossary) S.trail.skippedGlossary = true;
-      pushStackBlock(S, { kind: 'grill', label: 'Прожарка в Стеке (сгорит)', tokensK: cost, noise: false, ephemeral: true });
+      pushStackBlock(S, { kind: 'grill', msgKey: 'stack_grill_me', tokensK: cost, noise: false, ephemeral: true });
       S.score += 14;
       const hasGlossAlready = Boolean(S.shelf && S.shelf.glossary);
-      recordOutcome(S, id, true, 'grillMeStackOnly', 'ПРОЖАРЕНО В СТЕКЕ!', {
-        consequence: hasGlossAlready
-          ? 'Быстрее на час и дешевле по Стеку, но прожарка этой задачи живёт только в Стеке — сгорит при /clear.'
-          : 'Быстрее на час и дешевле по Стеку, но GLOSSARY.md нет — при /clear итог сгорит, риск Standards выше.',
+      recordOutcome(S, id, true, 'grillMeStackOnly', msg('stamp_grill_me_done'), {
+        consequence: msg(hasGlossAlready ? 'notice_grill_me_has_gloss' : 'notice_grill_me_no_gloss'),
         speaker: 'matt',
         emotion: 'explain',
-        bark: 'Быстро, но при /clear это сгорит.',
+        bark: msg('bark_grill_me_done'),
         cascade: ['grilling'],
       });
       maybeTriggerMidStageEvent(S, id);
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Повторная прожарка', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_grill_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'alreadyGrilled', 'УЖЕ ПРОЖАРЕНО', {
-        consequence: 'Идея уже прожарена — выбирай следующий шаг потока.',
+      recordOutcome(S, id, false, 'alreadyGrilled', msg('stamp_already_grilled'), {
+        consequence: msg('notice_already_grilled_me'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Вторая прожарка не нужна.',
+        bark: msg('bark_already_grilled_me'),
       });
     }
     checkLossCause(S);
@@ -5204,35 +6414,35 @@ function applyAction(S, act) {
   // --- /prototype (UI or state logic, model-invoked; Q3-A: works right after /handoff freely before OR after /wayfinder!) ---
   if (id === 'prototype') {
     if (!m.uiFog || m.prototyped) {
-      pushStackBlock(S, { kind: 'noise', label: 'Лишний макет', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_proto_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'prototypeUnneeded', 'ТУМАНА UI/ЛОГИКИ НЕТ', {
-        consequence: 'Здесь нечего проверять в выбросной ветке — иди по основному потоку.',
+      recordOutcome(S, id, false, 'prototypeUnneeded', msg('stamp_proto_unneeded'), {
+        consequence: msg('notice_proto_unneeded'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Макет сейчас не нужен.',
+        bark: msg('bark_proto_unneeded'),
       });
     } else if (!m.handoffReady) {
-      pushStackBlock(S, { kind: 'noise', label: 'Макет без /handoff', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_proto_no_handoff', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 12), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'needHandoffFirst', 'СНАЧАЛА /handoff!', {
-        consequence: 'Перенеси контекст в отдельную папку для макета через /handoff, чтобы не засорять main.',
+      recordOutcome(S, id, false, 'needHandoffFirst', msg('stamp_need_handoff_first'), {
+        consequence: msg('notice_need_handoff_first'),
         speaker: 'matt',
         emotion: 'explain',
-        bark: 'Сначала /handoff в $TMPDIR!',
+        bark: msg('bark_need_handoff_first'),
       });
     } else {
       m.prototyped = true;
       m.handoffReady = false;
       m.planningInWindow = true;
       S.shelf.prototypeBranch = true;
-      pushStackBlock(S, { kind: 'task', label: 'Макет на prototype/', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'task', msgKey: 'stack_proto_done', tokensK: cost, noise: false });
       S.score += 26;
-      recordOutcome(S, id, true, 'prototypeDone', 'ВЕТКА PROTOTYPE/!', {
-        consequence: 'Макет проверен на выбросной ветке — верни выводы в главный поток через обратный /handoff.',
+      recordOutcome(S, id, true, 'prototypeDone', msg('stamp_proto_done'), {
+        consequence: msg('notice_proto_done'),
         speaker: 'lena',
         emotion: 'happy',
-        bark: 'Супер! Теперь верни выводы в тред.',
+        bark: msg('bark_proto_done'),
         cascade: ['prototype'],
       });
     }
@@ -5243,14 +6453,14 @@ function applyAction(S, act) {
   // --- Gate Checks Before Planning & Build ---
   const blocker = firstBlocker(m);
   if (blocker) {
-    pushStackBlock(S, { kind: 'noise', label: 'Преждевременный шаг', tokensK: cost, noise: true });
+    pushStackBlock(S, { kind: 'noise', msgKey: 'stack_premature_step', tokensK: cost, noise: true });
     const { dmg } = resolveBuildFailureDamage(S, blocker.dmg, id);
     S.repoHealth = clamp(S.repoHealth - dmg, 0, S.maxRepoHealth);
-    recordOutcome(S, id, false, blocker.notice, blocker.stamp, {
-      consequence: blocker.consequence,
+    recordOutcome(S, id, false, blocker.notice, msg(blocker.stampKey), {
+      consequence: msg(blocker.consequenceKey),
       speaker: blocker.speaker || 'matt',
       emotion: blocker.emotion || 'skeptic',
-      bark: blocker.bark,
+      bark: msg(blocker.barkKey),
     });
     checkLossCause(S, blocker.cause || 'repoHealth');
     return;
@@ -5263,30 +6473,24 @@ function applyAction(S, act) {
       m.specCompacted = Boolean(m.windowCompacted);
       m.planningInWindow = true;
       S.shelf.spec = true;
-      pushStackBlock(S, { kind: 'spec', label: 'SPEC.md (швы)', tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'spec', msgKey: 'stack_spec_done', tokensK: cost, noise: false });
       S.score += 24;
-      const specBarks = [
-        'Спека на Полке! Остался /to-tickets.',
-        'Швы готовы — режь срезы через /to-tickets!',
-        'SPEC.md готов. До /to-tickets без /clear!',
-      ];
-      recordOutcome(S, id, true, 'specDone', 'SPEC.MD НА ПОЛКЕ!', {
-        consequence: 'Спека и швы на Полке — теперь нарежь срезы через /to-tickets (до Ночной смены /clear рано).',
+      const specBarkKeys = ['bark_spec_0', 'bark_spec_1', 'bark_spec_2'];
+      recordOutcome(S, id, true, 'specDone', msg('stamp_spec_done'), {
+        consequence: msg('notice_spec_done'),
         speaker: 'matt',
         emotion: 'approve',
-        bark: specBarks[(S.stage + S.turn) % specBarks.length],
+        bark: msg(specBarkKeys[(S.stage + S.turn) % specBarkKeys.length]),
       });
       maybeTriggerMidStageEvent(S, id);
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Лишняя спека', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_spec_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'specUnneeded', 'СПЕКА НЕ НУЖНА', {
-        consequence: m.specDone
-          ? 'SPEC.md уже на Полке — нарезай тикеты через /to-tickets.'
-          : 'Для одиночной задачи отдельная спека лишняя — иди сразу в /implement.',
+      recordOutcome(S, id, false, 'specUnneeded', msg('stamp_spec_unneeded'), {
+        consequence: msg(m.specDone ? 'notice_spec_unneeded_done' : 'notice_spec_unneeded_single'),
         speaker: 'matt',
         emotion: 'calm',
-        bark: 'Здесь спека не нужна — иди дальше.',
+        bark: msg('bark_spec_unneeded'),
       });
     }
     checkLossCause(S);
@@ -5300,38 +6504,29 @@ function applyAction(S, act) {
       S.shelf.tickets = true;
       S.shelf.ticketsTotal = m.ticketsTotal;
       S.shelf.ticketsDoneCount = 0;
-      pushStackBlock(S, { kind: 'tickets', label: `Граф (${formatTickets(m.ticketsTotal)})`, tokensK: cost, noise: false });
+      pushStackBlock(S, { kind: 'tickets', msgKey: 'stack_tickets_graph', msgParams: { count: { unit: 'ticket', n: m.ticketsTotal } }, tokensK: cost, noise: false });
       S.score += 26;
-      const decoyBarks = [
-        'А давай затриажим собственные тикеты?',
-        'Погоди, мне по сценарию сказать про /triage?',
-        'Вдруг наши тикеты тоже надо в /triage?',
-      ];
-      const cleanBarks = [
-        'Срезы на Полке — пора в ночную смену!',
-        'Граф тикетов готов — Бот заряжен!',
-        'Полка забита планом — запускай сборку!',
-      ];
-      const decoyBark = m.denisDecoy === 'triage-own-tickets'
-        ? decoyBarks[(S.stage + S.turn) % decoyBarks.length]
-        : cleanBarks[(S.stage + S.turn) % cleanBarks.length];
-      recordOutcome(S, id, true, 'ticketsDone', 'ГРАФ ТИКЕТОВ НА ПОЛКЕ!', {
-        consequence: m.denisDecoy === 'triage-own-tickets'
-          ? 'Тикеты уже готовы к сборке (не триажь их!). Можно идти в /implement-spec или через /clear в /implement.'
-          : 'Срезы лежат на Полке. Ночная смена: параллельный /implement-spec или поштучный /implement после /clear.',
-        speaker: m.denisDecoy === 'triage-own-tickets' ? 'denis' : 'bot',
-        emotion: m.denisDecoy === 'triage-own-tickets' ? 'cocky' : 'smart',
-        bark: decoyBark,
+      const isDecoy = m.denisDecoy === 'triage-own-tickets';
+      const decoyBarkKeys = ['bark_tickets_decoy_0', 'bark_tickets_decoy_1', 'bark_tickets_decoy_2'];
+      const cleanBarkKeys = ['bark_tickets_clean_0', 'bark_tickets_clean_1', 'bark_tickets_clean_2'];
+      const barkKey = isDecoy
+        ? decoyBarkKeys[(S.stage + S.turn) % decoyBarkKeys.length]
+        : cleanBarkKeys[(S.stage + S.turn) % cleanBarkKeys.length];
+      recordOutcome(S, id, true, 'ticketsDone', msg('stamp_tickets_done'), {
+        consequence: msg(isDecoy ? 'notice_tickets_done_decoy' : 'notice_tickets_done'),
+        speaker: isDecoy ? 'denis' : 'bot',
+        emotion: isDecoy ? 'cocky' : 'smart',
+        bark: msg(barkKey),
       });
       maybeTriggerMidStageEvent(S, id);
     } else {
-      pushStackBlock(S, { kind: 'noise', label: 'Тикеты без спеки', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_tickets_no_spec', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 14), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'needSpecFirst', 'СНАЧАЛА /to-spec!', {
-        consequence: 'Граф вертикальных срезов строится из SPEC.md — сначала запиши спеку через /to-spec.',
+      recordOutcome(S, id, false, 'needSpecFirst', msg('stamp_need_spec_first'), {
+        consequence: msg('notice_need_spec_first'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: 'Нельзя резать тикеты без спеки!',
+        bark: msg('bark_need_spec_first'),
       });
     }
     checkLossCause(S);
@@ -5340,14 +6535,14 @@ function applyAction(S, act) {
 
   // Human wall blocks final build until /wizard
   if (m.humanWall && !m.wizardDone) {
-    pushStackBlock(S, { kind: 'noise', label: 'Стена без /wizard', tokensK: cost, noise: true });
+    pushStackBlock(S, { kind: 'noise', msgKey: 'stack_wall_no_wizard', tokensK: cost, noise: true });
     const { dmg } = resolveBuildFailureDamage(S, 16, id);
     S.repoHealth = clamp(S.repoHealth - dmg, 0, S.maxRepoHealth);
-    recordOutcome(S, id, false, 'needWizard', 'НУЖЕН /wizard!', {
-      consequence: 'Сборка упёрлась в ручные секреты, которые выдают только человеку — запусти /wizard.',
+    recordOutcome(S, id, false, 'needWizard', msg('stamp_need_wizard'), {
+      consequence: msg('notice_need_wizard'),
       speaker: 'bot',
       emotion: 'strained',
-      bark: 'Упёрся в ручные ключи — дай /wizard!',
+      bark: msg('bark_need_wizard'),
     });
     checkLossCause(S);
     return;
@@ -5356,31 +6551,27 @@ function applyAction(S, act) {
   // --- Dilemma 4 & Dilemma 2: /implement-spec vs /implement ---
   if (id === 'implement-spec') {
     if (!m.multiTicket) {
-      pushStackBlock(S, { kind: 'noise', label: 'Веер на 1 тикет', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_fanout_single', tokensK: cost, noise: true });
       const { dmg, shielded } = resolveBuildFailureDamage(S, 12, id);
       S.repoHealth = clamp(S.repoHealth - dmg, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'useImplementForSingle', shielded ? 'ЗДЕСЬ /implement · ШВЫ /tdd!' : 'ЗДЕСЬ /implement!', {
-        consequence: shielded
-          ? 'Задача на один срез — веер лишний, но «Швы /tdd» уберегли Здоровье репо. Используй /implement.'
-          : 'Задача на один срез — веер субагентов /implement-spec лишний, используй /implement.',
+      recordOutcome(S, id, false, 'useImplementForSingle', msg(shielded ? 'stamp_use_implement_single_shield' : 'stamp_use_implement_single'), {
+        consequence: msg(shielded ? 'notice_use_implement_single_shield' : 'notice_use_implement_single'),
         speaker: 'matt',
         emotion: 'explain',
-        bark: shielded ? 'Швы /tdd спасли, но бери /implement.' : 'Для одной задачи хватит /implement.',
+        bark: msg(shielded ? 'bark_use_implement_single_shield' : 'bark_use_implement_single'),
       });
       checkLossCause(S);
       return;
     }
     if (!m.ticketsDone) {
-      pushStackBlock(S, { kind: 'noise', label: 'Сборка без тикетов', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_build_no_tickets', tokensK: cost, noise: true });
       const { dmg, shielded } = resolveBuildFailureDamage(S, 16, id);
       S.repoHealth = clamp(S.repoHealth - dmg, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'needTicketsFirst', shielded ? 'НЕТ ТИКЕТОВ · ШВЫ /tdd!' : 'НЕТ ГРАФА ТИКЕТОВ!', {
-        consequence: shielded
-          ? '/implement-spec требует граф тикетов — «Швы /tdd» уберегли Здоровье репо, сначала выполни /to-tickets.'
-          : '/implement-spec читает SPEC.md и граф тикетов с Полки — сначала выполни /to-tickets.',
+      recordOutcome(S, id, false, 'needTicketsFirst', msg(shielded ? 'stamp_need_tickets_first_shield' : 'stamp_need_tickets_first'), {
+        consequence: msg(shielded ? 'notice_need_tickets_first_shield' : 'notice_need_tickets_first'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: shielded ? 'Швы /tdd спасли! Сначала /to-tickets!' : 'Сначала нарежь граф через /to-tickets!',
+        bark: msg(shielded ? 'bark_need_tickets_first_shield' : 'bark_need_tickets_first'),
       });
       checkLossCause(S);
       return;
@@ -5388,7 +6579,7 @@ function applyAction(S, act) {
 
     const risk = getReviewRisk(S, id);
     const risky = S.contextK + cost > getEffectiveSmartMax(S);
-    pushStackBlock(S, { kind: 'subagent', label: 'Координация /implement-spec', tokensK: cost, noise: false });
+    pushStackBlock(S, { kind: 'subagent', msgKey: 'stack_implement_spec', tokensK: cost, noise: false });
 
     if (risk > 0 && deterministicFloat(S.seed, S.stage, S.turn, S.contextK) < risk / 100) {
       openReviewDefectChoice(S, id, {
@@ -5414,32 +6605,28 @@ function applyAction(S, act) {
 
   if (id === 'implement') {
     if (m.multiTicket && !m.ticketsDone) {
-      pushStackBlock(S, { kind: 'noise', label: 'Код без тикетов', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_code_no_tickets', tokensK: cost, noise: true });
       const { dmg, shielded } = resolveBuildFailureDamage(S, 16, id);
       S.repoHealth = clamp(S.repoHealth - dmg, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'needSpecAndTickets', shielded ? 'НУЖНЫ ТИКЕТЫ · ШВЫ /tdd!' : 'НУЖНЫ СПЕКА И ТИКЕТЫ!', {
-        consequence: shielded
-          ? 'Сборка без тикетов сорвалась, но «Швы /tdd» уберегли Здоровье репо! Оформи SPEC.md и граф срезов.'
-          : 'Крупную задачу нельзя собирать вслепую — оформи SPEC.md и граф срезов на Полке.',
+      recordOutcome(S, id, false, 'needSpecAndTickets', msg(shielded ? 'stamp_need_spec_and_tickets_shield' : 'stamp_need_spec_and_tickets'), {
+        consequence: msg(shielded ? 'notice_need_spec_and_tickets_shield' : 'notice_need_spec_and_tickets'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: shielded ? 'Швы /tdd спасли! Сначала /to-spec!' : 'Сначала /to-spec и /to-tickets!',
+        bark: msg(shielded ? 'bark_need_spec_and_tickets_shield' : 'bark_need_spec_and_tickets'),
       });
       checkLossCause(S);
       return;
     }
 
     if (m.multiTicket && m.implementDirtyInWindow) {
-      pushStackBlock(S, { kind: 'noise', label: 'Хвост прошлого тикета', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_dirty_ticket', tokensK: cost, noise: true });
       const { dmg, shielded } = resolveBuildFailureDamage(S, 14, id);
       S.repoHealth = clamp(S.repoHealth - dmg, 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'needClearBetweenTickets', shielded ? 'НУЖЕН /clear · ШВЫ /tdd!' : 'ОЧИСТИ СТЕК МЕЖДУ ТИКЕТАМИ!', {
-        consequence: shielded
-          ? 'Старый срез сорвал сборку, но «Швы /tdd» уберегли Здоровье репо! Очисти Стек через /clear между тикетами.'
-          : 'Между одиночными прогонами /implement нужно очищать Стек через /clear, иначе старый срез мешает новому.',
+      recordOutcome(S, id, false, 'needClearBetweenTickets', msg(shielded ? 'stamp_need_clear_between_tickets_shield' : 'stamp_need_clear_between_tickets'), {
+        consequence: msg(shielded ? 'notice_need_clear_between_tickets_shield' : 'notice_need_clear_between_tickets'),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: shielded ? 'Швы /tdd спасли! Жми /clear!' : 'Между тикетами жми /clear!',
+        bark: msg(shielded ? 'bark_need_clear_between_tickets_shield' : 'bark_need_clear_between_tickets'),
       });
       checkLossCause(S);
       return;
@@ -5447,7 +6634,7 @@ function applyAction(S, act) {
 
     const risk = getReviewRisk(S, id);
     const risky = S.contextK + cost > getEffectiveSmartMax(S);
-    pushStackBlock(S, { kind: 'task', label: 'Сборка /implement', tokensK: cost, noise: false });
+    pushStackBlock(S, { kind: 'task', msgKey: 'stack_implement', tokensK: cost, noise: false });
 
     const ticketOnly = Boolean(m.multiTicket && m.ticketsRemaining > 1);
     if (risk > 0 && deterministicFloat(S.seed, S.stage, S.turn, S.contextK) < risk / 100) {
@@ -5478,31 +6665,41 @@ function openReviewDefectChoice(S, actionId, sourceMeta) {
   const isStandards = classifyReviewDefect(S) === 'standards';
   const template = isStandards ? MID_STAGE_EVENTS.review_defect_standards : MID_STAGE_EVENTS.review_defect_spec;
   const fixHours = S.hoursLeft >= 2 && m.windowCompacted ? 2 : 1;
-  const hoursWord = formatHours(fixHours);
-  const dynamicText = isStandards
-    ? `Ревью [Standards] нашло разнобой имён и контрактов. Потратишь ${hoursWord} на фикс или пушишь с уроном репо?`
-    : `Ревью [Spec] поймало забытый крайний случай в мутном окне. Потратишь ${hoursWord} на фикс или пушишь с уроном репо?`;
+  const titleKey = isStandards ? 'review_defect_standards_title' : 'review_defect_spec_title';
+  const textKey = isStandards ? 'review_defect_standards_text' : 'review_defect_spec_text';
+  const textParams = { hours: { unit: 'hour', n: fixHours } };
+  const barkKey = isStandards ? 'review_defect_standards_bark' : 'review_defect_spec_bark';
 
   m.pendingReviewChoice = {
     id: 'review_defect',
     vector: template.vector,
-    title: template.title,
+    titleKey,
     speaker: template.speaker,
     emotion: template.emotion,
-    text: dynamicText,
-    bark: template.bark,
+    textKey,
+    textParams,
+    barkKey,
     fixHours,
     pushDamage: 16,
     sourceAction: actionId,
     sourceMeta,
   };
-  m.activeMidEvent = { ...clone(template), text: dynamicText };
-
-  recordOutcome(S, actionId, true, 'reviewDefectChoice', `РЕВЬЮ [${template.vector.toUpperCase()}]!`, {
-    consequence: dynamicText,
+  m.activeMidEvent = {
+    id: template.id,
+    vector: template.vector,
     speaker: template.speaker,
     emotion: template.emotion,
-    bark: template.bark,
+    titleKey,
+    textKey,
+    textParams,
+    barkKey,
+  };
+
+  recordOutcome(S, actionId, true, 'reviewDefectChoice', msg('stamp_review_defect', { vector: template.vector.toUpperCase() }), {
+    consequence: msg(textKey, textParams),
+    speaker: template.speaker,
+    emotion: template.emotion,
+    bark: msg(barkKey),
     cascade: ['code-review'],
   });
 }
@@ -5520,11 +6717,11 @@ function finishPendingBuild(S, actionId, meta, { reviewClean = true, fixedReview
       if (noiseIdx >= 0) S.stack.splice(noiseIdx, 1);
     }
     const doneNum = m.ticketsTotal - m.ticketsRemaining;
-    recordOutcome(S, actionId, true, 'ticketDoneMoreLeft', overrideStamp || `ТИКЕТ ${doneNum}/${m.ticketsTotal} ГОТОВ!`, {
-      consequence: `Срез ${doneNum} из ${m.ticketsTotal} прошёл TDD и ревью. Очисти Стек через /clear перед следующим тикетом.`,
+    recordOutcome(S, actionId, true, 'ticketDoneMoreLeft', overrideStamp || msg('stamp_ticket_done', { done: doneNum, total: m.ticketsTotal }), {
+      consequence: msg('notice_ticket_done', { done: doneNum, total: m.ticketsTotal }),
       speaker: 'bot',
       emotion: 'smart',
-      bark: `Срез ${doneNum}/${m.ticketsTotal} зелёный — жми /clear!`,
+      bark: msg('bark_ticket_done', { done: doneNum, total: m.ticketsTotal }),
       cascade: ['tdd', 'code-review'],
       subagents: 1,
     });
@@ -5549,21 +6746,19 @@ function triggerTacticalTornado(S, actionId, attemptedCost) {
   const { dmg, shielded } = resolveBuildFailureDamage(S, 20, actionId);
 
   S.repoHealth = clamp(S.repoHealth - dmg, 0, S.maxRepoHealth);
-  const junkLabel = TORNADO_JUNK_LABELS[(S.turn + S.trail.tornadoHits) % TORNADO_JUNK_LABELS.length];
+  const junkIdx = (S.turn + S.trail.tornadoHits) % TORNADO_JUNK_LABELS.length;
   pushStackBlock(S, {
     kind: 'tornado',
-    label: junkLabel,
+    msgKey: `stack_tornado_${junkIdx}`,
     tokensK: Math.min(attemptedCost, Math.max(10, ZONE_THRESHOLDS.HARD_CAP - S.contextK)),
     noise: true,
   });
   trimStackToCap(S, ZONE_THRESHOLDS.HARD_CAP);
-  recordOutcome(S, actionId, false, 'tacticalTornado', shielded ? 'ТОРНАДО · ШВЫ /tdd СПАСЛИ!' : 'ТАКТИЧЕСКИЙ ТОРНАДО!', {
-    consequence: shielded
-      ? 'Стек пробил 145k, но «Швы /tdd» уберегли Здоровье репо! Очисти Стек через /clear или /compact.'
-      : 'Стек пробил 145k — Бот забыл ограничения и насыпал мусора в репо. Очисти через /clear или сожми /compact!',
+  recordOutcome(S, actionId, false, 'tacticalTornado', msg(shielded ? 'stamp_tactical_tornado_shield' : 'stamp_tactical_tornado'), {
+    consequence: msg(shielded ? 'notice_tactical_tornado_shield' : 'notice_tactical_tornado'),
     speaker: shielded ? 'matt' : 'bot',
     emotion: shielded ? 'approve' : 'tornado',
-    bark: shielded ? 'Швы /tdd удержали репо!' : 'ААА! Забыл спеку, переписал пол-репо!',
+    bark: msg(shielded ? 'synergy_tdd_seams_bark' : 'bark_tactical_tornado'),
     overflow: true,
     tornado: true,
   });
@@ -5574,90 +6769,90 @@ function firstBlocker(m) {
   if (m.backlogChaos && !m.triaged) {
     return {
       notice: 'needTriage',
-      stamp: 'НУЖЕН /triage!',
+      stampKey: 'stamp_need_triage',
       dmg: 14,
       speaker: 'matt',
       emotion: 'skeptic',
-      bark: 'Сначала разбери завал через /triage!',
-      consequence: 'Чужие тикеты сырые и без критериев — отбери готовый через /triage.',
+      barkKey: 'bark_need_triage',
+      consequenceKey: 'notice_need_triage',
     };
   }
   if (m.bugActive && !m.bugFixed) {
     return {
       notice: 'needDiagnose',
-      stamp: 'ВСЛЕПУЮ БЕЗ RED-ЦИКЛА!',
+      stampKey: 'stamp_need_diagnose',
       dmg: 16,
       speaker: 'bot',
       emotion: 'strained',
-      bark: 'Без воспроизведения я только гадаю!',
-      consequence: 'Плавающий баг нельзя чинить наугад — пройди полный цикл /diagnosing-bugs в одном окне.',
+      barkKey: 'bark_need_diagnose',
+      consequenceKey: 'notice_need_diagnose',
     };
   }
   if (m.externalUnknown && !m.researched) {
     return {
       notice: 'needResearch',
-      stamp: 'НУЖЕН /research!',
+      stampKey: 'stamp_need_research',
       dmg: 16,
       speaker: 'bot',
       emotion: 'strained',
-      bark: 'Я не знаю этот API — нужен /research!',
-      consequence: 'Внешний API неизвестен — вынеси разведку доки в фон через /research (+8k).',
+      barkKey: 'bark_need_research_bot',
+      consequenceKey: 'notice_need_research',
     };
   }
   if (m.stakeholderBlocked && !m.questionnaireDone) {
     return {
       notice: 'needQuestionnaire',
-      stamp: 'НУЖЕН /to-questionnaire!',
+      stampKey: 'stamp_need_questionnaire',
       dmg: 16,
       speaker: 'lena',
       emotion: 'skeptic',
-      bark: 'Без ответа коллег попадём мимо!',
-      consequence: 'Нужны ответы смежников — отправь /to-questionnaire вместо догадок.',
+      barkKey: 'bark_need_questionnaire',
+      consequenceKey: 'notice_need_questionnaire',
     };
   }
   if (m.epicScale && !m.wayfound) {
     return {
       notice: 'needWayfinder',
-      stamp: 'СЛИШКОМ КРУПНО!',
+      stampKey: 'stamp_need_wayfinder',
       dmg: 16,
       speaker: 'matt',
       emotion: 'skeptic',
-      bark: 'Разбей развилки картой /wayfinder!',
-      consequence: 'Эпик не влезает в одну спеку — составь карту /wayfinder и закрой развилки по одной.',
+      barkKey: 'bark_need_wayfinder',
+      consequenceKey: 'notice_need_wayfinder',
     };
   }
   if (!m.grilled) {
     return {
       notice: 'misalignment',
-      stamp: 'РАЗОШЛИСЬ ПО СМЫСЛУ!',
+      stampKey: 'stamp_misalignment',
       dmg: 18,
       cause: 'misalignment',
       speaker: 'lena',
       emotion: 'skeptic',
-      bark: 'Стоп, мы имели в виду совсем другое!',
-      consequence: 'Код пошёл без прожарки требований — сначала /grill-with-docs (на Полку) или /grill-me (в Стек).',
+      barkKey: 'bark_misalignment',
+      consequenceKey: 'notice_misalignment',
     };
   }
   if (m.uiFog && !m.prototyped) {
     return {
       notice: 'uiFogBlocked',
-      stamp: 'ТУМАН UI НЕ СНЯТ!',
+      stampKey: 'stamp_ui_fog_blocked',
       dmg: 14,
       speaker: 'lena',
       emotion: 'skeptic',
-      bark: 'Сначала проверь макет через /prototype!',
-      consequence: 'Интерфейс или логика ещё в тумане — уведи макет через /handoff → /prototype.',
+      barkKey: 'bark_ui_fog_blocked',
+      consequenceKey: 'notice_ui_fog_blocked',
     };
   }
   if (m.uiFog && !m.prototypeReturned) {
     return {
       notice: 'needHandoffBack',
-      stamp: 'ВЕРНИ ВЫВОДЫ /handoff!',
+      stampKey: 'stamp_need_handoff_back',
       dmg: 12,
       speaker: 'matt',
       emotion: 'explain',
-      bark: 'Перенеси выводы макета обратно!',
-      consequence: 'Макет готов на ветке prototype/, но выводы ещё не возвращены в главный поток через /handoff.',
+      barkKey: 'bark_need_handoff_back',
+      consequenceKey: 'notice_need_handoff_back',
     };
   }
   return null;
@@ -5751,7 +6946,45 @@ export function observe(S) {
   };
 }
 
-export function getViewModel(S) {
+function resolveDebriefCmd(actionId, loc, legacyFallback = '') {
+  if (!actionId) return legacyFallback;
+  const debriefKey = getLocaleEntry(loc, `debrief_cmd_${actionId}`);
+  if (typeof debriefKey === 'string') return debriefKey;
+  const actCmd = getLocaleEntry(loc, `act_${actionId}_cmd`);
+  if (typeof actCmd === 'string') return actCmd;
+  if (SKILLS[actionId] && SKILLS[actionId].cmd) return SKILLS[actionId].cmd;
+  return legacyFallback || String(actionId);
+}
+
+function formatDebriefEntries(rawLog, loc) {
+  if (!Array.isArray(rawLog)) return [];
+  return rawLog.map((e) => {
+    if (!e || typeof e !== 'object') {
+      return {
+        action: '',
+        actionCmd: typeof e === 'string' ? e : '',
+        ok: false,
+        notice: '',
+        rec: '',
+        recCmd: '',
+        rolledBack: false,
+      };
+    }
+    const legacyLabel = typeof e.label === 'string' ? e.label : '';
+    return {
+      action: e.action || '',
+      actionCmd: resolveDebriefCmd(e.action, loc, legacyLabel),
+      ok: Boolean(e.ok),
+      notice: e.notice || '',
+      rec: e.rec || '',
+      recCmd: e.rec ? resolveDebriefCmd(e.rec, loc, '') : '',
+      rolledBack: Boolean(e.rolledBack),
+    };
+  });
+}
+
+export function getViewModel(S, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const m = S.mission;
   const actMeta = ACTS.find((a) => a.act === m.act) || ACTS[0];
   const playedSet = new Set(Array.isArray(S.playedSkills) ? S.playedSkills : []);
@@ -5762,20 +6995,36 @@ export function getViewModel(S) {
     const meta = SKILLS[id] || { id, cmd: id, shortCmd: id, label: id, group: 'skill', suit: 'flow', modelInvoked: false };
     const introLvl = SKILL_INTRO_STAGE[id];
     const isNew = Boolean(!hideBadges && !(S.run && S.run.active) && introLvl === m.num && !playedSet.has(id));
-    let dynamicLabel = meta.label;
+    const cmdEntry = getLocaleEntry(loc, `act_${id}_cmd`);
+    const shortEntry = getLocaleEntry(loc, `act_${id}_short`);
+    const labelEntry = getLocaleEntry(loc, `act_${id}_ru`);
+    const whenEntry = getLocaleEntry(loc, `learn_${id}_when`);
+    const notEntry = getLocaleEntry(loc, `learn_${id}_not`);
+    let dynamicLabel = typeof labelEntry === 'string' ? labelEntry : meta.label;
     if (id === 'wayfinder' && S.shelf && S.shelf.wayfinderMap && !m.wayfound) {
       const wf = S.shelf.wayfinderMap;
-      dynamicLabel = `Закрыть развилку (${Math.min(wf.total, wf.resolved + 1)}/${wf.total})`;
+      dynamicLabel = i18nT(loc, 'wayfinderCloseBranch', {
+        cur: Math.min(wf.total, wf.resolved + 1),
+        total: wf.total,
+      });
     }
+    const resolvedCmd = typeof cmdEntry === 'string' ? cmdEntry : meta.cmd;
+    const resolvedShortCmd = typeof shortEntry === 'string'
+      ? shortEntry
+      : (meta.shortCmd && meta.shortCmd.startsWith('/') ? meta.shortCmd : resolvedCmd);
     const isRetroPick = id === 'retro-a' || id === 'retro-b' || id === 'retro-c' || id === 'retro-log';
     return {
       ...meta,
+      cmd: resolvedCmd,
+      shortCmd: resolvedShortCmd,
       label: dynamicLabel,
+      when: typeof whenEntry === 'string' ? whenEntry : (meta.when || ''),
+      notWhen: typeof notEntry === 'string' ? notEntry : (meta.notWhen || ''),
       tokenCost: tokenCost(S, id),
       hourCost: hourCost(S, id),
       reviewRisk: getReviewRisk(S, id),
       isNew,
-      readinessBadge: getCardReadinessBadge(S, id),
+      readinessBadge: getCardReadinessBadge(S, id, loc),
       idle: id === 'wait',
       replaceSlotCount: isRetroPick ? retroSlotCount : 0,
       ...extra,
@@ -5798,38 +7047,70 @@ export function getViewModel(S) {
       return describeAction(sid, { slotIndex: idx, unaffordable: !legalSet.has(sid) });
     });
 
-  const rankObj = computeRank(S);
+  const baseZone = S.zone || getContextZoneCore(S.contextK, S.smartZoneLimit || ZONE_THRESHOLDS.SMART_MAX);
+  const localizedZone = {
+    ...baseZone,
+    label: i18nT(loc, baseZone.id === 'smart' ? 'zoneSmart' : baseZone.id === 'risk' ? 'zoneRisk' : 'zoneDumb'),
+    shortLabel: i18nT(loc, baseZone.id === 'smart' ? 'zoneShortSmart' : baseZone.id === 'risk' ? 'zoneShortRisk' : 'zoneShortDumb'),
+  };
+  const isBossActive = Boolean(S.boss && S.boss.active);
+  const baseShift = S.shiftMeta || { id: computeShiftId(S) };
+  const localizedShift = isBossActive
+    ? {
+        ...baseShift,
+        label: i18nT(loc, 'boss_shift_label'),
+        subtitle: i18nT(loc, 'boss_shift_sub'),
+      }
+    : {
+        ...baseShift,
+        label: i18nT(loc, baseShift.id === 'night' ? 'shiftNight' : 'shiftDay'),
+        subtitle: i18nT(loc, baseShift.id === 'night' ? 'shiftNightSub' : 'shiftDaySub'),
+      };
+
+  const rankObj = computeRank(S, loc);
   const denisHack = getAvailableDenisHack(S);
   const maxRetroSlots = getMaxRetroSlots(S);
   const isBossHardcore = Boolean(S.settings && S.settings.hideBadgesFromAct1);
   const hardcoreQualified = Boolean(S.hardcoreQualified && isBossHardcore);
+  const bossFeedback = isBossActive && S.boss.feedback ? {
+    stamp: resolveBossMessage(S.boss.feedback.stampKey, S.boss.feedback.stampParams, loc, S.lastStamp),
+    consequence: resolveBossMessage(S.boss.feedback.consequenceKey, S.boss.feedback.consequenceParams, loc, S.lastConsequence),
+    bark: S.boss.feedback.barkKey
+      ? {
+          speaker: S.boss.feedback.speaker || 'matt',
+          emotion: S.boss.feedback.emotion || 'boss',
+          text: resolveBossMessage(S.boss.feedback.barkKey, S.boss.feedback.barkParams, loc),
+        }
+      : S.lastBark,
+  } : null;
 
   return {
+    locale: loc,
     status: status(S),
     rank: rankObj,
-    persona: S.persona || PERSONAS[0],
+    persona: localizePersona(S.persona || PERSONAS[0], loc),
     maxRetroSlots,
-    denisHack: denisHack ? clone(denisHack) : null,
-    epilogueTeamFates: S.epilogue ? (EPILOGUE_TEAM_FATES[S.epilogue.id] || EPILOGUE_TEAM_FATES.architect) : null,
+    denisHack: denisHack ? localizeDenisHack(denisHack, loc) : null,
+    epilogueTeamFates: localizeEpilogueTeamFates(S.epilogue, loc),
     resources: {
       contextK: S.contextK,
       smartMax: S.smartZoneLimit || ZONE_THRESHOLDS.SMART_MAX,
       riskMax: ZONE_THRESHOLDS.RISK_MAX,
       debtTaxK: getDebtTaxK(S),
-      zone: S.zone,
+      zone: localizedZone,
       repoHealth: S.repoHealth,
       maxRepoHealth: S.maxRepoHealth,
       hoursLeft: S.hoursLeft,
       hoursLimit: S.hoursLimit,
-      hoursLabel: formatHours(S.hoursLeft),
+      hoursLabel: formatUnit(loc, 'hour', S.hoursLeft),
       tokensLabel: formatTokens(S.contextK),
     },
-    shift: S.shiftMeta,
+    shift: localizedShift,
     campaign: {
       act: m.act,
-      actTitle: actMeta.title,
-      actSubtitle: actMeta.subtitle,
-      day: m.day,
+      actTitle: i18nT(loc, `act_${actMeta.id}_title`),
+      actSubtitle: i18nT(loc, `act_${actMeta.id}_subtitle`),
+      day: resolveMissionDay(m, loc),
       stageNum: (S.daily && S.daily.active) ? Math.min(S.stagesCleared + 1, S.totalStages) : Math.min(m.num, S.campaignTotal || m.num),
       totalStages: S.totalStages,
       stagesCleared: S.stagesCleared,
@@ -5839,8 +7120,8 @@ export function getViewModel(S) {
       hideBadgesFromAct1: Boolean(S.settings && S.settings.hideBadgesFromAct1),
       hardcoreQualified,
       playedSkills: Array.isArray(S.playedSkills) ? S.playedSkills.slice() : [],
-      activeStrip: S.activeStrip,
-      epilogue: S.epilogue,
+      activeStrip: localizeComicStrip(S.activeStrip, loc),
+      epilogue: localizeEpilogue(S.epilogue, loc),
       score: S.score,
     },
     run: {
@@ -5850,47 +7131,54 @@ export function getViewModel(S) {
       day: S.run ? S.run.day : 0,
       overtimeDay: S.run ? S.run.overtimeDay : 0,
       isOvertime: Boolean(S.run && S.run.isOvertime),
-      mapDays: S.run ? clone(S.run.mapDays) : [],
-      currentChoices: S.run && S.run.phase === 'map' ? clone(S.run.currentChoices) : [],
-      completedNodes: S.run ? clone(S.run.completedNodes) : [],
+      mapDays: S.run ? (S.run.mapDays || []).map((d) => localizeRunMapDay(d, loc)) : [],
+      currentChoices: S.run && S.run.phase === 'map' ? (S.run.currentChoices || []).map((n) => localizeRunNode(n, loc)) : [],
+      completedNodes: S.run ? (S.run.completedNodes || []).map((c) => localizeCompletedNode(c, loc)) : [],
       record: S.run && S.run.record ? clone(S.run.record) : null,
     },
     daily: {
       active: Boolean(S.daily && S.daily.active),
       dateStr: S.daily ? S.daily.dateStr : '',
       dayNumber: S.daily ? S.daily.dayNumber : 0,
-      modifier: S.daily && S.daily.modifier ? clone(S.daily.modifier) : null,
+      modifier: S.daily && S.daily.modifier ? localizeDailyModifier(S.daily.modifier, loc) : null,
       stageNum: S.daily && S.daily.active ? Math.min(S.stagesCleared + 1, S.totalStages) : 0,
       stagesCleared: S.stagesCleared,
       totalStages: S.totalStages,
       peakContextK: S.peakTokens,
       tornadoCount: (S.trail && S.trail.tornadoHits) || 0,
       moveStrip: formatDailyMoveStrip(S),
-      shareText: S.daily && S.daily.active ? buildDailyShareText(S) : '',
+      shareText: S.daily && S.daily.active ? buildDailyShareText(S, '', loc) : '',
     },
-    boss: S.boss && S.boss.active ? {
+    boss: isBossActive ? {
       ...clone(S.boss),
       hideSpoilerBadges: isBossHardcore,
       hardcoreQualified,
-      certificateJson: S.boss.bossHp <= 0 ? buildBossCertificateJson(S) : '',
-      currentAttack: (() => {
-        const atk = clone(S.boss.currentAttack);
-        if (isBossHardcore && atk && atk.isFeint) {
-          atk.name = 'СРОЧНЫЙ PR В 17:58';
-          atk.telegraph = 'Срочная сборка на 1200 строк без спеки… стоп, а в трекере вообще есть тикет?!';
-        }
-        return atk;
-      })(),
+      certificateJson: S.boss.bossHp <= 0 ? buildBossCertificateJson(S, loc) : '',
+      taunt: S.boss.tauntKey
+        ? resolveBossMessage(S.boss.tauntKey, S.boss.tauntParams, loc)
+        : (S.boss.taunt || ''),
+      lastExchange: S.boss.lastExchange
+        ? {
+            ...clone(S.boss.lastExchange),
+            callout: S.boss.lastExchange.calloutKey
+              ? resolveBossMessage(S.boss.lastExchange.calloutKey, S.boss.lastExchange.calloutParams, loc)
+              : (S.boss.lastExchange.callout || ''),
+          }
+        : null,
+      currentAttack: localizeBossAttack(
+        S.boss.currentAttack || BOSS_ATTACKS.find((a) => a.id === S.boss.currentAttackId),
+        loc,
+        { hideSpoilerBadges: isBossHardcore },
+      ),
       moves: (() => {
         const list = ['boss_clear', 'boss_wait_what', 'boss_grill', 'boss_subagent', 'boss_wizard', 'boss_guard', 'boss_vibecode'];
         if (S.boss.superCharge >= 100) list.push('boss_super');
         return list.map((id) => {
-          const base = BOSS_MOVES[id];
           const disguised = Boolean(id === 'boss_vibecode' && S.boss.vibecodeDisguised);
+          const localized = localizeBossMove(id, loc, { disguised });
+          if (!localized) return null;
           return {
-            ...base,
-            label: disguised ? '⚡ Авто-контр* (0 КД!)' : base.label,
-            sub: disguised ? 'Мгновенно отбивает любую атаку* (Red-Team)' : base.sub,
+            ...localized,
             disguised,
             phaseLocked: Boolean(id === 'boss_wizard' && S.boss.phase < 2),
             locked: Boolean((S.boss.lockedMoveId && S.boss.lockedMoveId === id) || (id === 'boss_wizard' && S.boss.phase < 2)),
@@ -5898,55 +7186,97 @@ export function getViewModel(S) {
         }).filter(Boolean);
       })(),
     } : { active: false },
-    tomorrowPlan: status(S) === 'won' ? buildTomorrowPlan(S) : null,
-    stack: Array.isArray(S.stack) ? S.stack.slice() : [],
-    shelf: getShelfItems(S),
-    synergies: getActiveSynergies(S),
+    tomorrowPlan: status(S) === 'won' ? buildTomorrowPlan(S, loc) : null,
+    stack: (Array.isArray(S.stack) ? S.stack : []).map((b) => ({
+      ...b,
+      label: resolveStackBlockLabel(b, loc, m ? m.scenarioId : null),
+    })),
+    shelf: getShelfItems(S, loc),
+    synergies: getActiveSynergies(S, loc),
     trail: { ...(S.trail || {}) },
     mission: {
       id: m.kind,
       scenarioId: m.scenarioId,
-      title: m.title,
+      title: resolveMissionTitle(m, loc),
       domain: m.domain,
-      domainLabel: m.domainLabel,
-      intro: m.intro,
+      domainLabel: resolveMissionDomainLabel(m, loc),
+      intro: resolveMissionIntro(m, loc),
       tutorial: m.tutorial,
       tutorialShieldUsed: Boolean(m.tutorialShieldUsed),
       multiTicket: m.multiTicket,
       bugOnly: Boolean(m.bugOnly),
       publishPr: m.publishPr,
-      caprice: m.caprice ? clone(m.caprice) : null,
+      caprice: m.caprice ? localizeCaprice(m.caprice, loc) : null,
       capriceDone: Boolean(m.capriceDone),
-      complications: (m.complications || []).slice(),
-      trailEffects: (m.trailEffects || []).slice(),
-      activeMidEvent: m.activeMidEvent ? clone(m.activeMidEvent) : null,
-      pendingReviewChoice: m.pendingReviewChoice ? clone(m.pendingReviewChoice) : null,
-      activeSymptoms: S.showSymptomBadges ? getActiveSymptoms(S) : [],
-      allSymptoms: getActiveSymptoms(S),
+      complications: (m.complications || []).map((c) => ({
+        ...c,
+        label: c.labelKey
+          ? i18nT(loc, c.labelKey)
+          : (c.id && COMPLICATION_IDS.has(c.id) ? i18nT(loc, `comp_${c.id}_label`) : (c.label || '')),
+      })),
+      trailEffects: (m.trailEffects || []).map((tr) => resolveTrailEffect(tr, loc)).filter(Boolean),
+      activeMidEvent: resolveMidEventForView(m.activeMidEvent, loc),
+      pendingReviewChoice: resolveMidEventForView(m.pendingReviewChoice, loc),
+      activeSymptoms: S.showSymptomBadges ? getActiveSymptoms(S, loc) : [],
+      allSymptoms: getActiveSymptoms(S, loc),
       prepProgress: getStagePrepProgress(S),
-      activeDilemmas: getActiveDilemmas(S),
+      activeDilemmas: getActiveDilemmas(S, loc),
       retroWindow: m.retroWindow,
       retroCleared: m.retroCleared,
-      retroChoices: (m.retroChoices || []).map((cid) => RETRO_UPGRADES.find((u) => u.id === cid)).filter(Boolean),
+      retroChoices: (m.retroChoices || []).map((cid) => localizeRetroChip(RETRO_UPGRADES.find((u) => u.id === cid), loc)).filter(Boolean),
       ticketsTotal: m.ticketsTotal,
       ticketsRemaining: m.ticketsRemaining,
     },
     bot: {
       emotion: S.botEmotion,
-      tornadoActive: S.zone.id === 'dumb',
-      zone: S.zone,
+      tornadoActive: localizedZone.id === 'dumb',
+      zone: localizedZone,
     },
-    feedback: {
-      ok: S.ok,
-      notice: S.lastNotice,
-      stamp: S.lastStamp,
-      consequence: S.lastConsequence,
-      bark: S.lastBark,
-      cascade: Array.isArray(S.lastCascade) ? S.lastCascade.slice() : [],
-      rolledBack: S.rolledBack,
-      repeatMiss: S.repeatMiss,
-      cause: S.lastCause,
-    },
+    feedback: (() => {
+      const isLegacyOpening = (S.lastNotice === 'opening' || S.lastNotice === 'levelJumped')
+        && Boolean(m && m.scenarioId && SCENARIO_BY_ID.has(m.scenarioId));
+      const resolvedIntro = isLegacyOpening ? resolveMissionIntro(m, loc) : null;
+      const stamp = bossFeedback
+        ? bossFeedback.stamp
+        : (typeof S.lastStamp === 'string' && isLegacyOpening && /^ЭТАП\s+\d+$/i.test(S.lastStamp.trim())
+          ? i18nT(loc, 'stageStampShort', { n: m.num })
+          : resolveMsg(loc, S.lastStamp, ''));
+      const consequence = bossFeedback
+        ? bossFeedback.consequence
+        : (typeof S.lastConsequence === 'string' && isLegacyOpening && resolvedIntro
+          ? resolvedIntro.text
+          : resolveMsg(loc, S.lastConsequence, ''));
+      const bark = bossFeedback
+        ? bossFeedback.bark
+        : (S.lastBark && !S.lastBark.msgKey && typeof S.lastBark.text === 'string' && isLegacyOpening && resolvedIntro
+          ? { speaker: S.lastBark.speaker || resolvedIntro.speaker, emotion: S.lastBark.emotion || resolvedIntro.emotion, text: resolvedIntro.bark }
+          : resolveBark(loc, S.lastBark));
+      return {
+        ok: S.ok,
+        notice: S.lastNotice,
+        stamp,
+        consequence,
+        bark,
+        cascade: Array.isArray(S.lastCascade) ? S.lastCascade.slice() : [],
+        rolledBack: S.rolledBack,
+        repeatMiss: S.repeatMiss,
+        cause: S.lastCause,
+      };
+    })(),
+    debrief: (() => {
+      const isDailyMode = Boolean(S.daily && S.daily.active);
+      const isRunMode = Boolean(S.run && S.run.active);
+      const title = isDailyMode
+        ? i18nT(loc, 'debrief_title_daily', { cur: Math.min(S.stagesCleared + 1, S.totalStages), total: S.totalStages })
+        : isRunMode
+          ? i18nT(loc, 'debrief_title_run', { day: S.run.day })
+          : i18nT(loc, 'debriefTitle', { n: m ? m.num : 1 });
+      return {
+        title,
+        entries: formatDebriefEntries(S.levelLog, loc),
+        runEntries: formatDebriefEntries(S.runLog, loc),
+      };
+    })(),
     actions: {
       skills: rawActions.filter((a) => a.group === 'skill'),
       skillSlots,
@@ -6063,6 +7393,16 @@ export const GAME_RULES = {
   getDailyInfo,
   formatDailyMoveStrip,
   buildDailyShareText,
+  buildReleasePassData,
+  DUEL_PAYLOAD_VERSION,
+  createDuelPayload,
+  encodeDuelPayload,
+  decodeDuelPayload,
+  parseDuelFromSearch,
+  buildDuelUrl,
+  isDuelMatchingView,
+  buildDuelBannerData,
+  buildDuelVerdictData,
   buildTomorrowPlan,
   hasOpenWork,
   recommendAction,

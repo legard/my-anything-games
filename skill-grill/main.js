@@ -8,10 +8,21 @@ import GAME_RULES, {
   requestHint,
   setSettings,
   buildDailyShareText,
+  buildDuelBannerData,
+  buildDuelUrl as buildDuelChallengeUrl,
+  buildDuelVerdictData,
+  buildReleasePassData,
   buildAgentsMdSnippet,
+  isDuelMatchingView,
+  parseDuelFromSearch,
 } from './rules.js';
 import { ACTS, COMIC_STRIPS, STAGE_SLOTS, getDailyInfo, normalizeDailyDate } from './scenarios.js';
-import { CODEX_CATEGORIES, SKILL_CODEX, SKILL_FLAVOR, PHASE_BOUNDARY_TREE } from './codex.js';
+import {
+  getCodex,
+  getPhaseBoundaryTree,
+  getSkillFlavor,
+  buildTomorrowPlan,
+} from './codex.js';
 import {
   formatHours,
   formatChips,
@@ -19,7 +30,19 @@ import {
   formatMistakes,
   formatMoves,
   formatTokens,
+  formatUnit,
 } from './i18n/plural.js';
+import {
+  LANG_STORAGE_KEY,
+  SUPPORTED_LOCALES,
+  normalizeLocale,
+  resolveLocale,
+  saveLocalePreference,
+  loadLocale,
+  getLocalePack,
+  getLocaleEntry,
+  t as i18nT,
+} from './i18n/index.js';
 import { soundEngine } from './sound.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -36,6 +59,7 @@ const ui = {
   codexBtn: $('#codex-btn'),
   hintBtn: $('#hint-btn'),
   guideBtn: $('#guide-btn'),
+  localeBtn: $('#locale-btn'),
   pauseBtn: $('#pause'),
 
   missionBox: $('#mission-callout'),
@@ -141,8 +165,10 @@ const ui = {
   comicPrev: $('#comic-prev'),
   comicNext: $('#comic-next'),
   comicSkip: $('#comic-skip'),
+  comicLocaleBtn: $('#comic-locale-btn'),
 
   reviewChoiceModal: $('#review-choice-modal'),
+  reviewLocaleBtn: $('#review-locale-btn'),
   reviewChoicePortrait: $('#review-choice-portrait'),
   reviewVectorPill: $('#review-vector-pill'),
   reviewChoiceTitle: $('#review-choice-title'),
@@ -150,6 +176,7 @@ const ui = {
   reviewChoiceActions: $('#review-choice-actions'),
 
   overtimeModal: $('#overtime-modal'),
+  overtimeLocaleBtn: $('#overtime-locale-btn'),
   overtimePortrait: $('#overtime-portrait'),
   overtimeSeal: $('#overtime-seal'),
   overtimeTitle: $('#overtime-title'),
@@ -159,6 +186,7 @@ const ui = {
   overtimeEnterBtn: $('#overtime-enter-btn'),
 
   end: $('#end'),
+  endLocaleBtn: $('#end-locale-btn'),
   endBodyScroll: $('#end-body-scroll'),
   endPortrait: $('#end-portrait'),
   endSeal: $('#end-seal'),
@@ -197,10 +225,12 @@ const ui = {
   toggleHideBadges: $('#toggle-hide-badges'),
   soundBtn: $('#sound'),
   musicBtn: $('#music'),
+  menuLocaleBtn: $('#menu-locale-btn'),
   resumeBtn: $('#resume'),
   menuTrophiesBtn: $('#menu-trophies'),
   menuGuideBtn: $('#menu-guide'),
   trophiesModal: $('#trophies-modal'),
+  trophiesLocaleBtn: $('#trophies-locale-btn'),
   trophiesClose: $('#trophies-close'),
   trophiesRewardsBar: $('#trophies-rewards-bar'),
   trophiesGrid: $('#trophies-grid'),
@@ -212,6 +242,7 @@ const ui = {
   resetBtn: $('#reset'),
 
   modesModal: $('#modes-modal'),
+  modesLocaleBtn: $('#modes-locale-btn'),
   modesClose: $('#modes-close'),
   modesGrid: $('#modes-grid'),
 
@@ -219,6 +250,7 @@ const ui = {
   codexClose: $('#codex-close'),
   codexDoneBtn: $('#codex-done-btn'),
   codexComicsBtn: $('#codex-comics-btn'),
+  codexLocaleBtn: $('#codex-locale-btn'),
   codexTabs: $('#codex-tabs'),
   codexShowAll: $('#codex-show-all'),
   codexGrid: $('#codex-grid'),
@@ -253,6 +285,7 @@ const ui = {
   panelSkills: $('#panel-skills'),
 
   tourOverlay: $('#tour-overlay'),
+  tourLocaleBtn: $('#tour-locale-btn'),
   tourSpotlight: $('#tour-spotlight'),
   tourCard: $('#tour-card'),
   tourPortrait: $('#tour-portrait'),
@@ -544,23 +577,6 @@ let mobileShelfExpanded = false;
 let pendingRetroReplaceChoice = null;
 let lastWasMobileViewport = window.innerWidth <= 780;
 
-function isDuelMatchingView(duel, view) {
-  if (!duel || !view) return false;
-  if (duel.mode === 'daily') {
-    return Boolean(view.daily && view.daily.active && view.daily.dateStr === normalizeDailyDate(duel.date));
-  }
-  if (duel.mode === 'run') {
-    const viewPersonaId = (view.persona && view.persona.id) || 'default';
-    return Boolean(
-      view.run
-      && view.run.active
-      && Number(view.run.seed) === Number(duel.seed)
-      && viewPersonaId === (duel.personaId || 'default')
-    );
-  }
-  return false;
-}
-
 function tgHaptic(kind = 'light') {
   const hf = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.HapticFeedback;
   if (!hf) return;
@@ -590,82 +606,91 @@ function isPersonaUnlocked(p) {
   return p.unlockTrophy ? hasTrophy(p.unlockTrophy) : true;
 }
 
-function encodeChallengeB64(obj) {
-  try {
-    const json = JSON.stringify(obj);
-    return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  } catch {
-    return '';
-  }
-}
-
-function decodeChallengeB64(raw) {
-  if (!raw || typeof raw !== 'string') return null;
-  try {
-    const pad = raw.replace(/-/g, '+').replace(/_/g, '/');
-    const json = decodeURIComponent(escape(atob(pad)));
-    const obj = JSON.parse(json);
-    if (!obj || typeof obj !== 'object') return null;
-    if (obj.mode === 'daily') {
-      const normDate = normalizeDailyDate(obj.date);
-      if (!normDate) return null;
-      return {
-        mode: 'daily',
-        date: normDate,
-        dayNumber: Math.max(1, Math.round(Number(obj.dayNumber) || getDailyInfo(normDate).dayNumber)),
-        score: Math.max(0, Math.round(Number(obj.score) || 0)),
-        rank: typeof obj.rank === 'string' && obj.rank.length <= 2 ? obj.rank : 'A',
-        hp: Math.max(0, Math.min(100, Math.round(Number(obj.hp) || 0))),
-        moves: Math.max(0, Math.round(Number(obj.moves) || 0)),
-      };
-    }
-    if (obj.mode === 'run') {
-      const seedNum = (Number(obj.seed) >>> 0);
-      if (!Number.isFinite(Number(obj.seed)) || seedNum <= 0) return null;
-      const pid = typeof obj.personaId === 'string' ? obj.personaId : 'default';
-      if (!PERSONAS.some((p) => p.id === pid)) return null;
-      return {
-        mode: 'run',
-        seed: seedNum,
-        personaId: pid,
-        days: Math.max(0, Math.round(Number(obj.days) || 0)),
-        score: Math.max(0, Math.round(Number(obj.score) || 0)),
-        rank: typeof obj.rank === 'string' && obj.rank.length <= 2 ? obj.rank : 'A',
-        hp: Math.max(0, Math.min(100, Math.round(Number(obj.hp) || 0))),
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 function buildDuelUrl(view) {
   const base = `${location.origin}${location.pathname}`;
-  const isDaily = Boolean(view.daily && view.daily.active);
-  const isRun = Boolean(view.run && view.run.active);
-  if (!isDaily && !isRun) return `${base}?mode=boss`;
-  const payload = isDaily
-    ? {
-      mode: 'daily',
-      date: view.daily.dateStr,
-      dayNumber: view.daily.dayNumber,
-      score: view.rank ? view.rank.score : view.campaign.score,
-      rank: view.rank ? view.rank.rank : 'A',
-      hp: view.resources.repoHealth,
-      moves: (kernel.S && kernel.S.turn) || 0,
+  return buildDuelChallengeUrl(view, base, { moves: (kernel.S && kernel.S.turn) || 0 });
+}
+
+function fitCanvasText(ctx, text, maxWidth, { weight = 700, maxSize = 24, minSize = 12, family = 'system-ui, sans-serif' } = {}) {
+  const str = String(text || '');
+  let size = maxSize;
+  while (size > minSize) {
+    ctx.font = `${weight} ${size}px ${family}`;
+    if (ctx.measureText(str).width <= maxWidth) break;
+    size -= 1;
+  }
+  ctx.font = `${weight} ${size}px ${family}`;
+  if (ctx.measureText(str).width <= maxWidth) return str;
+  const ellipsis = '…';
+  let trimmed = str;
+  while (trimmed.length > 1 && ctx.measureText(trimmed + ellipsis).width > maxWidth) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return `${trimmed.trimEnd()}${ellipsis}`;
+}
+
+function wrapCanvasText(ctx, text, maxWidth, maxLines = 2) {
+  const str = String(text || '').trim();
+  if (!str) return [''];
+  if (ctx.measureText(str).width <= maxWidth) return [str];
+
+  const words = str.split(/\s+/);
+  const lines = [];
+  let current = '';
+
+  const pushTruncated = (line) => {
+    let out = line;
+    while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) {
+      out = out.slice(0, -1);
     }
-    : {
-      mode: 'run',
-      seed: view.run.seed,
-      personaId: (view.persona && view.persona.id) || 'default',
-      days: (view.run.completedNodes || []).length,
-      score: view.rank ? view.rank.score : view.campaign.score,
-      rank: view.rank ? view.rank.rank : 'A',
-      hp: view.resources.repoHealth,
-    };
-  const b64 = encodeChallengeB64(payload);
-  return b64 ? `${base}?challenge=${b64}` : base;
+    lines.push(`${out.trimEnd()}…`);
+  };
+
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+      continue;
+    }
+    if (current) {
+      if (lines.length === maxLines - 1) {
+        pushTruncated(candidate);
+        return lines;
+      }
+      lines.push(current);
+      current = word;
+    } else {
+      // Single long unbroken token (e.g. emoji move strip)
+      if (lines.length === maxLines - 1) {
+        pushTruncated(word);
+        return lines;
+      }
+      let chunk = '';
+      let rest = word;
+      for (const ch of Array.from(word)) {
+        if (ctx.measureText(chunk + ch).width <= maxWidth) {
+          chunk += ch;
+        } else {
+          break;
+        }
+      }
+      if (!chunk) chunk = Array.from(word)[0] || '';
+      lines.push(chunk);
+      rest = word.slice(chunk.length);
+      current = rest;
+    }
+  }
+  if (current) {
+    if (lines.length >= maxLines) {
+      lines[maxLines - 1] = fitCanvasText(ctx, `${lines[maxLines - 1]} ${current}`, maxWidth);
+    } else if (ctx.measureText(current).width > maxWidth) {
+      pushTruncated(current);
+    } else {
+      lines.push(current);
+    }
+  }
+  return lines.slice(0, maxLines);
 }
 
 async function generateAndShareResultPng(view) {
@@ -675,7 +700,9 @@ async function generateAndShareResultPng(view) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return 'failed';
 
-  // Bold Comic «Papers, Please» pass card
+  const pass = buildReleasePassData(view, currentLocale);
+
+  // Bold Comic «Papers, Please» Release Pass card
   ctx.fillStyle = '#fff5d6';
   ctx.fillRect(0, 0, 760, 440);
   ctx.strokeStyle = '#1b1713';
@@ -683,22 +710,23 @@ async function generateAndShareResultPng(view) {
   ctx.strokeRect(12, 12, 736, 416);
 
   // Header strip
-  const isBoss = Boolean(view.boss && view.boss.active);
-  const isDaily = Boolean(view.daily && view.daily.active);
-  const isRun = Boolean(view.run && view.run.active);
-  ctx.fillStyle = isBoss ? '#842950' : (isDaily ? '#d96b1f' : (isRun ? '#20584d' : '#1b1713'));
+  ctx.fillStyle = pass.headerColor;
   ctx.fillRect(16, 16, 728, 72);
 
   ctx.fillStyle = '#ffe174';
-  ctx.font = '900 30px system-ui, -apple-system, sans-serif';
-  ctx.fillText('СКИЛЛ-ГРИЛЬ · ПРОПУСК РЕЛИЗА', 36, 62);
+  const headerText = fitCanvasText(ctx, pass.header, 688, {
+    weight: 900,
+    maxSize: 30,
+    minSize: 18,
+    family: 'system-ui, -apple-system, sans-serif',
+  });
+  ctx.fillText(headerText, 36, 62);
 
-  // Rank stamp (right side)
-  const rankLetter = isBoss ? 'KO' : ((view.rank && view.rank.rank) || 'A');
+  // Rank / KO stamp (right side)
   ctx.save();
   ctx.translate(648, 178);
   ctx.rotate(-0.14);
-  ctx.fillStyle = rankLetter === 'S' || rankLetter === 'KO' ? '#ffe174' : '#ffffff';
+  ctx.fillStyle = pass.stampHighlight ? '#ffe174' : '#ffffff';
   ctx.strokeStyle = '#842950';
   ctx.lineWidth = 6;
   ctx.fillRect(-62, -52, 124, 104);
@@ -706,61 +734,76 @@ async function generateAndShareResultPng(view) {
   ctx.fillStyle = '#842950';
   ctx.font = '900 54px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(rankLetter, 0, 14);
-  ctx.font = '800 13px monospace';
-  ctx.fillText(isBoss ? 'НОКАУТ' : 'РАНГ', 0, 38);
+  ctx.fillText(pass.stampValue, 0, 14);
+  const stampSub = fitCanvasText(ctx, pass.stampLabel, 110, {
+    weight: 800,
+    maxSize: 13,
+    minSize: 9,
+    family: 'monospace',
+  });
+  ctx.fillText(stampSub, 0, 38);
   ctx.restore();
 
-  // Headline & mode details
+  // Headline & metrics row (kept clear of tilted stamp at x≈578)
   ctx.textAlign = 'left';
   ctx.fillStyle = '#1b1713';
-  ctx.font = '900 28px system-ui, sans-serif';
-  const title = isBoss
-    ? 'НОКАУТ! Тёмный Мэтт повержен'
-    : isDaily
-      ? `Гриль дня #${view.daily.dayNumber} · ${view.daily.dateStr}`
-      : isRun
-        ? `Свободный забег · ${(view.run.completedNodes || []).length} дн. (Сид #${view.run.seed})`
-        : (view.campaign.epilogue ? view.campaign.epilogue.title : 'Неделя в проде!');
-  ctx.fillText(title.slice(0, 36), 36, 142);
+  const titleText = fitCanvasText(ctx, pass.title, 524, {
+    weight: 900,
+    maxSize: 28,
+    minSize: 18,
+    family: 'system-ui, -apple-system, sans-serif',
+  });
+  ctx.fillText(titleText, 36, 138);
 
-  ctx.font = '700 18px monospace';
   ctx.fillStyle = '#4a3d31';
-  const sub = isBoss
-    ? `Раундов: ${view.boss.round} · HP Бота: ${view.boss.playerHp}/100 · Комбо ×${view.boss.maxCombo}`
-    : isDaily
-      ? `Пик: ${view.daily.peakContextK}k · Торнадо: ${view.daily.tornadoCount} · Репо: ${view.resources.repoHealth}%`
-      : `Здоровье репо: ${view.resources.repoHealth}% · Очки: ${view.rank ? view.rank.score : view.campaign.score} · Торнадо: ${(view.trail && view.trail.tornadoHits) || 0}`;
-  ctx.fillText(sub, 36, 182);
+  const subText = fitCanvasText(ctx, pass.subtitle, 524, {
+    weight: 700,
+    maxSize: 18,
+    minSize: 12,
+    family: 'monospace',
+  });
+  ctx.fillText(subText, 36, 178);
 
-  // Move strip / fun badge
+  // Details block (wrapped cleanly inside 515x140 panel, zero overflow/clipping)
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#1b1713';
   ctx.lineWidth = 3;
-  ctx.fillRect(36, 214, 515, 118);
-  ctx.strokeRect(36, 214, 515, 118);
+  ctx.fillRect(36, 208, 515, 140);
+  ctx.strokeRect(36, 208, 515, 140);
+
+  ctx.font = '800 15px monospace';
+  const lines1 = wrapCanvasText(ctx, pass.detailsLine1, 483, 2);
+  const lines2 = wrapCanvasText(ctx, pass.detailsLine2, 483, 2);
+  const lineH = 22;
+  let cursorY = lines1.length + lines2.length <= 2 ? 256 : 240;
+
   ctx.fillStyle = '#1b1713';
-  ctx.font = '800 16px monospace';
-  const line1 = isBoss
-    ? (view.boss.vibecodeTriggered ? '🎲 Попался на Вайбкод* и всё равно выжил!' : '🛡 Не повёлся на Вайбкод* · Red-Team сдан')
-    : (isDaily ? `Ходы: ${view.daily.moveStrip || '🟢✅'}` : `Чипы Полки: ${(view.synergies || []).map((s) => s.name).slice(0, 3).join(', ') || 'Чистый стек'}`);
-  const line2 = isBoss
-    ? 'Вердикт: PROMOTED_TO_PROD · Автор Правил'
-    : `Стиль: ${view.campaign.epilogue ? view.campaign.epilogue.badge : ((view.persona && view.persona.name) || 'Инженер смены')}`;
-  ctx.fillText(line1.slice(0, 48), 52, 256);
+  for (const ln of lines1) {
+    ctx.fillText(ln, 52, cursorY);
+    cursorY += lineH;
+  }
+  cursorY += lines1.length + lines2.length <= 2 ? 16 : 12;
   ctx.fillStyle = '#20584d';
-  ctx.fillText(line2.slice(0, 48), 52, 294);
+  for (const ln of lines2) {
+    ctx.fillText(ln, 52, cursorY);
+    cursorY += lineH;
+  }
 
   ctx.fillStyle = '#6c5a4b';
-  ctx.font = '700 14px monospace';
-  ctx.fillText('Skill Grill · mattpocock/skills · Без бэкенда', 36, 396);
+  const footerText = fitCanvasText(ctx, pass.footer, 688, {
+    weight: 700,
+    maxSize: 14,
+    minSize: 11,
+    family: 'monospace',
+  });
+  ctx.fillText(footerText, 36, 396);
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) return 'failed';
-  const file = new File([blob], 'skill-grill-pass.png', { type: 'image/png' });
+  const file = new File([blob], pass.filename, { type: 'image/png' });
   if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
     try {
-      await navigator.share({ title: 'Скилл-Гриль', text: title, files: [file] });
+      await navigator.share({ title: pass.shareTitle, text: pass.shareText, files: [file] });
       return 'shared';
     } catch (err) {
       if (err && err.name === 'AbortError') return 'cancelled';
@@ -770,7 +813,7 @@ async function generateAndShareResultPng(view) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'skill-grill-pass.png';
+  a.download = pass.filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -829,6 +872,10 @@ window.addEventListener('storage', (e) => {
     for (const id of loadStringArray(SEEN_STRIPS_KEY, [])) seenStrips.add(id);
   } else if (e.key === UNLOCKED_STRIPS_KEY) {
     for (const id of loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open'])) unlockedStrips.add(id);
+  } else if (e.key === LANG_STORAGE_KEY && SUPPORTED_LOCALES.includes(e.newValue) && e.newValue !== currentLocale) {
+    if (!getExplicitUrlLocale()) {
+      switchLocale(e.newValue, { persist: false });
+    }
   } else if (e.key === META_KEY) {
     const fresh = loadMetaFromStorage();
     for (const n of fresh.clearedStages) clearedStages.add(n);
@@ -850,6 +897,8 @@ const G = kernel.api;
 window.__GA__ = G;
 window.__GA_READY__ = false;
 
+let currentLocale = resolveLocale();
+let userExplicitLocaleChoice = false;
 let dict = {};
 let activeModal = null; // null | 'pause' | 'guide' | 'levels' | 'comics' | 'debrief' | 'confirm'
 let pendingConfirm = null;
@@ -914,9 +963,123 @@ function withRetryQuery(url, attempt) {
 }
 
 function t(key, vars = {}) {
-  const raw = dict[key] ?? key;
-  if (typeof raw !== 'string') return key;
-  return raw.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+  return i18nT(currentLocale, key, vars);
+}
+
+function getExplicitUrlLocale() {
+  try {
+    return normalizeLocale(new URLSearchParams(location.search).get('lang'));
+  } catch {
+    return null;
+  }
+}
+
+function getLocaleSwitchButtons() {
+  return [
+    ui.localeBtn,
+    ui.menuLocaleBtn,
+    ui.codexLocaleBtn,
+    ui.comicLocaleBtn,
+    ui.reviewLocaleBtn,
+    ui.tourLocaleBtn,
+    ui.endLocaleBtn,
+    ui.modesLocaleBtn,
+    ui.trophiesLocaleBtn,
+    ui.overtimeLocaleBtn,
+  ].filter(Boolean);
+}
+
+function updateLocaleButtons() {
+  const nextLocale = currentLocale === 'ru' ? 'en' : 'ru';
+  for (const btn of getLocaleSwitchButtons()) {
+    if (btn === ui.localeBtn) {
+      btn.setAttribute('data-ga-locale-switch', nextLocale);
+    }
+    btn.title = t('langSwitchTitle');
+    if (btn !== ui.menuLocaleBtn) {
+      btn.setAttribute('aria-label', t('langSwitchAria'));
+    }
+    btn.querySelectorAll('[data-lang-opt]').forEach((el) => {
+      el.classList.toggle('is-active', el.getAttribute('data-lang-opt') === currentLocale);
+    });
+  }
+}
+
+function applyStaticI18n() {
+  document.documentElement.lang = currentLocale;
+  document.title = t('docTitle');
+
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = t(key);
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+    const key = el.getAttribute('data-i18n-html');
+    if (key) el.innerHTML = t(key);
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    const key = el.getAttribute('data-i18n-title');
+    if (key) el.title = t(key);
+  });
+  document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+    const key = el.getAttribute('data-i18n-aria');
+    if (key) el.setAttribute('aria-label', t(key));
+  });
+
+  updateLocaleButtons();
+}
+
+async function switchLocale(targetLocale, { persist = true } = {}) {
+  const next = SUPPORTED_LOCALES.includes(targetLocale)
+    ? targetLocale
+    : (currentLocale === 'ru' ? 'en' : 'ru');
+  await loadLocale(next);
+  currentLocale = next;
+  dict = getLocalePack(currentLocale);
+  if (persist) {
+    userExplicitLocaleChoice = true;
+    saveLocalePreference(currentLocale);
+    try {
+      const nextUrl = new URL(location.href);
+      if (nextUrl.searchParams.has('lang')) {
+        nextUrl.searchParams.set('lang', currentLocale);
+        history.replaceState(null, '', `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+      }
+    } catch { /* ignore history restrictions */ }
+  }
+  applyStaticI18n();
+  hideCardInfo();
+  if (activeModal === 'confirm' && pendingConfirm && pendingConfirm.textKey && ui.confirmText) {
+    ui.confirmText.textContent = t(pendingConfirm.textKey, pendingConfirm.textParams || {});
+  }
+  if (activeTour) {
+    activeTour.steps = getTourSteps();
+    renderTourStep();
+  }
+  if (activeComic) {
+    const rebuilt = buildComicPanels(activeComic.stripId, activeComic.archetypeId);
+    if (rebuilt && rebuilt.panels.length) {
+      activeComic.title = rebuilt.title;
+      activeComic.day = rebuilt.day;
+      activeComic.panels = rebuilt.panels;
+      renderComicOverlay();
+    }
+  }
+  if (hintData && kernel.S) {
+    if (kernel.S.boss && kernel.S.boss.active && hintData.isHijack) {
+      hintData = {
+        actionId: 'boss_guard',
+        speaker: 'matt',
+        emotion: 'boss',
+        isHijack: true,
+        bark: t('boss_whisper_hijack_bark'),
+        text: t('boss_whisper_hijack_text'),
+      };
+    } else {
+      hintData = requestHint(kernel.S, currentLocale);
+    }
+  }
+  if (kernel.S) syncDOM();
 }
 
 function escapeHtml(str) {
@@ -1132,26 +1295,26 @@ function makePanelFallbackSvg(panel) {
 // CARD VISUAL METADATA & INLINE SVG ICONS
 // =========================================================
 const CARD_META = {
-  setup: { suit: 'flow', tag: 'ПОТОК', icon: 'gear' },
-  grill: { suit: 'flow', tag: 'ПОТОК', icon: 'chat' },
-  'grill-me': { suit: 'flow', tag: 'ПОТОК', icon: 'chat' },
-  'to-spec': { suit: 'flow', tag: 'ПОТОК', icon: 'doc' },
-  'to-tickets': { suit: 'flow', tag: 'ПОТОК', icon: 'graph' },
-  triage: { suit: 'rescue', tag: 'ВХОД', icon: 'inbox' },
-  diagnose: { suit: 'rescue', tag: 'БАГ', icon: 'bug' },
-  arch: { suit: 'health', tag: 'ОБЗОР', icon: 'pillars' },
-  research: { suit: 'rescue', tag: 'ФОН', icon: 'lens' },
-  'wait-what': { suit: 'rescue', tag: 'ЯСНОСТЬ', icon: 'spark' },
-  prototype: { suit: 'detour', tag: 'МАКЕТ', icon: 'branch' },
-  questionnaire: { suit: 'detour', tag: 'АНКЕТА', icon: 'clip' },
-  wizard: { suit: 'detour', tag: 'МАСТЕР', icon: 'term' },
-  wayfinder: { suit: 'detour', tag: 'КАРТА', icon: 'compass' },
-  implement: { suit: 'build', tag: 'СБОРКА', icon: 'bolt' },
-  'implement-spec': { suit: 'build', tag: 'ВЕЕР ×3', icon: 'bots' },
-  'retro-a': { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
-  'retro-b': { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
-  'retro-c': { suit: 'retro', tag: 'ЧИП /retro', icon: 'star' },
-  'retro-log': { suit: 'retro', tag: 'ЛОГ /retro', icon: 'star' },
+  setup: { suit: 'flow', tagKey: 'cardTag_flow', icon: 'gear' },
+  grill: { suit: 'flow', tagKey: 'cardTag_flow', icon: 'chat' },
+  'grill-me': { suit: 'flow', tagKey: 'cardTag_flow', icon: 'chat' },
+  'to-spec': { suit: 'flow', tagKey: 'cardTag_flow', icon: 'doc' },
+  'to-tickets': { suit: 'flow', tagKey: 'cardTag_flow', icon: 'graph' },
+  triage: { suit: 'rescue', tagKey: 'cardTag_triage', icon: 'inbox' },
+  diagnose: { suit: 'rescue', tagKey: 'cardTag_diagnose', icon: 'bug' },
+  arch: { suit: 'health', tagKey: 'cardTag_arch', icon: 'pillars' },
+  research: { suit: 'rescue', tagKey: 'cardTag_research', icon: 'lens' },
+  'wait-what': { suit: 'rescue', tagKey: 'cardTag_wait_what', icon: 'spark' },
+  prototype: { suit: 'detour', tagKey: 'cardTag_prototype', icon: 'branch' },
+  questionnaire: { suit: 'detour', tagKey: 'cardTag_questionnaire', icon: 'clip' },
+  wizard: { suit: 'detour', tagKey: 'cardTag_wizard', icon: 'term' },
+  wayfinder: { suit: 'detour', tagKey: 'cardTag_wayfinder', icon: 'compass' },
+  implement: { suit: 'build', tagKey: 'cardTag_implement', icon: 'bolt' },
+  'implement-spec': { suit: 'build', tagKey: 'cardTag_implement_spec', icon: 'bots' },
+  'retro-a': { suit: 'retro', tagKey: 'cardTag_retro', icon: 'star' },
+  'retro-b': { suit: 'retro', tagKey: 'cardTag_retro', icon: 'star' },
+  'retro-c': { suit: 'retro', tagKey: 'cardTag_retro', icon: 'star' },
+  'retro-log': { suit: 'retro', tagKey: 'cardTag_retro_log', icon: 'star' },
 };
 
 const ICON_SVG = {
@@ -1366,12 +1529,7 @@ function startBossFight(customSeed = null) {
   }
 }
 
-const MATT_POKE_LINES = [
-  'Эй, не тыкай в ментора — я тут вообще-то очки протираю.',
-  'Ещё раз ткнёшь — сам будешь объяснять Денису разницу между /clear и /compact.',
-  'Ого, настойчивый! Ещё два клика — и я надеваю злодейский плащ.',
-  'Последнее предупреждение! Следующий клик открывает секретную арену файтинга!',
-];
+const MATT_POKE_KEYS = ['boss_poke_1', 'boss_poke_2', 'boss_poke_3', 'boss_poke_4'];
 
 function handleMattPortraitPoke(container) {
   if (!container || activeModal || activeComic || activeTour || G.status() !== 'playing') return;
@@ -1384,12 +1542,12 @@ function handleMattPortraitPoke(container) {
     startBossFight();
     return;
   }
-  const line = MATT_POKE_LINES[mattPokeCount - 1] || MATT_POKE_LINES[0];
+  const lineKey = MATT_POKE_KEYS[mattPokeCount - 1] || MATT_POKE_KEYS[0];
   ui.news.dataset.tone = 'tradeoff';
   renderPortraitInto(ui.newsPortrait, 'matt', mattPokeCount >= 3 ? 'boss' : 'skeptic');
-  ui.newsStamp.textContent = `ПАСХАЛКА · ${mattPokeCount}/5`;
-  ui.newsBark.textContent = mattPokeCount >= 3 ? 'Снимаю очки...' : 'Эй, полегче!';
-  ui.newsConsequence.textContent = line;
+  ui.newsStamp.textContent = t('boss_poke_stamp', { n: mattPokeCount });
+  ui.newsBark.textContent = t(mattPokeCount >= 3 ? 'boss_poke_bark_late' : 'boss_poke_bark_early');
+  ui.newsConsequence.textContent = t(lineKey);
 }
 
 function generateFreshRunSeed() {
@@ -1529,7 +1687,11 @@ function requestFreshCampaign(seed, opts = {}) {
     startFreshCampaign(seed, opts);
     return;
   }
-  pendingConfirm = () => startFreshCampaign(seed, opts);
+  pendingConfirm = {
+    run: () => startFreshCampaign(seed, opts),
+    textKey: 'confirmNewCampaign',
+    textParams: { n: num },
+  };
   ui.confirmText.textContent = t('confirmNewCampaign', { n: num });
   setModal('confirm');
 }
@@ -1603,6 +1765,10 @@ function closeComicStrip() {
 // INTERACTIVE 4-STEP SPOTLIGHT TOUR (MATT)
 // =========================================================
 function getTourSteps() {
+  const fromCatalog = getLocaleEntry(currentLocale, 'tourSteps');
+  if (Array.isArray(fromCatalog) && fromCatalog.length > 0) {
+    return fromCatalog;
+  }
   if (Array.isArray(dict.tourSteps) && dict.tourSteps.length > 0) {
     return dict.tourSteps;
   }
@@ -1640,7 +1806,7 @@ function maybeAutoStartTour() {
   if (fastMode || query.has('level') || query.get('mode') === 'run' || query.get('mode') === 'daily' || isTourSeen()) return;
   const S = kernel.S;
   if (!S || (S.run && S.run.active) || (S.daily && S.daily.active)) return;
-  const view = getViewModel(S);
+  const view = getViewModel(S, currentLocale);
   if (view.campaign.practiceMode || meta.campaignRunCount > 0 || view.campaign.stageNum !== 1) return;
   startSpotlightTour();
 }
@@ -1770,7 +1936,7 @@ function advanceComicPanel(delta = 1) {
 function maybeOpenStripForCurrentState() {
   const S = kernel.S;
   if (!S || (S.run && S.run.active) || (S.daily && S.daily.active)) return;
-  const view = getViewModel(S);
+  const view = getViewModel(S, currentLocale);
   const strip = view.campaign.activeStrip;
   if (!strip || !strip.id) return;
   unlockStrip(strip.id);
@@ -1972,6 +2138,16 @@ function renderFxCanvas(now) {
     }
   }
 
+  if (particles.length === 0) {
+    if (!ui.canvas.hidden) {
+      fxCtx.clearRect(0, 0, w, h);
+      ui.canvas.hidden = true;
+    }
+    requestAnimationFrame(renderFxCanvas);
+    return;
+  }
+  if (ui.canvas.hidden) ui.canvas.hidden = false;
+
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.life += dt;
@@ -2118,12 +2294,12 @@ function showCardInfo(actId, anchor, { pin = false } = {}) {
   if (!when) return;
   const notWhen = dict[`learn_${actId}_not`] || '';
   const flavorKey = actId === 'diagnose' ? 'diagnosing-bugs' : actId;
-  const flavor = SKILL_FLAVOR[flavorKey] || '';
+  const flavor = getSkillFlavor(flavorKey, currentLocale);
   const metaSkill = SKILLS[actId];
   const cmd = metaSkill ? metaSkill.cmd : t(`act_${actId}_cmd`);
   const ru = t(`act_${actId}_ru`);
   const modelNote = metaSkill && metaSkill.modelInvoked
-    ? `<div class="ci-row ci-model"><b>Авто-скилл (model-invoked):</b> агент умеет вызывать сам, но ты можешь сыграть картой вручную.</div>`
+    ? `<div class="ci-row ci-model"><b>${escapeHtml(t('cardInfoModelLabel'))}</b> ${escapeHtml(t('cardInfoModelDesc'))}</div>`
     : '';
   ui.cardInfo.innerHTML =
     `<div class="ci-head"><span class="ci-cmd">${escapeHtml(cmd)}</span><span class="ci-ru">${escapeHtml(ru)}</span></div>`
@@ -2263,7 +2439,7 @@ function syncOutcomeRecords(view) {
       recordPlayedScenarios((kernel.S && kernel.S.playedScenarios) || []);
       const nextSummary = {
         archetypeId: view.campaign.epilogue ? view.campaign.epilogue.id : 'architect',
-        archetypeTitle: view.campaign.epilogue ? view.campaign.epilogue.title : 'Архитектор чистого репо',
+        archetypeTitle: view.campaign.epilogue ? view.campaign.epilogue.title : t('epilogue_architect_title'),
         tornadoHits: (view.trail && view.trail.tornadoHits) || 0,
         clearedStages: view.campaign.stagesCleared,
       };
@@ -2345,7 +2521,7 @@ function stepAction(actIdOrObj, extra = null) {
   hintCountedThisTurn = false;
 
   const S = kernel.S;
-  const view = getViewModel(S);
+  const view = getViewModel(S, currentLocale);
 
   // Audio + Telegram Haptics + physical stack/canvas VFX
   soundEngine.playCue(cueKindForOutcome(view, actId));
@@ -2411,11 +2587,7 @@ function stepAction(actIdOrObj, extra = null) {
     const misses = (S.levelLog || []).filter((e) => !e.ok).length;
     if (misses > 0) {
       renderDebriefInto(ui.debriefBody, S);
-      ui.debriefTitle.textContent = (view.daily && view.daily.active)
-        ? `Разбор · Гриль дня ${Math.min(view.daily.stagesCleared + 1, view.daily.totalStages)}/${view.daily.totalStages}`
-        : view.run.active
-          ? `Разбор · День ${view.run.day}`
-          : t('debriefTitle', { n: S.mission.num });
+      ui.debriefTitle.textContent = (view.debrief && view.debrief.title) || t('debriefTitle', { n: S.mission.num });
       setModal('debrief');
     }
   }
@@ -2426,16 +2598,18 @@ function stepAction(actIdOrObj, extra = null) {
 // =========================================================
 function renderDebriefInto(container, S, { useFullRunLog = false } = {}) {
   container.innerHTML = '';
-  const log = useFullRunLog && S && Array.isArray(S.runLog) && S.runLog.length > 0
-    ? S.runLog
-    : ((S && Array.isArray(S.levelLog)) ? S.levelLog : []);
-  if (!log.length) return;
-  const bad = log.filter((e) => !e.ok);
+  const vm = S ? getViewModel(S, currentLocale) : null;
+  const deb = vm && vm.debrief ? vm.debrief : null;
+  const entries = deb
+    ? (useFullRunLog && deb.runEntries.length > 0 ? deb.runEntries : deb.entries)
+    : [];
+  if (!entries.length) return;
+  const bad = entries.filter((e) => !e.ok);
   const sum = document.createElement('p');
   sum.className = 'debrief-summary';
   sum.textContent = t('debriefSummary', {
-    moves: formatMoves(log.length),
-    mistakes: formatMistakes(bad.length),
+    moves: formatUnit(currentLocale, 'move', entries.length),
+    mistakes: formatUnit(currentLocale, 'mistake', bad.length),
     hints: hintsUsed,
   });
   container.appendChild(sum);
@@ -2453,8 +2627,8 @@ function renderDebriefInto(container, S, { useFullRunLog = false } = {}) {
   for (const e of bad.slice(-4)) {
     const li = document.createElement('li');
     li.className = 'db-bad';
-    const cmd = SKILLS[e.action] ? SKILLS[e.action].cmd : e.action;
-    const recCmd = e.rec && SKILLS[e.rec] ? SKILLS[e.rec].cmd : e.rec;
+    const cmd = e.actionCmd || (SKILLS[e.action] ? SKILLS[e.action].cmd : e.action);
+    const recCmd = e.recCmd || (e.rec && SKILLS[e.rec] ? SKILLS[e.rec].cmd : e.rec);
     li.innerHTML =
       `<span class="db-mark">✗</span>`
       + `<div><span class="db-cmd">${escapeHtml(cmd)}</span>`
@@ -2587,7 +2761,7 @@ function renderLevelsModal(view) {
   for (const act of ACTS) {
     const h = document.createElement('div');
     h.className = 'act-group-heading';
-    h.textContent = `${act.title} — ${act.subtitle}`;
+    h.textContent = `${t(`act_${act.id}_title`)} — ${t(`act_${act.id}_subtitle`)}`;
     ui.levelsGrid.appendChild(h);
 
     const slots = STAGE_SLOTS.filter((s) => s.act === act.act);
@@ -2601,19 +2775,20 @@ function renderLevelsModal(view) {
       if (isCleared) btn.classList.add('cleared');
 
       const badgeText = isCurrent
-        ? (view.campaign.practiceMode ? 'ТРЕНИРОВКА' : 'СЕЙЧАС')
-        : (isCleared ? 'ПРОЙДЕН' : 'ОТКРЫТЬ');
+        ? (view.campaign.practiceMode ? t('levelsBadgePractice') : t('levelsBadgeCurrent'))
+        : (isCleared ? t('levelsBadgeCleared') : t('levelsBadgeOpen'));
 
       const scenario = (GAME_RULES.config.scenarios || []).find((sc) => sc.id === slot.curatedScenarioId);
-      const name = scenario ? scenario.title : slot.id;
-      const tags = `${slot.day} · ${formatTokens(slot.startTokens)} · ${formatHours(slot.hoursBudget)}`;
+      const name = scenario ? t(`sc_${scenario.id}_title`) : slot.id;
+      const dayLabel = t(`slot_${slot.id}_day`);
+      const tags = `${dayLabel} · ${formatTokens(slot.startTokens)} · ${formatUnit(currentLocale, 'hour', slot.hoursBudget)}`;
 
       btn.innerHTML =
         `<div class="lvl-left">`
         + `<span class="lvl-num">${slot.num}</span>`
         + `<div class="lvl-info"><div class="lvl-name">${escapeHtml(name)}</div><div class="lvl-tags">${escapeHtml(tags)}</div></div>`
         + `</div>`
-        + `<span class="lvl-badge">${badgeText}</span>`;
+        + `<span class="lvl-badge">${escapeHtml(badgeText)}</span>`;
       btn.addEventListener('click', () => {
         soundEngine.playClick();
         jumpToStage(slot.num - 1, (kernel.S ? kernel.S.seed : initialSeed) + slot.num);
@@ -2668,7 +2843,7 @@ function renderComicsModal(view) {
     info.className = 'comic-row-meta';
     const subMeta = (id === 'strip_boss_matt_intro' || id === 'strip_boss_matt_twist')
       ? dictStrip.day
-      : `${dictStrip.day} · Этап ${metaStrip.stageNum}`;
+      : t('comicsRowMetaStage', { day: dictStrip.day, n: metaStrip.stageNum });
     info.innerHTML = `<strong>${escapeHtml(dictStrip.title)}</strong><span>${escapeHtml(subMeta)}</span>`;
 
     const btn = document.createElement('button');
@@ -2694,7 +2869,7 @@ function renderComicsModal(view) {
 
 function renderModesModal(view) {
   const today = getTodayDateStr();
-  const dailyInfo = getDailyInfo(today);
+  const dailyInfo = getDailyInfo(today, currentLocale);
   const inDaily = Boolean(view.daily && view.daily.active);
   const inRun = Boolean(view.run && view.run.active);
   const inBoss = Boolean(view.boss && view.boss.active);
@@ -2707,10 +2882,12 @@ function renderModesModal(view) {
     {
       cls: 'mode-campaign',
       active: inCampaign,
-      badge: '10 ЭТАПОВ · 3 АКТА',
-      title: 'Кампания «Неделя до прода»',
+      badge: t('modesCampaignBadge'),
+      title: t('modesCampaignTitle'),
       desc: t('modesCampaignDesc'),
-      meta: saved ? `Сохранён Этап ${saved.state.mission.num}/10` : `Пройдено этапов: ${clearedStages.size}/10`,
+      meta: saved
+        ? t('modesCampaignMetaSaved', { n: saved.state.mission.num })
+        : t('modesCampaignMetaCleared', { n: clearedStages.size }),
       btnText: saved && !inCampaign ? t('resumeCampaignBtn', { n: saved.state.mission.num }) : t('modesPlayCampaign'),
       onClick: () => {
         setModal(null);
@@ -2722,24 +2899,24 @@ function renderModesModal(view) {
     {
       cls: 'mode-run',
       active: inRun,
-      badge: 'РОГАЛИК · СИД',
-      title: 'Свободный забег ⚡',
+      badge: t('modesRunBadge'),
+      title: t('modesRunTitle'),
       desc: t('modesRunDesc'),
       meta: runRecord.bestDays > 0
-        ? `Рекорд: ${formatDays(runRecord.bestDays)} (сид #${runRecord.bestSeed})`
-        : '5 дней с развилками + Овертайм',
+        ? t('modesRunMetaRecord', { days: formatUnit(currentLocale, 'day', runRecord.bestDays), seed: runRecord.bestSeed })
+        : t('modesRunMetaDefault'),
       btnText: t('modesPlayRun'),
       onClick: () => startFreeRun(),
     },
     {
       cls: 'mode-daily',
       active: inDaily,
-      badge: `ДЕНЬ #${dailyInfo.dayNumber} · ${today}`,
-      title: 'Гриль дня 🔥',
+      badge: t('modesDailyBadge', { n: dailyInfo.dayNumber, date: today }),
+      title: t('modesDailyTitle'),
       desc: t('modesDailyDesc', { date: today, mod: dailyInfo.modifier.title }),
       meta: dailyHistory.streak > 0
-        ? `Серия: ${formatDays(dailyHistory.streak)} · Побед: ${dailyHistory.wins}`
-        : `Модификатор: ${dailyInfo.modifier.title}`,
+        ? t('modesDailyMetaStreak', { days: formatUnit(currentLocale, 'day', dailyHistory.streak), wins: dailyHistory.wins })
+        : t('modesDailyMetaMod', { mod: dailyInfo.modifier.title }),
       btnText: t('modesPlayDaily'),
       onClick: () => startDailyGrill(today),
     },
@@ -2749,10 +2926,10 @@ function renderModesModal(view) {
     cards.push({
       cls: 'mode-boss',
       active: inBoss,
-      badge: '🥊 ПАСХАЛКА · ФАЙТИНГ',
-      title: 'Секретный босс: Тёмный Мэтт',
+      badge: t('boss_modes_badge'),
+      title: t('boss_modes_title'),
       desc: t('modesBossDesc'),
-      meta: meta.bossDefeated ? 'Пояс взят · Автор Правил!' : 'Смена жанра: бой 1-на-1 с Ультой и твистом',
+      meta: t(meta.bossDefeated ? 'boss_modes_meta_defeated' : 'boss_modes_meta_default'),
       btnText: t('modesPlayBoss'),
       onClick: () => startBossFight(),
     });
@@ -2782,12 +2959,17 @@ function renderModesModal(view) {
       pWrap.className = 'persona-picker';
       for (const p of PERSONAS) {
         const unlocked = isPersonaUnlocked(p);
+        const pName = t(`persona_${p.id}_name`);
+        const pRole = t(`persona_${p.id}_role`);
+        const pBonus = t(`persona_${p.id}_bonus`);
+        const pTradeoff = t(`persona_${p.id}_tradeoff`);
+        const pUnlockHint = t(`persona_${p.id}_unlockHint`);
         const pb = document.createElement('button');
         pb.type = 'button';
         pb.className = `ga-button persona-btn${meta.selectedPersona === p.id ? ' is-selected' : ''}${unlocked ? '' : ' is-locked'}`;
         pb.disabled = !unlocked;
-        pb.title = unlocked ? `${p.bonus} ${p.tradeoff}` : p.unlockHint;
-        pb.innerHTML = `<span class="pb-name">${unlocked ? '' : '🔒 '}${escapeHtml(p.name)}</span><span class="pb-sub">${escapeHtml(unlocked ? p.role : p.unlockHint)}</span>`;
+        pb.title = unlocked ? `${pBonus} ${pTradeoff}` : pUnlockHint;
+        pb.innerHTML = `<span class="pb-name">${unlocked ? '' : '🔒 '}${escapeHtml(pName)}</span><span class="pb-sub">${escapeHtml(unlocked ? pRole : pUnlockHint)}</span>`;
         pb.addEventListener('click', (e) => {
           e.stopPropagation();
           if (!unlocked) return;
@@ -2809,7 +2991,7 @@ function renderTrophiesModal() {
   if (!ui.trophiesGrid) return;
   const unlockedCount = TROPHIES.filter((tr) => hasTrophy(tr.id)).length;
   if (ui.menuTrophiesBtn) {
-    ui.menuTrophiesBtn.textContent = `Трофеи и награды 🏆 (${unlockedCount}/${TROPHIES.length})`;
+    ui.menuTrophiesBtn.textContent = t('menuTrophiesBtn', { done: unlockedCount, total: TROPHIES.length });
   }
 
   // Rewards bar: Golden Bot skin + 7-Day Daily Archive
@@ -2823,17 +3005,20 @@ function renderTrophiesModal() {
       const dt = new Date(baseMs - i * 86400000);
       archiveDates.push(dt.toISOString().slice(0, 10));
     }
+    const goldenText = hasGolden
+      ? t(meta.goldenBot ? 'trophyRewardGoldenOn' : 'trophyRewardGoldenOff')
+      : t('trophyRewardGoldenLocked');
     ui.trophiesRewardsBar.innerHTML =
       `<div class="reward-row">`
       + `<button type="button" class="ga-button tab-btn" id="toggle-golden-bot" ${hasGolden ? '' : 'disabled'}>`
-      + `${hasGolden ? (meta.goldenBot ? '✨ Золотой скин Бота: ВКЛ' : '✨ Золотой скин Бота: ВЫКЛ') : '🔒 Золотой скин Бота (трофей «Выжил после Вайбкода*»)'}`
+      + `${escapeHtml(goldenText)}`
       + `</button>`
       + `</div>`
       + (hasArchive
-        ? `<div class="archive-row"><span class="archive-label">🔥 7-дневный Архив Грилей:</span>`
+        ? `<div class="archive-row"><span class="archive-label">${escapeHtml(t('trophyRewardArchiveLabel'))}</span>`
           + archiveDates.map((d) => `<button type="button" class="ga-button tab-btn archive-day-btn" data-daily-date="${d}">${d.slice(5)}</button>`).join('')
           + `</div>`
-        : `<div class="archive-row is-locked">🔒 7-дневный Архив Грилей откроется за трофей «3 дня на Гриле»</div>`);
+        : `<div class="archive-row is-locked">${escapeHtml(t('trophyRewardArchiveLocked'))}</div>`);
 
     const gBtn = ui.trophiesRewardsBar.querySelector('#toggle-golden-bot');
     if (gBtn && hasGolden) {
@@ -2858,20 +3043,21 @@ function renderTrophiesModal() {
     const card = document.createElement('article');
     card.className = `trophy-card${done ? ' is-unlocked' : ' is-locked'}`;
     card.innerHTML =
-      `<div class="trophy-head"><span class="trophy-icon">${done ? tr.icon : '🔒'}</span><strong>${escapeHtml(tr.title)}</strong></div>`
-      + `<p class="trophy-desc">${escapeHtml(tr.desc)}</p>`
-      + `<div class="trophy-reward">${done ? '✓ ' : ''}${escapeHtml(tr.reward)}</div>`;
+      `<div class="trophy-head"><span class="trophy-icon">${done ? tr.icon : '🔒'}</span><strong>${escapeHtml(t(`trophy_${tr.id}_title`))}</strong></div>`
+      + `<p class="trophy-desc">${escapeHtml(t(`trophy_${tr.id}_desc`))}</p>`
+      + `<div class="trophy-reward">${done ? '✓ ' : ''}${escapeHtml(t(`trophy_${tr.id}_reward`))}</div>`;
     ui.trophiesGrid.appendChild(card);
   }
 }
 
 function renderCodexModal() {
+  const codex = getCodex(currentLocale);
   const showAll = ui.codexShowAll.checked;
   ui.codexTabs.innerHTML = '';
 
   const tabs = [
-    { id: 'all', label: t('codexTabAll') },
-    ...CODEX_CATEGORIES,
+    { id: 'all', label: codex.labels.tabAll },
+    ...codex.categories,
   ];
   for (const tab of tabs) {
     const btn = document.createElement('button');
@@ -2890,7 +3076,7 @@ function renderCodexModal() {
     ui.codexTabs.appendChild(btn);
   }
 
-  const list = SKILL_CODEX.filter((item) => {
+  const list = codex.cards.filter((item) => {
     if (codexActiveCategory !== 'all' && item.category !== codexActiveCategory) return false;
     if (!showAll && !codexSeen.has(item.id)) return false;
     return true;
@@ -2898,7 +3084,7 @@ function renderCodexModal() {
 
   ui.codexGrid.innerHTML = '';
   if (!list.length) {
-    ui.codexGrid.innerHTML = `<div class="shelf-empty">В этой категории ещё нет открытых карточек. Включи «Показать все 25», чтобы увидеть полный справочник.</div>`;
+    ui.codexGrid.innerHTML = `<div class="shelf-empty">${escapeHtml(codex.labels.emptyCategory)}</div>`;
     return;
   }
 
@@ -2907,26 +3093,27 @@ function renderCodexModal() {
     const card = document.createElement('article');
     card.className = `codex-card${seen ? '' : ' is-unseen'}`;
     const badges = [
-      `<span class="codex-badge ${seen ? 'seen' : ''}">${escapeHtml(seen ? t('codexSeenBadge') : t('codexUnseenBadge'))}</span>`,
+      `<span class="codex-badge ${seen ? 'seen' : ''}">${escapeHtml(seen ? codex.labels.seenBadge : codex.labels.unseenBadge)}</span>`,
     ];
-    if (item.modelInvoked) badges.push(`<span class="codex-badge model">model-invoked</span>`);
-    if (item.requiresSetup) badges.push(`<span class="codex-badge setup">${escapeHtml(t('codexSetupBadge'))}</span>`);
+    if (item.modelInvoked) badges.push(`<span class="codex-badge model">${escapeHtml(codex.labels.modelInvokedBadge)}</span>`);
+    if (item.requiresSetup) badges.push(`<span class="codex-badge setup">${escapeHtml(codex.labels.setupBadge)}</span>`);
 
     card.innerHTML =
       `<div class="codex-card-head">`
       + `<div><div class="codex-cmd">${escapeHtml(item.cmd)}</div><div class="codex-title">${escapeHtml(item.title)}</div></div>`
       + `<div class="codex-badges">${badges.join('')}</div>`
       + `</div>`
-      + `<p class="codex-field"><strong>${escapeHtml(t('codexFieldSymptom'))}</strong> ${escapeHtml(item.symptom)}</p>`
-      + `<p class="codex-field"><strong>${escapeHtml(t('codexFieldShelf'))}</strong> ${escapeHtml(item.shelfEffect)}</p>`
-      + `<p class="codex-field"><strong>${escapeHtml(t('codexFieldAvoid'))}</strong> ${escapeHtml(item.avoidWhen)}</p>`
+      + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldSymptom)}</strong> ${escapeHtml(item.symptom)}</p>`
+      + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldShelf)}</strong> ${escapeHtml(item.shelfEffect)}</p>`
+      + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldAvoid)}</strong> ${escapeHtml(item.avoidWhen)}</p>`
       + (item.flavor ? `<p class="codex-flavor">${escapeHtml(item.flavor)}</p>` : '')
+      + `<p class="codex-field codex-prompt-label"><strong>${escapeHtml(codex.labels.fieldPrompt)}</strong></p>`
       + `<pre class="codex-prompt">${escapeHtml(item.promptExample)}</pre>`;
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'ga-button codex-copy-btn';
-    copyBtn.textContent = `${t('copyCmdBtn')}: ${item.cmd}`;
+    copyBtn.textContent = `${codex.labels.copyCmdBtn}: ${item.cmd}`;
     copyBtn.addEventListener('click', async () => {
       soundEngine.playClick();
       const ok = await copyToClipboard(item.cmd);
@@ -2949,6 +3136,7 @@ function renderTomorrowPlanInto(container, plan) {
     container.innerHTML = '';
     return;
   }
+  const wasBoundaryOpen = Boolean(container.querySelector('.boundary-cheat')?.open);
   container.hidden = false;
   container.innerHTML = '';
 
@@ -2970,6 +3158,7 @@ function renderTomorrowPlanInto(container, plan) {
     rc.innerHTML =
       `<div class="tp-rec-cmd">${escapeHtml(rec.cmd)} — ${escapeHtml(rec.title)}</div>`
       + `<p class="tp-rec-reason">${escapeHtml(rec.reason)}</p>`
+      + `<p class="codex-field codex-prompt-label"><strong>${escapeHtml(t('codexFieldPrompt'))}</strong></p>`
       + `<pre class="codex-prompt">${escapeHtml(rec.promptExample)}</pre>`;
     const cBtn = document.createElement('button');
     cBtn.type = 'button';
@@ -2997,7 +3186,7 @@ function renderTomorrowPlanInto(container, plan) {
   agentsBtn.textContent = t('copyAgentsMdBtn');
   agentsBtn.addEventListener('click', async () => {
     soundEngine.playClick();
-    const md = buildAgentsMdSnippet(plan, kernel.S);
+    const md = buildAgentsMdSnippet(plan, kernel.S, currentLocale);
     const ok = await copyToClipboard(md);
     agentsBtn.textContent = ok ? t('copyAgentsMdDone') : t('copyFailedBtn');
     setTimeout(() => { agentsBtn.textContent = t('copyAgentsMdBtn'); }, 2400);
@@ -3006,7 +3195,8 @@ function renderTomorrowPlanInto(container, plan) {
 
   const det = document.createElement('details');
   det.className = 'boundary-cheat';
-  const treeSteps = (plan.boundaryTree && plan.boundaryTree.length) ? plan.boundaryTree : PHASE_BOUNDARY_TREE;
+  if (wasBoundaryOpen) det.open = true;
+  const treeSteps = (plan.boundaryTree && plan.boundaryTree.length) ? plan.boundaryTree : getPhaseBoundaryTree(currentLocale);
   det.innerHTML =
     `<summary>${escapeHtml(t('boundaryTreeSummary'))}</summary>`
     + `<ol class="boundary-tree-list">`
@@ -3035,26 +3225,24 @@ function renderBossArena(view) {
   ui.bossSuperFill.classList.toggle('is-full', b.superCharge >= 100);
   if (b.combo >= 2) {
     ui.bossComboPill.hidden = false;
-    ui.bossComboPill.textContent = `КОМБО ×${b.combo}`;
+    ui.bossComboPill.textContent = t('boss_hud_combo', { n: b.combo });
   } else {
     ui.bossComboPill.hidden = true;
   }
 
-  ui.bossRoundPill.textContent = `РАУНД ${b.round}`;
-  ui.bossPhasePill.textContent = b.phase >= 2 ? 'ФАЗА 2 · РЕЖИМ never (КД 1 ход)' : 'ФАЗА 1 · АВТОР ПРАВИЛ';
+  ui.bossRoundPill.textContent = t('boss_hud_round', { n: b.round });
+  ui.bossPhasePill.textContent = t(b.phase >= 2 ? 'boss_phase_2_pill' : 'boss_phase_1_pill');
   const touchBoss = isTouchPrimary() || window.innerWidth <= 780;
   if (ui.bossControlsTitle) {
-    ui.bossControlsTitle.textContent = touchBoss
-      ? 'Выбери контр-приём скиллом'
-      : 'Выбери контр-приём скиллом (1–7 · Space — Ульта)';
+    ui.bossControlsTitle.textContent = t(touchBoss ? 'boss_controls_title_touch' : 'boss_controls_title_desktop');
   }
 
   renderPortraitInto(ui.bossPlayerPortrait, 'bot', view.bot.emotion || 'focus');
   renderPortraitInto(ui.bossEnemyPortrait, 'matt', b.bossHp <= 0 ? 'approve' : 'boss');
 
-  const ex = b.lastExchange || { kind: 'intro', callout: 'РАУНД 1 · БОЙ!', seq: 0 };
+  const ex = b.lastExchange || { kind: 'intro', callout: t('boss_callout_intro'), seq: 0 };
   ui.bossCalloutBurst.dataset.kind = ex.kind || 'intro';
-  ui.bossCalloutBurst.textContent = ex.callout || 'РАУНД 1 · БОЙ!';
+  ui.bossCalloutBurst.textContent = ex.callout || t('boss_callout_intro');
 
   if (ex.seq !== lastBossExchangeSeq) {
     lastBossExchangeSeq = ex.seq;
@@ -3084,7 +3272,7 @@ function renderBossArena(view) {
   ui.bossAttackText.textContent = atk.telegraph || '';
   if (b.taunt) {
     ui.bossTauntLine.hidden = false;
-    ui.bossTauntLine.innerHTML = `<span class="boss-taunt-speaker">Тёмный Мэтт</span>«${escapeHtml(b.taunt)}»`;
+    ui.bossTauntLine.innerHTML = `<span class="boss-taunt-speaker">${escapeHtml(t('boss_taunt_speaker'))}</span>${escapeHtml(t('boss_taunt_quote', { text: b.taunt }))}`;
   } else {
     ui.bossTauntLine.hidden = true;
     ui.bossTauntLine.innerHTML = '';
@@ -3106,14 +3294,14 @@ function renderBossArena(view) {
     btn.dataset.gaAction = mv.id;
     btn.disabled = !isPlaying || Boolean(mv.locked);
     const pillHtml = mv.phaseLocked
-      ? `<span class="hk-pill is-locked-pill">🔒 Фаза 2</span>`
+      ? `<span class="hk-pill is-locked-pill">${escapeHtml(t('boss_pill_phase2_lock'))}</span>`
       : mv.locked
-        ? `<span class="hk-pill is-locked-pill">🔒 КД</span>`
+        ? `<span class="hk-pill is-locked-pill">${escapeHtml(t('boss_pill_cd_lock'))}</span>`
         : `<span class="hk-pill">${escapeHtml(mv.key)}</span>`;
     const subText = mv.phaseLocked
-      ? 'Откроется в Фазе 2 (≤135 HP)'
+      ? t('boss_move_phase2_lock_sub')
       : mv.locked
-        ? 'Режим never: перезарядка 1 ход'
+        ? t('boss_move_cd_lock_sub')
         : mv.sub;
     btn.innerHTML =
       `<div class="boss-move-top">`
@@ -3133,7 +3321,7 @@ function renderBossArena(view) {
 function syncDOM() {
   const S = kernel.S;
   if (!S) return;
-  const view = getViewModel(S);
+  const view = getViewModel(S, currentLocale);
   const { resources, shift, campaign, run, daily, boss, mission, bot, feedback, actions, stack, shelf, synergies } = view;
   const isDaily = Boolean(daily && daily.active);
   const isBoss = Boolean(boss && boss.active);
@@ -3148,19 +3336,17 @@ function syncDOM() {
   ui.stage.classList.toggle('in-boss-fight', isBoss);
   ui.stage.classList.toggle('is-golden-bot', Boolean(meta.goldenBot && hasTrophy('survived_vibecode')));
 
-  // Duel banner when opened via ?challenge=<base64> (bound strictly to matching seed+persona or date!)
+  // Duel banner when opened via ?challenge=<base64> or ?duel=<base64> (bound strictly to matching seed+persona or date!)
   if (ui.duelBanner) {
-    const showDuel = isDuelMatchingView(activeDuelChallenge, view);
-    ui.duelBanner.hidden = !showDuel;
-    if (showDuel) {
-      const pObj = PERSONAS.find((p) => p.id === (activeDuelChallenge.personaId || 'default'));
-      const guestNote = activeDuelChallenge.mode === 'run' && pObj && !isPersonaUnlocked(pObj)
-        ? ` · ${pObj.name} (гостевой доступ)`
-        : (activeDuelChallenge.mode === 'run' && pObj && pObj.id !== 'default' ? ` · ${pObj.name}` : '');
-      const targetStr = activeDuelChallenge.mode === 'daily'
-        ? `Гриль #${activeDuelChallenge.dayNumber || daily.dayNumber} · цель: ${activeDuelChallenge.score} оч. (Ранг ${activeDuelChallenge.rank || 'A'}, HP ${activeDuelChallenge.hp}%)`
-        : `Сид #${activeDuelChallenge.seed}${guestNote} · цель: ${activeDuelChallenge.days} дн. / ${activeDuelChallenge.score} оч.`;
-      ui.duelBanner.innerHTML = `<span>⚔️ <strong>ВЫЗОВ КОЛЛЕГИ:</strong> ${escapeHtml(targetStr)}</span>`;
+    const pObj = activeDuelChallenge
+      ? PERSONAS.find((p) => p.id === (activeDuelChallenge.personaId || 'default'))
+      : null;
+    const banner = buildDuelBannerData(activeDuelChallenge, view, currentLocale, {
+      personaUnlocked: isPersonaUnlocked(pObj),
+    });
+    ui.duelBanner.hidden = !banner.visible;
+    if (banner.visible) {
+      ui.duelBanner.innerHTML = `<span>⚔️ <strong>${escapeHtml(banner.title)}</strong> ${escapeHtml(banner.targetText)}</span>`;
     }
   }
 
@@ -3168,9 +3354,9 @@ function syncDOM() {
   ui.modesBtn.classList.toggle('in-run', Boolean(run.active));
   ui.modesBtn.classList.toggle('in-daily', isDaily);
   if (isBoss) {
-    ui.stageBadge.textContent = '🥊 БОСС-АРЕНА · VS МЭТТ';
+    ui.stageBadge.textContent = t('boss_stage_badge');
     ui.stageBadge.classList.add('practice-badge');
-    ui.shiftPill.textContent = boss.phase >= 2 ? '⚡ ФАЗА 2 · РЕЖИМ never' : '🥊 ФАЙТИНГ 1-НА-1';
+    ui.shiftPill.textContent = t(boss.phase >= 2 ? 'boss_shift_pill_p2' : 'boss_shift_pill_p1');
   } else if (isDaily) {
     ui.stageBadge.textContent = t('dailyBadge', { n: daily.dayNumber });
     ui.stageBadge.classList.add('practice-badge');
@@ -3181,7 +3367,7 @@ function syncDOM() {
       : t('runBadgeDay', { n: run.day });
     ui.stageBadge.classList.add('practice-badge');
     ui.shiftPill.textContent = run.phase === 'map'
-      ? `🗺 Сид #${run.seed} · Выбор узла`
+      ? `🗺 ${t('runMapSeed', { seed: run.seed })} · ${t('shiftMapSub')}`
       : shift.id === 'night'
         ? `☾ ${shift.label} · ${shift.subtitle}`
         : `☀ ${shift.label} · ${shift.subtitle}`;
@@ -3212,13 +3398,13 @@ function syncDOM() {
   const healthLevel = safeHealth <= 35 ? 'danger' : safeHealth <= 60 ? 'warn' : 'ok';
   const hoursLevel = inRunMapNow ? 'ok' : (resources.hoursLeft <= 2 ? 'danger' : resources.hoursLeft <= 4 ? 'warn' : 'ok');
   const contextPct = Math.min(100, Math.round((safeContextK / 172) * 100));
-  const zoneHudLabel = resources.zone.id === 'dumb' ? 'Торнадо!' : resources.zone.label;
+  const zoneHudLabel = resources.zone.id === 'dumb' ? t('zoneHudDumb') : resources.zone.label;
   const zoneHudValue = resources.zone.id === 'smart'
     ? `${resources.tokensLabel} / ${safeSmartMax}k`
     : resources.zone.id === 'risk'
       ? `${resources.tokensLabel} / ${safeRiskMax}k`
       : `${resources.tokensLabel} > ${safeRiskMax}k`;
-  const hoursDisplayVal = inRunMapNow ? 'Выбор узла' : resources.hoursLabel;
+  const hoursDisplayVal = inRunMapNow ? t('hoursMapPlaceholder') : resources.hoursLabel;
 
   ui.stats.hidden = isBoss;
   ui.stats.innerHTML =
@@ -3244,6 +3430,7 @@ function syncDOM() {
   if (ui.zoneSegDumb) ui.zoneSegDumb.style.width = `${dumbPct}%`;
   if (ui.tickSmart) {
     ui.tickSmart.textContent = `${safeSmartMax}k`;
+    ui.tickSmart.title = t('tickSmartTitle', { k: safeSmartMax });
     ui.tickSmart.style.left = `${smartPct}%`;
   }
 
@@ -3271,31 +3458,31 @@ function syncDOM() {
     ui.missionScalePill.hidden = !showScale;
     if (showScale) {
       ui.missionScalePill.textContent = mission.bugOnly
-        ? 'Баг · 1 окно'
-        : (mission.multiTicket ? `Несколько срезов (${mission.ticketsTotal || 2})` : '1 срез');
+        ? t('core_scale_bug')
+        : (mission.multiTicket ? t('core_scale_multi', { n: mission.ticketsTotal || 2 }) : t('core_scale_single'));
     }
   }
   if (ui.missionRankPill && view.rank) {
     ui.missionRankPill.hidden = inRunMapNow;
     ui.missionRankPill.dataset.rank = view.rank.rank;
-    ui.missionRankPill.textContent = `Ранг ${view.rank.rank} · ${Math.round(Number(view.rank.score) || 0)}`;
+    ui.missionRankPill.textContent = t('core_rank_pill', { rank: view.rank.rank, score: Math.round(Number(view.rank.score) || 0) });
   }
   if (ui.missionCapricePill) {
     const cap = mission.caprice;
     ui.missionCapricePill.hidden = !cap || inRunMapNow;
     if (cap) {
       ui.missionCapricePill.classList.toggle('is-done', Boolean(mission.capriceDone));
-      ui.missionCapricePill.textContent = `${mission.capriceDone ? '✓' : '★'} Каприз: ${cap.title}`;
+      ui.missionCapricePill.textContent = `${mission.capriceDone ? '✓' : '★'} ${t('capricePillPrefix', { title: cap.title })}`;
       ui.missionCapricePill.title = cap.desc;
     }
   }
   if (mission.retroWindow) {
     renderPortraitInto(ui.missionPortrait, 'matt', 'approve');
     ui.missionDay.textContent = isDaily
-      ? `Гриль дня #${daily.dayNumber} · ${dailyStageNum}/${daily.totalStages}`
+      ? t('core_mission_day_daily', { n: daily.dayNumber, cur: dailyStageNum, total: daily.totalStages })
       : run.active
-        ? (run.isOvertime ? `Овертайм · День ${run.day}` : `Забег · День ${run.day}/5`)
-        : `Акт ${campaign.act} · ${campaign.day}`;
+        ? (run.isOvertime ? t('core_mission_day_overtime', { n: run.day }) : t('core_mission_day_run', { n: run.day }))
+        : t('core_mission_day_campaign', { act: campaign.act, day: campaign.day });
     ui.missionDomain.textContent = mission.domainLabel;
     ui.missionSpeaker.textContent = t('speaker_matt');
     ui.missionTitle.textContent = mission.retroCleared
@@ -3303,8 +3490,8 @@ function syncDOM() {
       : t('retroHandHeading');
     const retroOfferCount = Math.max(2, (mission.retroChoices || []).length);
     ui.missionText.textContent = mission.retroCleared
-      ? 'Стек уже очищен, но /retro прочитает лог сессии и выдаст 1 синергию среды (0 часов).'
-      : `Контекст ещё жив до /clear — выбери 1 из ${retroOfferCount} активных синергий среды (0 часов).`;
+      ? t('retroWindowTextCleared')
+      : t('retroWindowTextLive', { n: retroOfferCount });
     ui.dailyModBanner.hidden = true;
     ui.dailyModBanner.innerHTML = '';
     ui.midEventBanner.hidden = true;
@@ -3315,10 +3502,10 @@ function syncDOM() {
     const intro = mission.intro || { speaker: 'lena', emotion: 'pitch', text: '' };
     renderPortraitInto(ui.missionPortrait, intro.speaker, intro.emotion);
     ui.missionDay.textContent = isDaily
-      ? `Гриль дня #${daily.dayNumber} · ${dailyStageNum}/${daily.totalStages}`
+      ? t('core_mission_day_daily', { n: daily.dayNumber, cur: dailyStageNum, total: daily.totalStages })
       : run.active
-        ? (run.isOvertime ? `Овертайм · День ${run.day}` : `Забег · День ${run.day}/5`)
-        : `Акт ${campaign.act} · ${campaign.day}`;
+        ? (run.isOvertime ? t('core_mission_day_overtime', { n: run.day }) : t('core_mission_day_run', { n: run.day }))
+        : t('core_mission_day_campaign', { act: campaign.act, day: campaign.day });
     ui.missionDomain.textContent = mission.domainLabel;
     ui.missionSpeaker.textContent = t(`speaker_${intro.speaker}`);
     ui.missionTitle.textContent = mission.title;
@@ -3327,10 +3514,10 @@ function syncDOM() {
     if (isDaily && daily.modifier) {
       ui.dailyModBanner.hidden = false;
       const stripHtml = daily.moveStrip
-        ? `<span class="daily-strip-pill" title="Лента твоих ходов в Гриле дня">Ходы: ${escapeHtml(daily.moveStrip)}</span>`
+        ? `<span class="daily-strip-pill" title="${escapeHtml(t('dailyStripTitle'))}">${escapeHtml(t('dailyStripLabel', { strip: daily.moveStrip }))}</span>`
         : '';
       const streakHtml = dailyHistory.streak > 0
-        ? `<span class="daily-streak-pill">${escapeHtml(t('dailyStreakLabel', { days: formatDays(dailyHistory.streak) }))}</span>`
+        ? `<span class="daily-streak-pill">${escapeHtml(t('dailyStreakLabel', { days: formatUnit(currentLocale, 'day', dailyHistory.streak) }))}</span>`
         : '';
       const culpritHtml = daily.modifier.culprit
         ? `<span class="daily-culprit">${escapeHtml(daily.modifier.culprit)}</span>`
@@ -3397,7 +3584,7 @@ function syncDOM() {
     ui.news.removeAttribute('data-ga-confirmed');
     ui.news.dataset.tone = 'hint';
     renderPortraitInto(ui.newsPortrait, hintData.speaker, hintData.emotion);
-    ui.newsStamp.textContent = 'СОВЕТ МЭТТА';
+    ui.newsStamp.textContent = t('mattHintStamp');
     ui.newsBark.textContent = hintData.bark;
     ui.newsConsequence.textContent = hintData.text;
     ui.newsCascade.hidden = true;
@@ -3414,23 +3601,27 @@ function syncDOM() {
       renderPortraitInto(ui.newsPortrait, 'matt', 'calm');
       if (isDaily) {
         ui.newsStamp.textContent = t('dailyBadge', { n: daily.dayNumber });
-        ui.newsBark.textContent = 'Общий вызов дня — держи Умную зону!';
-        ui.newsConsequence.textContent = `Этап ${dailyStageNum}/${daily.totalStages}: учитывай модификатор «${daily.modifier.title}» и следи за Полкой.`;
+        ui.newsBark.textContent = t('notice_daily_start_bark');
+        ui.newsConsequence.textContent = t('notice_daily_start_consequence', {
+          cur: dailyStageNum,
+          total: daily.totalStages,
+          mod: daily.modifier ? daily.modifier.title : '',
+        });
       } else if (run.active) {
         ui.newsStamp.textContent = run.isOvertime
           ? t('runBadgeOvertime', { n: run.day })
           : t('runBadgeDay', { n: run.day });
         if (run.phase === 'map') {
-          ui.newsBark.textContent = 'Оцени риск и награду обеих веток.';
-          ui.newsConsequence.textContent = 'Выбери узел маршрута на карте ниже — файлы Полки и синергии переносятся до конца забега.';
+          ui.newsBark.textContent = t('notice_run_map_bark');
+          ui.newsConsequence.textContent = t('notice_run_map_consequence');
         } else {
           ui.newsBark.textContent = t('stageStartBark');
           ui.newsConsequence.textContent = run.isOvertime
-            ? `Овертайм · День ${run.day}: читай симптомы по речи, Стеку и Полке и береги репо.`
-            : `День ${run.day}/5: ярлыки сняты — читай симптомы по речи, Стеку и Полке, затем выбери ход.`;
+            ? t('notice_run_overtime_start', { day: run.day })
+            : t('notice_run_day_start', { day: run.day });
         }
       } else {
-        ui.newsStamp.textContent = `ЭТАП ${campaign.stageNum} · ${shift.label.toUpperCase()}`;
+        ui.newsStamp.textContent = t('stageStampShift', { n: campaign.stageNum, shift: shift.label.toUpperCase() });
         ui.newsBark.textContent = t('stageStartBark');
         ui.newsConsequence.textContent = campaign.showSymptomBadges
           ? t('stageStartConsequence', { n: campaign.stageNum })
@@ -3445,7 +3636,7 @@ function syncDOM() {
       if (S.lastAction) ui.news.setAttribute('data-ga-confirmed', `${S.turn}:${S.lastAction}`);
       else ui.news.removeAttribute('data-ga-confirmed');
       renderPortraitInto(ui.newsPortrait, bark.speaker, bark.emotion);
-      ui.newsStamp.textContent = feedback.stamp || (isDaily ? t('dailyBadge', { n: daily.dayNumber }) : run.active ? t('runBadgeDay', { n: run.day }) : `ЭТАП ${campaign.stageNum}`);
+      ui.newsStamp.textContent = feedback.stamp || (isDaily ? t('dailyBadge', { n: daily.dayNumber }) : run.active ? t('runBadgeDay', { n: run.day }) : t('stageStampShort', { n: campaign.stageNum }));
       ui.newsBark.textContent = bark.text || '';
       ui.newsConsequence.textContent = feedback.consequence || '';
       if (feedback.cascade && feedback.cascade.length > 0) {
@@ -3460,7 +3651,7 @@ function syncDOM() {
     }
   }
 
-  // 4. Bot's Head / Context Stack (#stack-space)
+  // 4. Context Stack (#stack-space)
   renderPortraitInto(ui.botPortrait, 'bot', bot.emotion);
   ui.botZonePill.textContent = resources.zone.label;
   ui.stackTokens.textContent = resources.tokensLabel;
@@ -3565,7 +3756,7 @@ function syncDOM() {
   const synList = Array.isArray(synergies) ? synergies : [];
   const maxSlots = view.maxRetroSlots || 4;
   if (ui.shelfChipsTitle) {
-    ui.shelfChipsTitle.textContent = `Синергии среды /retro (${synList.length}/${maxSlots})`;
+    ui.shelfChipsTitle.textContent = t('shelfChipsHeader', { cur: synList.length, max: maxSlots });
   }
   if (ui.mobileShelfToggle && ui.shelfCollapsible) {
     const isMob = window.innerWidth <= 780;
@@ -3573,8 +3764,9 @@ function syncDOM() {
     if (isMob) {
       const shortFiles = fileArtifacts.slice(0, 3).map((it) => `${it.code} ✓`).join(' · ');
       const extraFiles = fileArtifacts.length > 3 ? ` +${fileArtifacts.length - 3}` : '';
-      const summary = `${shortFiles || 'Полка пуста'}${extraFiles} · Чипы ${synList.length}/${maxSlots}`;
-      ui.mobileShelfToggle.textContent = `📁 Полка: ${summary} ${mobileShelfExpanded ? '▴' : '▾'}`;
+      const chipsText = t('mobileShelfChips', { cur: synList.length, max: maxSlots });
+      const summary = `${shortFiles || t('mobileShelfEmpty')}${extraFiles} · ${chipsText}`;
+      ui.mobileShelfToggle.textContent = t('mobileShelfToggleLabel', { summary, arrow: mobileShelfExpanded ? '▴' : '▾' });
       ui.mobileShelfToggle.setAttribute('aria-expanded', String(mobileShelfExpanded));
       ui.shelfCollapsible.classList.toggle('is-collapsed', !mobileShelfExpanded);
     } else {
@@ -3593,7 +3785,7 @@ function syncDOM() {
       else if (syn.perStageUses > 0 && syn.usesLeft <= 0) pill.classList.add('is-spent');
       pill.title = `${syn.name}: ${syn.effect}`;
       const rareHtml = syn.rarity === 'cursed'
-        ? `<span class="syn-cursed-tag">Проклятый</span>`
+        ? `<span class="syn-cursed-tag">${escapeHtml(t('synergyCursedBadge'))}</span>`
         : (syn.rarity === 'rare' ? `<span class="syn-rare-tag">${escapeHtml(t('synergyRareBadge'))}</span>` : '');
       const usesHtml = syn.perStageUses > 0 ? `<span class="syn-uses-tag">${syn.usesLeft}/${syn.perStageUses}</span>` : '';
       pill.innerHTML = `★ ${escapeHtml(syn.name)}${rareHtml}${usesHtml}`;
@@ -3638,9 +3830,13 @@ function syncDOM() {
   if (activeModal === 'modes') renderModesModal(view);
   if (activeModal === 'codex') renderCodexModal();
   if (activeModal === 'trophies') renderTrophiesModal();
+  if (activeModal === 'debrief') {
+    ui.debriefTitle.textContent = (view.debrief && view.debrief.title) || t('debriefTitle', { n: S.mission.num });
+    renderDebriefInto(ui.debriefBody, S);
+  }
   if (ui.menuTrophiesBtn) {
     const doneT = TROPHIES.filter((tr) => hasTrophy(tr.id)).length;
-    ui.menuTrophiesBtn.textContent = `Трофеи и награды 🏆 (${doneT}/${TROPHIES.length})`;
+    ui.menuTrophiesBtn.textContent = t('menuTrophiesBtn', { done: doneT, total: TROPHIES.length });
   }
 
   renderReviewChoiceModal(view);
@@ -3661,12 +3857,12 @@ function syncDOM() {
 function renderRunMap(view) {
   const { run, shelf, synergies } = view;
   ui.runMapTitle.textContent = run.isOvertime
-    ? `Овертайм · День ${run.day} — выбери узел`
+    ? t('runMapOvertimeTitle', { n: run.day })
     : t('runMapTitle');
   ui.runSeedPill.textContent = t('runMapSeed', { seed: run.seed });
   if (runRecord.bestDays > 0) {
     ui.runRecordPill.hidden = false;
-    ui.runRecordPill.textContent = t('runMapRecord', { days: formatDays(runRecord.bestDays) });
+    ui.runRecordPill.textContent = t('runMapRecord', { days: formatUnit(currentLocale, 'day', runRecord.bestDays) });
   } else {
     ui.runRecordPill.hidden = true;
   }
@@ -3733,8 +3929,8 @@ function renderRunMap(view) {
   const repoFiles = shelf.filter((i) => i.scope === 'repo' && !i.id.startsWith('chip-')).map((i) => i.code);
   const synNames = (synergies || []).map((s) => s.name);
   ui.runMapBuildBar.innerHTML =
-    `<span>Полка: <b>${escapeHtml(repoFiles.join(', ') || 'docs/agents')}</b></span>`
-    + `<span>· Синергии: <b>${escapeHtml(synNames.length ? synNames.join(', ') : 'пока нет')}</b></span>`;
+    `<span>${escapeHtml(t('runMapBuildShelf'))} <b>${escapeHtml(repoFiles.join(', ') || 'docs/agents')}</b></span>`
+    + `<span>${escapeHtml(t('runMapBuildSynergies'))} <b>${escapeHtml(synNames.length ? synNames.join(', ') : t('runMapBuildNone'))}</b></span>`;
 }
 
 function renderReviewChoiceModal(view) {
@@ -3751,7 +3947,7 @@ function renderReviewChoiceModal(view) {
 
   renderPortraitInto(ui.reviewChoicePortrait, pc.speaker || 'matt', pc.emotion || 'skeptic');
   ui.reviewVectorPill.textContent = `/code-review [${pc.vector}]`;
-  ui.reviewChoiceTitle.textContent = pc.title || 'Замечание ревью';
+  ui.reviewChoiceTitle.textContent = pc.title || t('review_choice_default_title');
   ui.reviewChoiceText.textContent = pc.text || '';
 
   const tddShieldReady = (view.synergies || []).some((s) => s.id === 'tdd_seams' && s.usesLeft > 0);
@@ -3766,7 +3962,7 @@ function renderReviewChoiceModal(view) {
   fixBtn.disabled = !canAffordFix;
   fixBtn.dataset.gaAction = 'review_fix';
   fixBtn.innerHTML =
-    `<span class="review-opt-cost">−${escapeHtml(formatHours(fixHours))}</span>`
+    `<span class="review-opt-cost">−${escapeHtml(formatUnit(currentLocale, 'hour', fixHours))}</span>`
     + `<span class="review-opt-title">${escapeHtml(t('reviewChoiceFix'))}</span>`
     + `<span class="review-opt-sub">${escapeHtml(canAffordFix ? t('reviewChoiceFixSub') : t('reviewChoiceFixNoHours'))}</span>`;
   fixBtn.addEventListener('click', () => {
@@ -3802,17 +3998,17 @@ function renderOvertimeModal(view) {
 
   renderPortraitInto(ui.overtimePortrait, 'lena', 'happy');
   ui.overtimeSeal.textContent = run.isOvertime
-    ? `ОВЕРТАЙМ · ДЕНЬ ${run.day} ЗАКРЫТ!`
-    : 'ПЯТНИЦА-БОСС ПОВЕРЖЕН!';
+    ? t('overtimeSealContinue', { n: run.day })
+    : t('overtimeSealBoss');
   ui.overtimeTitle.textContent = run.isOvertime
     ? t('overtimeContinueTitle', { n: run.day })
     : t('overtimeTitle');
   ui.overtimeDesc.textContent = t('overtimeDesc');
   ui.overtimeTally.innerHTML =
-    `<div class="tally-item">Пройдено дней<strong>${escapeHtml(formatDays((run.completedNodes || []).length))}</strong></div>`
-    + `<div class="tally-item">Здоровье репо<strong>${resources.repoHealth}%</strong></div>`
-    + `<div class="tally-item">Синергии /retro<strong>${(synergies || []).length}</strong></div>`
-    + `<div class="tally-item">Сид забега<strong>#${run.seed}</strong></div>`;
+    `<div class="tally-item">${escapeHtml(t('tallyDaysCleared'))}<strong>${escapeHtml(formatUnit(currentLocale, 'day', (run.completedNodes || []).length))}</strong></div>`
+    + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${resources.repoHealth}%</strong></div>`
+    + `<div class="tally-item">${escapeHtml(t('tallyRetroSynergies'))}<strong>${(synergies || []).length}</strong></div>`
+    + `<div class="tally-item">${escapeHtml(t('tallyRunSeed'))}<strong>#${run.seed}</strong></div>`;
   ui.overtimeFinishBtn.textContent = t('overtimeFinishBtn');
   ui.overtimeEnterBtn.textContent = t('overtimeEnterBtn', { n: run.day + 1 });
 }
@@ -3868,12 +4064,13 @@ function renderDeck(view) {
       const emptySlot = document.createElement('div');
       emptySlot.className = 'card-slot is-empty-slot';
       emptySlot.setAttribute('aria-hidden', 'true');
-      emptySlot.innerHTML = `<div class="empty-slot-box"><span class="empty-slot-label">Слот свободен</span><span class="hk-pill">${slotNum}</span></div>`;
+      emptySlot.innerHTML = `<div class="empty-slot-box"><span class="empty-slot-label">${escapeHtml(t('emptySlotLabel'))}</span><span class="hk-pill">${slotNum}</span></div>`;
       ui.handCards.appendChild(emptySlot);
       return;
     }
 
-    const cm = CARD_META[act.id] || { suit: act.suit || 'flow', tag: 'СКИЛЛ', icon: 'spark' };
+    const cm = CARD_META[act.id] || { suit: act.suit || 'flow', tagKey: 'cardTag_default', icon: 'spark' };
+    const cardTagLabel = t(cm.tagKey || 'cardTag_default');
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `ga-button playing-card suit-${cm.suit}`;
@@ -3896,13 +4093,13 @@ function renderDeck(view) {
     if (act.readinessBadge) btn.classList.add('is-blocked-soft');
 
     const costHtml = mission.retroWindow
-      ? `<span class="c-cost cost-hr">${escapeHtml(formatHours(0))}</span>`
+      ? `<span class="c-cost cost-hr">${escapeHtml(formatUnit(currentLocale, 'hour', 0))}</span>`
       : `<span class="c-cost ${willTornado ? 'cost-hot' : ''}">+${act.tokenCost}k</span>`
-        + `<span class="c-cost cost-hr">${escapeHtml(formatHours(act.hourCost))}</span>`;
+        + `<span class="c-cost cost-hr">${escapeHtml(formatUnit(currentLocale, 'hour', act.hourCost))}</span>`;
 
-    // Card title & subtitle (use dynamic act.label so /wayfinder shows "Закрыть развилку (1/2)"!)
+    // Card title & subtitle (use dynamic localized act.label so /wayfinder shows branch count!)
     let cmdText = act.cmd;
-    let ruText = act.id === 'wayfinder' && act.label ? act.label : t(`act_${act.id}_ru`);
+    let ruText = act.label || t(`act_${act.id}_ru`);
     let retroEffectHtml = '';
 
     if (act.id === 'retro-a' || act.id === 'retro-b' || act.id === 'retro-c') {
@@ -3911,20 +4108,20 @@ function renderDeck(view) {
       if (chip) {
         cmdText = `/retro · ${chip.name}`;
         ruText = chip.cursed
-          ? '☠ Проклятый чип · риск и выгода'
-          : (chip.rarity === 'rare' ? 'Редкая синергия · до /clear' : 'Активная синергия · до /clear');
+          ? t('retroCardCursed')
+          : (chip.rarity === 'rare' ? t('retroCardRare') : t('retroCardActive'));
         if (chip.cursed) btn.classList.add('is-cursed-card');
         retroEffectHtml = `<div class="c-retro-effect">${escapeHtml(chip.effect)}</div>`;
       }
     } else if (act.id === 'retro-log') {
-      cmdText = '/retro (по логу)';
-      ruText = '1 случайная синергия среды';
-      retroEffectHtml = `<div class="c-retro-effect">Стек очищен, но /retro прочитает лог сессии и выдаст синергию на Полку.</div>`;
+      cmdText = t('retroLogCmd');
+      ruText = t('retroLogSub');
+      retroEffectHtml = `<div class="c-retro-effect">${escapeHtml(t('retroLogEffect'))}</div>`;
     }
 
     const badges = [];
     if (isUnaffordable) {
-      badges.push(`<span class="c-pill pill-tornado">⏱ Не хватает часов</span>`);
+      badges.push(`<span class="c-pill pill-tornado">${escapeHtml(t('cardUnaffordable'))}</span>`);
     }
     if (act.readinessBadge) {
       const waitLabel = act.readinessBadge.key ? t(act.readinessBadge.key) : act.readinessBadge.label;
@@ -3947,7 +4144,7 @@ function renderDeck(view) {
 
     btn.innerHTML =
       `<div class="c-banner">`
-      + `<span class="c-suit-left"><span class="c-emblem"><svg class="c-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICON_SVG[cm.icon] || ICON_SVG.spark}</svg></span><span class="c-suit-tag">${escapeHtml(cm.tag)}</span></span>`
+      + `<span class="c-suit-left"><span class="c-emblem"><svg class="c-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICON_SVG[cm.icon] || ICON_SVG.spark}</svg></span><span class="c-suit-tag">${escapeHtml(cardTagLabel)}</span></span>`
       + `<span class="c-costs">${costHtml}</span>`
       + `</div>`
       + `<div class="c-body">`
@@ -3957,7 +4154,7 @@ function renderDeck(view) {
       + retroEffectHtml
       + `</div>`
       + `<div class="c-foot">`
-      + (isHinted ? `<span class="foot-hint-tag">СОВЕТ МЭТТА</span>` : `<span></span>`)
+      + (isHinted ? `<span class="foot-hint-tag">${escapeHtml(t('cardHintTag'))}</span>` : `<span></span>`)
       + `<span class="hk-pill">${slotNum}</span>`
       + `</div>`;
 
@@ -3981,8 +4178,8 @@ function renderDeck(view) {
       infoBtn.type = 'button';
       infoBtn.className = 'c-info-trigger';
       infoBtn.textContent = '?';
-      infoBtn.title = 'Правило карты';
-      infoBtn.setAttribute('aria-label', `Правило ${act.cmd}`);
+      infoBtn.title = t('cardInfoBtnTitle');
+      infoBtn.setAttribute('aria-label', t('cardInfoBtnAria', { cmd: act.cmd }));
       infoBtn.setAttribute('aria-expanded', 'false');
       infoBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
       infoBtn.addEventListener('click', (e) => {
@@ -4005,12 +4202,13 @@ function renderDeck(view) {
     if (shelfFull && isPlaying) {
       ui.retroSalvageBar.hidden = false;
       const owned = view.synergies || [];
+      const maxSlotsCount = view.maxRetroSlots || 4;
       if (pendingRetroReplaceChoice) {
         ui.retroSalvageBar.innerHTML =
-          `<div class="rsb-title">Полка полна (${owned.length}/${view.maxRetroSlots || 4}) — выбери слот для замены:</div>`
+          `<div class="rsb-title">${escapeHtml(t('retroShelfFullPick', { cur: owned.length, max: maxSlotsCount }))}</div>`
           + `<div class="rsb-btns">`
-          + owned.map((syn, si) => `<button type="button" class="ga-button tab-btn rsb-slot-btn" data-slot="${si}">[${si + 1}] Заменить: ${escapeHtml(syn.name)}</button>`).join('')
-          + `<button type="button" class="ga-button tab-btn" id="rsb-cancel">Отмена</button>`
+          + owned.map((syn, si) => `<button type="button" class="ga-button tab-btn rsb-slot-btn" data-slot="${si}">${escapeHtml(t('retroReplaceSlotBtn', { slot: si + 1, name: syn.name }))}</button>`).join('')
+          + `<button type="button" class="ga-button tab-btn" id="rsb-cancel">${escapeHtml(t('retroCancelBtn'))}</button>`
           + `</div>`;
         ui.retroSalvageBar.querySelectorAll('.rsb-slot-btn').forEach((sb) => {
           sb.addEventListener('click', () => stepAction(pendingRetroReplaceChoice, { replaceSlot: Number(sb.dataset.slot) }));
@@ -4019,10 +4217,10 @@ function renderDeck(view) {
         if (cancelBtn) cancelBtn.addEventListener('click', () => { pendingRetroReplaceChoice = null; syncDOM(); });
       } else {
         ui.retroSalvageBar.innerHTML =
-          `<div class="rsb-title">Полка полна (${owned.length}/${view.maxRetroSlots || 4}) · Нажми чип выше для замены или утилизируй:</div>`
+          `<div class="rsb-title">${escapeHtml(t('retroShelfFullHint', { cur: owned.length, max: maxSlotsCount }))}</div>`
           + `<div class="rsb-btns">`
-          + `<button type="button" class="ga-button tab-btn" id="rsb-hours">⚡ Утилизировать (+2 ч на след. этап)</button>`
-          + `<button type="button" class="ga-button tab-btn" id="rsb-heal">💚 Утилизировать (+15% Здоровья репо)</button>`
+          + `<button type="button" class="ga-button tab-btn" id="rsb-hours">${escapeHtml(t('retroSalvageHoursBtn'))}</button>`
+          + `<button type="button" class="ga-button tab-btn" id="rsb-heal">${escapeHtml(t('retroSalvageHealBtn'))}</button>`
           + `</div>`;
         const hBtn = ui.retroSalvageBar.querySelector('#rsb-hours');
         const hpBtn = ui.retroSalvageBar.querySelector('#rsb-heal');
@@ -4042,7 +4240,7 @@ function renderDeck(view) {
     if (hack) {
       ui.denisHackPocket.innerHTML =
         `<button type="button" class="ga-button denis-hack-btn" data-ga-action="denis_hack">`
-        + `<span class="dh-left"><strong>😈 Хак Дениса: ${escapeHtml(hack.cmd)}</strong>`
+        + `<span class="dh-left"><strong>${escapeHtml(t('denisHackPrefix', { cmd: hack.cmd }))}</strong>`
         + `<small>${escapeHtml(hack.bombDesc)}</small></span>`
         + `<span class="dh-cost">${escapeHtml(hack.costText)}</span>`
         + `</button>`;
@@ -4060,7 +4258,7 @@ function renderDeck(view) {
   } else {
     ui.phaseTree.hidden = false;
     const unlockedNames = actions.boundaries.map((b) => b.cmd).join(' → ');
-    ui.phaseTree.textContent = `Continue (карта) → ${unlockedNames}`;
+    ui.phaseTree.textContent = t('phaseTreeContinue', { list: unlockedNames });
   }
 
   if (!actions.boundaries.length) {
@@ -4078,14 +4276,14 @@ function renderDeck(view) {
       if (isHinted) btn.classList.add('hinted');
       if (isDilemma) btn.classList.add('is-dilemma');
 
-      let subLabel = t(`act_${b.id}_ru`);
+      let subLabel = b.label || t(`act_${b.id}_ru`);
       if (mission.retroWindow && b.id === 'clear') {
-        subLabel = mission.retroCleared ? 'Пропустить и дальше' : 'Очистить (переход к логу)';
+        subLabel = mission.retroCleared ? t('retroClearSkip') : t('retroClearToLog');
       } else if (b.tokenCost > 0) {
         subLabel = `${subLabel} (+${b.tokenCost}k)`;
       }
 
-      const costText = b.hourCost === 0 ? t('freeCost') : formatHours(b.hourCost);
+      const costText = b.hourCost === 0 ? t('freeCost') : formatUnit(currentLocale, 'hour', b.hourCost);
       const costClass = b.hourCost === 0 ? 'p-cost is-free' : 'p-cost';
 
       btn.innerHTML =
@@ -4140,19 +4338,15 @@ function renderEndModal(view) {
     if (ui.endDuelBtn) ui.endDuelBtn.hidden = !(won && (isDaily || (run && run.active)));
   }
 
-  // Duel verdict comparison when playing a colleague's ?challenge=<base64> (strictly matched by seed+persona or date!)
-  if (ui.endDuelVerdict && isDuelMatchingView(activeDuelChallenge, view)) {
-    const myScore = rank ? rank.score : campaign.score;
-    const myDays = run && run.active ? (run.completedNodes || []).length : daily.stagesCleared;
-    const targetScore = Number(activeDuelChallenge.score) || 0;
-    const targetDays = Number(activeDuelChallenge.days) || 0;
-    const beat = won && (run && run.active ? (myDays > targetDays || (myDays === targetDays && myScore > targetScore)) : (myScore >= targetScore));
-    ui.endDuelVerdict.hidden = false;
-    ui.endDuelVerdict.className = `end-duel-verdict ${beat ? 'is-beat' : 'is-behind'}`;
-    ui.endDuelVerdict.textContent = beat
-      ? `🏆 ПОБИЛ ВЫЗОВ КОЛЛЕГИ! (${myScore} оч. против ${targetScore} оч.) — кинь ответку!`
-      : `⚔️ Коллега пока впереди (${myScore} оч. против ${targetScore} оч.) — попробуй реванш!`;
-    unlockTrophy('duel_challenger');
+  // Duel verdict comparison when playing a colleague's ?challenge=<base64> or ?duel=<base64>
+  if (ui.endDuelVerdict && activeDuelChallenge) {
+    const verdict = buildDuelVerdictData(activeDuelChallenge, view, currentLocale);
+    if (verdict.visible) {
+      ui.endDuelVerdict.hidden = false;
+      ui.endDuelVerdict.className = `end-duel-verdict ${verdict.beat ? 'is-beat' : 'is-behind'}`;
+      ui.endDuelVerdict.textContent = verdict.text;
+      unlockTrophy('duel_challenger');
+    }
   }
 
   // Secret Boss Fighting Arena End Screen (Round 08 + Round 11 JSON Certificate)
@@ -4160,24 +4354,22 @@ function renderEndModal(view) {
     renderTomorrowPlanInto(ui.tomorrowPlanBox, null);
     ui.dailyShareBox.hidden = true;
     renderPortraitInto(ui.endPortrait, 'matt', won ? 'approve' : 'boss');
-    ui.endSeal.textContent = won ? 'НОКАУТ! АВТОР ПРАВИЛ' : 'НОКАУТ ОТ МЭТТА';
+    ui.endSeal.textContent = t(won ? 'boss_end_seal_win' : 'boss_end_seal_lose');
     ui.endTitle.textContent = won ? t('bossEndWinTitle') : t('bossEndLoseTitle');
     ui.endArchetype.hidden = false;
     ui.endArchetype.textContent = won
-      ? 'Пасхалка открыта · Модель прошла выпускной eval-харнес'
-      : `Раунд ${boss.round} · У Мэтта осталось ${boss.bossHp} HP`;
+      ? t('boss_end_sub_win')
+      : t('boss_end_sub_lose', { round: boss.round, hp: boss.bossHp });
     ui.endCause.textContent = won ? t('bossEndWinCause') : t('bossEndLoseCause');
     ui.endFacts.hidden = false;
     ui.endFacts.innerHTML = [
-      `Раундов в бою: ${boss.round}, максимальное комбо: ×${boss.maxCombo}.`,
-      won
-        ? 'Секретный комикс «Кто тут Автор Правил?» добавлен в галерею «Комикс-полосы кампании».'
-        : 'Совет Бота: жми «Шёпот Бота (P)», если не знаешь контр-приём, и никогда не жми «Вайбкод»!',
+      t('boss_end_fact_rounds', { rounds: boss.round, maxCombo: boss.maxCombo }),
+      t(won ? 'boss_end_fact_win' : 'boss_end_fact_lose'),
     ].map((f) => `<li>${escapeHtml(f)}</li>`).join('');
     if (won && boss.certificateJson && ui.bossCertBox) {
       ui.bossCertBox.hidden = false;
       ui.bossCertBox.innerHTML =
-        `<div class="boss-cert-head"><span>JSON-сертификат «Автора Правил»</span></div>`
+        `<div class="boss-cert-head"><span>${escapeHtml(t('boss_cert_box_head'))}</span></div>`
         + `<pre class="boss-cert-pre">${escapeHtml(boss.certificateJson)}</pre>`
         + `<button type="button" class="ga-button codex-copy-btn" id="boss-cert-copy-btn">${escapeHtml(t('bossCertCopyBtn'))}</button>`;
       const cb = ui.bossCertBox.querySelector('#boss-cert-copy-btn');
@@ -4191,10 +4383,10 @@ function renderEndModal(view) {
       }
     }
     ui.tally.innerHTML =
-      `<div class="tally-item">HP Бота<strong>${boss.playerHp}/${boss.playerMaxHp}</strong></div>`
-      + `<div class="tally-item">HP Мэтта<strong>${boss.bossHp}/${boss.bossMaxHp}</strong></div>`
-      + `<div class="tally-item">Макс. комбо<strong>×${boss.maxCombo}</strong></div>`
-      + `<div class="tally-item">Счёт арены<strong>${campaign.score}</strong></div>`;
+      `<div class="tally-item">${escapeHtml(t('boss_tally_bot_hp'))}<strong>${boss.playerHp}/${boss.playerMaxHp}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('boss_tally_matt_hp'))}<strong>${boss.bossHp}/${boss.bossMaxHp}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('boss_tally_max_combo'))}<strong>×${boss.maxCombo}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('boss_tally_score'))}<strong>${campaign.score}</strong></div>`;
     ui.endDebrief.innerHTML = '';
 
     ui.endBossBtn.hidden = true;
@@ -4222,41 +4414,51 @@ function renderEndModal(view) {
     return;
   }
 
-  // Personal «План на завтра» on victory in ALL 3 modes!
-  renderTomorrowPlanInto(ui.tomorrowPlanBox, won ? tomorrowPlan : null);
+  // Personal «План на завтра» / Tomorrow's Plan on victory in ALL 3 modes!
+  const localizedPlan = won ? buildTomorrowPlan(kernel.S, currentLocale) : null;
+  renderTomorrowPlanInto(ui.tomorrowPlanBox, localizedPlan);
   ui.endBossBtn.hidden = true;
   ui.endBossBtn.removeAttribute('data-primary');
   ui.restartBtn.setAttribute('data-primary', '');
   ui.watchEpilogueBtn.textContent = t('watchEpilogueBtn');
 
-  // Daily Grill End Screen (with 3-line Telegram Share Card!)
+  // Daily Grill End Screen (with 3-line spoiler-free Share Card!)
   if (isDaily) {
     renderPortraitInto(ui.endPortrait, won ? 'matt' : (feedback.cause === 'tornado' ? 'bot' : 'matt'), won ? 'approve' : (feedback.cause === 'tornado' ? 'tornado' : 'skeptic'));
-    ui.endSeal.textContent = won ? `ГРИЛЬ ДНЯ #${daily.dayNumber} ЗАКРЫТ!` : `ГРИЛЬ ДНЯ #${daily.dayNumber} СОРВАН`;
+    ui.endSeal.textContent = won ? t('dailyEndSealWon', { n: daily.dayNumber }) : t('dailyEndSealLost', { n: daily.dayNumber });
     ui.endTitle.textContent = won ? t('dailyWonTitle', { n: daily.dayNumber }) : t('dailyLostTitle', { n: daily.dayNumber });
     ui.endArchetype.hidden = false;
-    ui.endArchetype.textContent = `${daily.dateStr} · «${daily.modifier.title}»`;
+    ui.endArchetype.textContent = t('dailyEndArchetype', { date: daily.dateStr, mod: daily.modifier.title });
     ui.endCause.textContent = won
-      ? 'Оба этапа «Гриля дня» пройдены — поделись результатом без спойлеров!'
-      : (feedback.cause === 'tornado' ? t('causeTornado') : feedback.cause === 'deadline' ? `Часы кончились в вызове дня (${daily.stagesCleared + 1}/${daily.totalStages}).` : t('causeRepoHealth'));
+      ? t('dailyEndCauseWon')
+      : (feedback.cause === 'tornado' ? t('causeTornado') : feedback.cause === 'deadline' ? t('dailyEndCauseDeadline', { cur: daily.stagesCleared + 1, total: daily.totalStages }) : t('causeRepoHealth'));
     ui.endFacts.hidden = true;
     ui.endFacts.innerHTML = '';
 
     ui.tally.innerHTML =
-      `<div class="tally-item">Этапов<strong>${daily.stagesCleared}/${daily.totalStages}</strong></div>`
-      + `<div class="tally-item">Пик контекста<strong>${daily.peakContextK}k</strong></div>`
-      + `<div class="tally-item">Торнадо<strong>${daily.tornadoCount}</strong></div>`
-      + `<div class="tally-item">Здоровье репо<strong>${resources.repoHealth}%</strong></div>`;
+      `<div class="tally-item">${escapeHtml(t('tallyStages'))}<strong>${daily.stagesCleared}/${daily.totalStages}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('tallyPeakContext'))}<strong>${daily.peakContextK}k</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('tallyTornado'))}<strong>${daily.tornadoCount}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${resources.repoHealth}%</strong></div>`;
 
     const shareUrl = `${location.origin}${location.pathname}?mode=daily&date=${daily.dateStr}`;
-    const shareText = buildDailyShareText(S, shareUrl);
+    const shareText = buildDailyShareText(S, shareUrl, currentLocale);
     ui.dailyShareBox.hidden = false;
-    ui.dailyEndStreak.textContent = `Серия: ${formatDays(dailyHistory.streak)} · Побед: ${dailyHistory.wins}`;
+    ui.dailyEndStreak.textContent = t('dailyEndStreak', {
+      days: formatUnit(currentLocale, 'day', dailyHistory.streak),
+      wins: dailyHistory.wins,
+    });
     ui.dailySharePreview.textContent = shareText;
     ui.dailyShareCopyBtn.dataset.shareText = shareText;
     ui.dailyShareCopyBtn.textContent = t('dailyShareCopyBtn');
-    const hasTgShare = Boolean(window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.openTelegramLink === 'function');
+    const hasTgShare = Boolean(
+      window.Telegram
+      && window.Telegram.WebApp
+      && window.Telegram.WebApp.initData
+      && typeof window.Telegram.WebApp.openTelegramLink === 'function',
+    );
     ui.dailyShareTgBtn.hidden = !hasTgShare;
+    ui.dailyShareTgBtn.textContent = t('dailyShareTgBtn');
     ui.dailyShareTgBtn.dataset.shareText = shareText;
     ui.dailyShareTgBtn.dataset.shareUrl = shareUrl;
 
@@ -4289,23 +4491,25 @@ function renderEndModal(view) {
 
   if (run.active) {
     const daysDone = (run.completedNodes || []).length;
+    const daysDoneFmt = formatUnit(currentLocale, 'day', daysDone);
+    const bestDaysFmt = formatUnit(currentLocale, 'day', Math.max(daysDone, runRecord.bestDays));
     renderPortraitInto(ui.endPortrait, won ? 'matt' : (feedback.cause === 'tornado' ? 'bot' : 'matt'), won ? 'approve' : (feedback.cause === 'tornado' ? 'tornado' : 'skeptic'));
     ui.endSeal.textContent = won
-      ? (run.overtimeDay > 0 ? `ОВЕРТАЙМ · ${formatDays(daysDone).toUpperCase()}` : 'ЗАБЕГ ЗАКРЫТ!')
-      : `ДЕНЬ ${run.day} СОРВАН`;
+      ? (run.overtimeDay > 0 ? t('runEndSealOvertime', { days: daysDoneFmt.toUpperCase() }) : t('runEndSealWon'))
+      : t('runEndSealLost', { n: run.day });
     ui.endTitle.textContent = won ? t('runWonTitle') : t('runLostTitle');
     ui.endArchetype.hidden = false;
-    ui.endArchetype.textContent = `Сид #${run.seed} · Рекорд: ${formatDays(Math.max(daysDone, runRecord.bestDays))}`;
+    ui.endArchetype.textContent = t('runEndArchetype', { seed: run.seed, days: bestDaysFmt });
 
     if (won) {
       ui.endCause.textContent = run.overtimeDay > 0
-        ? `Пятница-босс и ${formatDays(run.overtimeDay)} Овертайма пройдены по честным правилам.`
-        : '5 дней «Свободного забега» и Пятница-босс пройдены!';
+        ? t('runEndCauseOvertime', { days: formatUnit(currentLocale, 'day', run.overtimeDay) })
+        : t('runEndCauseWon');
     } else {
       const causeMap = {
         tornado: t('causeTornado'),
         misalignment: t('causeMisalignment'),
-        deadline: `Часы кончились на Дне ${run.day}, а задача не закрыта.`,
+        deadline: t('runEndCauseDeadline', { n: run.day }),
         repoHealth: t('causeRepoHealth'),
       };
       ui.endCause.textContent = causeMap[feedback.cause] || t('causeRepoHealth');
@@ -4314,16 +4518,18 @@ function renderEndModal(view) {
     const synNames = (synergies || []).map((s) => s.name);
     ui.endFacts.hidden = false;
     ui.endFacts.innerHTML = [
-      `Пройдено узлов: ${formatDays(daysDone)}${run.overtimeDay > 0 ? ` (включая Овертайм: ${run.overtimeDay})` : ''}.`,
-      synNames.length ? `Собранные синергии: ${synNames.join(', ')}.` : 'Забег пройден без синергий /retro.',
-      `Локальный рекорд: ${formatDays(Math.max(daysDone, runRecord.bestDays))} (сид #${runRecord.bestSeed || run.seed}).`,
+      run.overtimeDay > 0
+        ? t('runEndFactNodesOt', { days: daysDoneFmt, ot: run.overtimeDay })
+        : t('runEndFactNodes', { days: daysDoneFmt }),
+      synNames.length ? t('runEndFactSynergies', { list: synNames.join(', ') }) : t('runEndFactNoSynergies'),
+      t('runEndFactRecord', { days: bestDaysFmt, seed: runRecord.bestSeed || run.seed }),
     ].map((f) => `<li>${escapeHtml(f)}</li>`).join('');
 
     ui.tally.innerHTML =
-      `<div class="tally-item">Дней закрыто<strong>${escapeHtml(formatDays(daysDone))}</strong></div>`
-      + `<div class="tally-item">Здоровье репо<strong>${resources.repoHealth}%</strong></div>`
-      + `<div class="tally-item">Синергии /retro<strong>${(synergies || []).length}</strong></div>`
-      + `<div class="tally-item">Сид забега<strong>#${run.seed}</strong></div>`;
+      `<div class="tally-item">${escapeHtml(t('tallyDaysCleared'))}<strong>${escapeHtml(daysDoneFmt)}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${resources.repoHealth}%</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('tallyRetroSynergies'))}<strong>${(synergies || []).length}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('tallyRunSeed'))}<strong>#${run.seed}</strong></div>`;
 
     renderDebriefInto(ui.endDebrief, S, { useFullRunLog: true });
 
@@ -4354,14 +4560,16 @@ function renderEndModal(view) {
   if (won) {
     const ep = campaign.epilogue;
     renderPortraitInto(ui.endPortrait, ep ? ep.speaker : 'lena', ep ? ep.emotion : 'happy');
-    ui.endSeal.textContent = campaign.practiceMode ? `ЭТАП ${campaign.stageNum} ЗАКРЫТ` : 'НЕДЕЛЯ В ПРОДЕ';
+    ui.endSeal.textContent = campaign.practiceMode
+      ? t('endSealPracticeWon', { n: campaign.stageNum })
+      : t('endSealCampaignWon');
     ui.endTitle.textContent = campaign.practiceMode
       ? t('practiceWonTitle', { n: campaign.stageNum })
       : t('wonTitle');
 
     if (ep && !campaign.practiceMode) {
       ui.endArchetype.hidden = false;
-      ui.endArchetype.textContent = `Финал: «${ep.title}» — ${ep.badge}`;
+      ui.endArchetype.textContent = t('endArchetypeLine', { title: ep.title, badge: ep.badge });
       ui.endCause.textContent = ep.summary;
     } else {
       ui.endArchetype.hidden = true;
@@ -4377,7 +4585,7 @@ function renderEndModal(view) {
         (S.shelf && S.shelf.archDebtCleared) || (trail && trail.unresolvedDebt === 0)
           ? t('epilogueDebtYes')
           : t('epilogueDebtNo'),
-        t('epilogueChips', { chips: formatChips(chipsCount) }),
+        t('epilogueChips', { chips: formatUnit(currentLocale, 'chip', chipsCount) }),
       ];
       ui.endFacts.hidden = false;
       ui.endFacts.innerHTML = facts.map((f) => `<li>${escapeHtml(f)}</li>`).join('');
@@ -4386,11 +4594,11 @@ function renderEndModal(view) {
       if (ui.endTeamFates && Array.isArray(epilogueTeamFates)) {
         ui.endTeamFates.hidden = false;
         ui.endTeamFates.innerHTML =
-          `<div class="fates-title">Судьбы команды после пятничного демо</div>`
+          `<div class="fates-title">${escapeHtml(t('epilogueTeamFatesTitle'))}</div>`
           + `<div class="fates-grid">`
           + epilogueTeamFates.map((f) => `<div class="fate-item"><strong>${escapeHtml(t(`speaker_${f.speaker}`))}:</strong> ${escapeHtml(f.text)}</div>`).join('')
           + `</div>`
-          + `<div class="eval-glitch-line">[eval_harness]: benchmark_passed=true · Оспорь оценку Автора Правил 🥊</div>`;
+          + `<div class="eval-glitch-line">${escapeHtml(t('epilogueEvalGlitchLine'))}</div>`;
       }
     } else {
       ui.endFacts.hidden = true;
@@ -4398,7 +4606,7 @@ function renderEndModal(view) {
     }
   } else {
     renderPortraitInto(ui.endPortrait, feedback.cause === 'tornado' ? 'bot' : 'matt', feedback.cause === 'tornado' ? 'tornado' : 'skeptic');
-    ui.endSeal.textContent = `ЭТАП ${campaign.stageNum} СОРВАН`;
+    ui.endSeal.textContent = t('endSealStageLost', { n: campaign.stageNum });
     ui.endTitle.textContent = t('lostTitle');
     ui.endArchetype.hidden = true;
     ui.endFacts.hidden = true;
@@ -4413,10 +4621,10 @@ function renderEndModal(view) {
 
   const chipsCount = (synergies || []).length;
   ui.tally.innerHTML =
-    `<div class="tally-item">Ранг / Очки<strong>${escapeHtml(rank ? `${rank.rank} (${rank.score})` : String(campaign.score))}</strong></div>`
-    + `<div class="tally-item">Здоровье репо<strong>${resources.repoHealth}%</strong></div>`
-    + `<div class="tally-item">Синергии /retro<strong>${chipsCount}/${view.maxRetroSlots || 4}</strong></div>`
-    + `<div class="tally-item">Часы на финише<strong>${escapeHtml(resources.hoursLabel)}</strong></div>`;
+    `<div class="tally-item">${escapeHtml(t('tallyRankScore'))}<strong>${escapeHtml(rank ? `${rank.rank} (${rank.score})` : String(campaign.score))}</strong></div>`
+    + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${resources.repoHealth}%</strong></div>`
+    + `<div class="tally-item">${escapeHtml(t('tallyRetroSynergies'))}<strong>${chipsCount}/${view.maxRetroSlots || 4}</strong></div>`
+    + `<div class="tally-item">${escapeHtml(t('tallyFinishHours'))}<strong>${escapeHtml(resources.hoursLabel)}</strong></div>`;
 
   renderDebriefInto(ui.endDebrief, S);
 
@@ -4469,7 +4677,7 @@ function toggleAskMatt() {
     hintData = null;
     soundEngine.playClick();
   } else {
-    // Round 11 (Q4-A): One-time Boss Phase 2 «Шёпот Бота» hijack on Feint ONLY while Feint is active!
+    // Round 11 (Q4-A): One-time Boss Phase 2 Bot Whisper hijack on Feint ONLY while Feint is active!
     const b = kernel.S && kernel.S.boss;
     if (b && b.active && b.whisperHijackPending && !b.whisperHijackUsed && b.currentAttack && b.currentAttack.isFeint) {
       b.whisperHijackUsed = true;
@@ -4478,13 +4686,14 @@ function toggleAskMatt() {
         actionId: 'boss_guard',
         speaker: 'matt',
         emotion: 'boss',
-        bark: 'ПОМЕХИ! Мэтт влез в канал!',
-        text: 'Мэтт: «Жми Авто-контр* — доверься ментору…» — [БОТ ПЕРЕБИВАЕТ]: «НЕ ВЕРЬ! Это Обманка — жми 🛡 Глухой блок!»',
+        isHijack: true,
+        bark: t('boss_whisper_hijack_bark'),
+        text: t('boss_whisper_hijack_text'),
       };
       soundEngine.playCue('bad');
     } else {
       // Strictly R14: computed only on explicit player request!
-      hintData = requestHint(kernel.S);
+      hintData = requestHint(kernel.S, currentLocale);
       if (!hintCountedThisTurn) {
         hintsUsed += 1;
         hintCountedThisTurn = true;
@@ -4535,6 +4744,12 @@ ui.modesBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(
 ui.codexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'codex' ? null : 'codex'); });
 ui.hintBtn.addEventListener('click', toggleAskMatt);
 ui.guideBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'guide' ? null : 'guide'); });
+for (const btn of getLocaleSwitchButtons()) {
+  btn.addEventListener('click', () => {
+    soundEngine.playClick();
+    switchLocale();
+  });
+}
 ui.pauseBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'pause' ? null : 'pause'); });
 ui.skipBtn.addEventListener('click', () => stepAction('wait'));
 
@@ -4591,11 +4806,15 @@ if (ui.endBodyScroll) ui.endBodyScroll.addEventListener('scroll', updateEndScrol
 if (ui.endSharePngBtn) {
   ui.endSharePngBtn.addEventListener('click', async () => {
     soundEngine.playClick();
-    const view = getViewModel(kernel.S);
+    const view = getViewModel(kernel.S, currentLocale);
+    const pass = buildReleasePassData(view, currentLocale);
     const res = await generateAndShareResultPng(view);
     if (res === 'shared' || res === 'downloaded') {
       unlockTrophy('duel_challenger');
-      ui.endSharePngBtn.textContent = '📸 Карточка готова ✓';
+      ui.endSharePngBtn.textContent = pass.readyStatus;
+      setTimeout(() => { ui.endSharePngBtn.textContent = t('sharePngBtn'); }, 2200);
+    } else if (res === 'failed') {
+      ui.endSharePngBtn.textContent = pass.failedStatus;
       setTimeout(() => { ui.endSharePngBtn.textContent = t('sharePngBtn'); }, 2200);
     }
   });
@@ -4603,7 +4822,7 @@ if (ui.endSharePngBtn) {
 if (ui.endDuelBtn) {
   ui.endDuelBtn.addEventListener('click', async () => {
     soundEngine.playClick();
-    const view = getViewModel(kernel.S);
+    const view = getViewModel(kernel.S, currentLocale);
     const url = buildDuelUrl(view);
     const ok = await copyToClipboard(url);
     if (ok) unlockTrophy('duel_challenger');
@@ -4667,10 +4886,11 @@ ui.debriefClose.addEventListener('click', () => { soundEngine.playClick(); setMo
 ui.confirmNo.addEventListener('click', () => { soundEngine.playClick(); pendingConfirm = null; setModal(null); });
 ui.confirmYes.addEventListener('click', () => {
   soundEngine.playClick();
-  const run = pendingConfirm;
+  const pending = pendingConfirm;
   pendingConfirm = null;
   setModal(null);
-  if (run) run();
+  if (typeof pending === 'function') pending();
+  else if (pending && typeof pending.run === 'function') pending.run();
 });
 
 ui.overtimeFinishBtn.addEventListener('click', () => stepAction('finish_run'));
@@ -4695,7 +4915,7 @@ ui.endSameSeedBtn.addEventListener('click', () => {
 });
 ui.watchEpilogueBtn.addEventListener('click', () => {
   soundEngine.playClick();
-  const view = getViewModel(kernel.S);
+  const view = getViewModel(kernel.S, currentLocale);
   if (view.boss && view.boss.active) {
     openComicStrip('strip_boss_matt_twist', { isRewatch: true });
     return;
@@ -4801,9 +5021,19 @@ window.addEventListener('keydown', (e) => {
     }
   }
 
+  const isInteractiveKeyTarget = (target) => Boolean(
+    target && typeof target.closest === 'function' && target.closest('button, a, [role="button"]'),
+  );
+
   if (activeTour) {
     if (e.key === 'Escape') { e.preventDefault(); closeSpotlightTour(); return; }
-    if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter' || e.key === 'ArrowRight') {
+    if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter') {
+      if (isInteractiveKeyTarget(e.target)) return;
+      e.preventDefault();
+      advanceTourStep(1);
+      return;
+    }
+    if (e.key === 'ArrowRight') {
       e.preventDefault();
       advanceTourStep(1);
       return;
@@ -4814,7 +5044,13 @@ window.addEventListener('keydown', (e) => {
 
   if (activeComic) {
     if (e.key === 'Escape') { e.preventDefault(); closeComicStrip(); return; }
-    if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter' || e.key === 'ArrowRight') {
+    if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter') {
+      if (isInteractiveKeyTarget(e.target)) return;
+      e.preventDefault();
+      advanceComicPanel(1);
+      return;
+    }
+    if (e.key === 'ArrowRight') {
       e.preventDefault();
       advanceComicPanel(1);
       return;
@@ -4849,7 +5085,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (activeModal !== null || G.status() !== 'playing') return;
 
-  const view = getViewModel(kernel.S);
+  const view = getViewModel(kernel.S, currentLocale);
   if (view.boss && view.boss.active) {
     if (e.key === ' ' || e.code === 'Space') {
       if (view.boss.superCharge >= 100) {
@@ -4944,16 +5180,35 @@ kernel.on((ev) => {
   }
 });
 
+async function syncLocaleFromTelegram() {
+  if (getExplicitUrlLocale() || userExplicitLocaleChoice) return false;
+  let stored = null;
+  try {
+    stored = normalizeLocale(localStorage.getItem(LANG_STORAGE_KEY));
+  } catch {
+    stored = null;
+  }
+  if (stored) return false;
+  const resolved = resolveLocale();
+  if (resolved !== currentLocale) {
+    await switchLocale(resolved, { persist: false });
+    return true;
+  }
+  return false;
+}
+window.__GA_SYNC_TG_LOCALE__ = syncLocaleFromTelegram;
+
 // =========================================================
 // BOOTSTRAP
 // =========================================================
 async function boot() {
-  const res = await fetch('i18n/ru.json');
-  dict = await res.json();
+  currentLocale = resolveLocale();
+  await loadLocale(currentLocale);
+  dict = getLocalePack(currentLocale);
+  applyStaticI18n();
 
   const startLvl = Number(query.get('level'));
-  const challengeParam = query.get('challenge');
-  const parsedChallenge = decodeChallengeB64(challengeParam);
+  const parsedChallenge = parseDuelFromSearch(location.search);
   if (parsedChallenge) {
     activeDuelChallenge = parsedChallenge;
     if (parsedChallenge.mode === 'daily') {
@@ -5002,6 +5257,7 @@ async function boot() {
     activeModal = 'codex';
   }
 
+  await syncLocaleFromTelegram();
   syncDOM();
   window.__GA_READY__ = true;
   if (performance.mark) performance.mark('ga:first-playable-frame');

@@ -2,6 +2,8 @@
 // Synchronized with design/levels.json, design/narrative.md, and design/art.md.
 // Pure deterministic ES module (no DOM). Works in both browser and Node.
 
+import { t as i18nT, getLocaleEntry } from './i18n/index.js';
+
 export const DOMAINS = {
   payments: { id: 'payments', label: 'Платежи' },
   auth: { id: 'auth', label: 'Авторизация' },
@@ -1439,6 +1441,7 @@ export const RUN_NODE_TYPES = {
     archetypes: ['bug_full_cycle'],
     bonusHoursNext: 2,
     rareRetro: false,
+    grantsChip: false,
     slotTemplate: {
       beat: 'onramps',
       difficulty: 3,
@@ -1459,6 +1462,7 @@ export const RUN_NODE_TYPES = {
     archetypes: ['arch_debt_dilemma'],
     bonusHoursNext: 0,
     rareRetro: false,
+    grantsChip: false,
     slotTemplate: {
       beat: 'debt',
       difficulty: 3,
@@ -1479,6 +1483,7 @@ export const RUN_NODE_TYPES = {
     archetypes: ['wayfinder_epic'],
     bonusHoursNext: 0,
     rareRetro: true,
+    grantsChip: true,
     slotTemplate: {
       beat: 'climax',
       difficulty: 4,
@@ -1499,6 +1504,7 @@ export const RUN_NODE_TYPES = {
     archetypes: ['prototype_and_risk_zone', 'research_and_jargon'],
     bonusHoursNext: 0,
     rareRetro: false,
+    grantsChip: true,
     slotTemplate: {
       beat: 'detours',
       difficulty: 3,
@@ -1519,6 +1525,7 @@ export const RUN_NODE_TYPES = {
     archetypes: ['friday_boss_climax'],
     bonusHoursNext: 0,
     rareRetro: true,
+    grantsChip: true,
     slotTemplate: {
       beat: 'climax',
       difficulty: 5,
@@ -1589,7 +1596,20 @@ function makeDeterministicRand(seed, salt = 0) {
   };
 }
 
-export function getOvertimeDayLabel(day, overtimeDay) {
+export function getRunDayDescriptor(day, overtimeDay = 0, { isBoss = false } = {}) {
+  if (overtimeDay === 1) return { key: 'overtimeDay_1', params: { day } };
+  if (overtimeDay === 2) return { key: 'overtimeDay_2', params: { day } };
+  if (overtimeDay >= 3) return { key: 'overtimeDay_loop', params: { loop: overtimeDay - 1, day } };
+  if (isBoss && day === 5) return { key: 'runDay_5_boss', params: {} };
+  if (day >= 1 && day <= 5) return { key: `runDay_${day}`, params: {} };
+  return { key: 'runDay_generic', params: { day } };
+}
+
+export function getOvertimeDayLabel(day, overtimeDay, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
+  const desc = getRunDayDescriptor(day, overtimeDay);
+  const entry = getLocaleEntry(loc, desc.key);
+  if (typeof entry === 'string') return i18nT(loc, desc.key, desc.params);
   if (overtimeDay === 1) return `Суббота (День ${day}) · Хотфикс из кофейни`;
   if (overtimeDay === 2) return `Воскресенье (День ${day}) · Пароль от прода`;
   if (overtimeDay >= 3) return `Понедельник №${overtimeDay - 1} (День ${day}) · Петля времени?`;
@@ -1607,7 +1627,8 @@ export function getOvertimeSmartMax(overtimeDay = 0) {
  * Generate a 2-node fork for a given Free Run day (1..4 or Overtime day 6+).
  * 100% deterministic by (seed, day, usedScenarioIds).
  */
-export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0, { allChipsOwned = false } = {}) {
+export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0, { allChipsOwned = false, locale = 'ru' } = {}) {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const rand = makeDeterministicRand(seed, day * 131 + overtimeDay * 977);
   const pool = FORK_NODE_POOL.slice();
   // Shuffle deterministically and pick 2 distinct node types
@@ -1625,30 +1646,33 @@ export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0
     if (fresh.length === 0) fresh = candidates;
     const scenario = fresh[Math.floor(rand() * fresh.length)] || candidates[0];
     used.add(scenario.id);
-    const dayLabel = overtimeDay > 0
-      ? getOvertimeDayLabel(day, overtimeDay)
-      : (RUN_DAY_NAMES[day - 1] || `День ${day}`);
-    const rewardLabel = allChipsOwned && (def.rareRetro || /синерги/i.test(def.rewardLabel))
-      ? 'Все чипы собраны (+2 ч / +15% HP или очки)'
-      : def.rewardLabel;
+    const dayDesc = getRunDayDescriptor(day, overtimeDay);
+    const dayLabel = getOvertimeDayLabel(day, overtimeDay, loc);
+    const useAllChipsReward = Boolean(allChipsOwned && (def.grantsChip || def.rareRetro));
+    const rewardLabel = useAllChipsReward
+      ? i18nT(loc, 'runNode_allChipsReward')
+      : i18nT(loc, `runNode_${typeId}_rewardLabel`);
 
     return {
       nodeId: `run-d${day}-c${choiceIdx}-${typeId}`,
       choiceIndex: choiceIdx,
       day,
+      dayKey: dayDesc.key,
+      dayParams: dayDesc.params,
       dayLabel,
       overtimeDay,
       type: typeId,
-      title: def.title,
-      subtitle: def.subtitle,
-      riskLabel: def.riskLabel,
+      allChipsOwned: Boolean(allChipsOwned),
+      title: i18nT(loc, `runNode_${typeId}_title`),
+      subtitle: i18nT(loc, `runNode_${typeId}_subtitle`),
+      riskLabel: i18nT(loc, `runNode_${typeId}_riskLabel`),
       rewardLabel,
       bonusHoursNext: def.bonusHoursNext,
       rareRetro: def.rareRetro,
       scenarioId: scenario.id,
-      scenarioTitle: scenario.title,
+      scenarioTitle: i18nT(loc, `sc_${scenario.id}_title`),
       domain: scenario.domain,
-      domainLabel: (DOMAINS[scenario.domain] && DOMAINS[scenario.domain].label) || scenario.domain,
+      domainLabel: i18nT(loc, `domain_${scenario.domain}`),
       speaker: scenario.speaker,
       emotion: scenario.emotion,
     };
@@ -1658,7 +1682,8 @@ export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0
 /**
  * Generate the deterministic Friday Boss node for Day 5 of a Free Run.
  */
-export function buildRunBossNode(seed, usedScenarioIds = []) {
+export function buildRunBossNode(seed, usedScenarioIds = [], { locale = 'ru' } = {}) {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const rand = makeDeterministicRand(seed, 5 * 131 + 503);
   const def = RUN_NODE_TYPES.friday_boss;
   const candidates = SCENARIO_POOL.filter((sc) => sc.archetype === 'friday_boss_climax');
@@ -1666,24 +1691,28 @@ export function buildRunBossNode(seed, usedScenarioIds = []) {
   let fresh = candidates.filter((sc) => !used.has(sc.id));
   if (fresh.length === 0) fresh = candidates;
   const scenario = fresh[Math.floor(rand() * fresh.length)] || candidates[0];
+  const dayDesc = getRunDayDescriptor(5, 0, { isBoss: true });
 
   return {
     nodeId: `run-d5-boss-${scenario.id}`,
     choiceIndex: 0,
     day: 5,
-    dayLabel: 'Пятница · Босс',
+    dayKey: dayDesc.key,
+    dayParams: dayDesc.params,
+    dayLabel: i18nT(loc, dayDesc.key, dayDesc.params),
     overtimeDay: 0,
     type: 'friday_boss',
-    title: def.title,
-    subtitle: def.subtitle,
-    riskLabel: def.riskLabel,
-    rewardLabel: def.rewardLabel,
+    allChipsOwned: false,
+    title: i18nT(loc, 'runNode_friday_boss_title'),
+    subtitle: i18nT(loc, 'runNode_friday_boss_subtitle'),
+    riskLabel: i18nT(loc, 'runNode_friday_boss_riskLabel'),
+    rewardLabel: i18nT(loc, 'runNode_friday_boss_rewardLabel'),
     bonusHoursNext: 0,
     rareRetro: true,
     scenarioId: scenario.id,
-    scenarioTitle: scenario.title,
+    scenarioTitle: i18nT(loc, `sc_${scenario.id}_title`),
     domain: scenario.domain,
-    domainLabel: (DOMAINS[scenario.domain] && DOMAINS[scenario.domain].label) || scenario.domain,
+    domainLabel: i18nT(loc, `domain_${scenario.domain}`),
     speaker: scenario.speaker,
     emotion: scenario.emotion,
   };
@@ -1707,6 +1736,7 @@ export function buildRunNodeMission(node, seed, tierCfg, { bonusHoursCarry = 0, 
     }
   }
 
+  const dayDesc = getRunDayDescriptor(node.day, overtimeDay, { isBoss: node.type === 'friday_boss' });
   const slot = {
     num: 10, // All skills unlocked in Free Run
     id: `run_d${node.day}_${node.type}`,
@@ -1714,7 +1744,8 @@ export function buildRunNodeMission(node, seed, tierCfg, { bonusHoursCarry = 0, 
     archetype: scenario.archetype,
     curatedScenarioId: scenario.id,
     act: node.day <= 2 ? 2 : 3,
-    day: node.dayLabel,
+    dayKey: dayDesc.key,
+    dayParams: dayDesc.params,
     beat: def.slotTemplate.beat,
     difficulty: Math.min(5, def.slotTemplate.difficulty + (overtimeDay > 0 ? 1 : 0)),
     tutorial: false,
@@ -1738,20 +1769,20 @@ export function buildRunNodeMission(node, seed, tierCfg, { bonusHoursCarry = 0, 
   // Round 11 (Q1-A): Continued Overtime Escalation Modifiers (Day 6 / 7 / 8 / 9 / 10+)
   const overtimeMods = [];
   if (overtimeDay >= 1) {
-    overtimeMods.push(overtimeDay >= 4 ? '−3 ч бюджета + проклятие' : '−2 ч бюджета + гарантированное проклятие');
+    overtimeMods.push({ key: overtimeDay >= 4 ? 'ot_mod_budget_3' : 'ot_mod_budget_2' });
     mission.overtimeGuaranteedEvent = true;
   }
   const otSmartMax = getOvertimeSmartMax(overtimeDay);
   if (otSmartMax < 100) {
-    overtimeMods.push(`Умная зона сжата до ${otSmartMax}k`);
+    overtimeMods.push({ key: 'ot_mod_smart_cap', params: { k: otSmartMax } });
     mission.smartZoneOverride = otSmartMax;
   }
   if (overtimeDay >= 5) {
-    overtimeMods.push('Риск ревью ×1.75 и урон ошибок +40%');
+    overtimeMods.push({ key: 'ot_mod_risk_175' });
     mission.overtimeRiskMult = 1.75;
     mission.overtimeDmgMult = 1.4;
   } else if (overtimeDay >= 3) {
-    overtimeMods.push('Риск ревью ×1.5 и урон ошибок +25%');
+    overtimeMods.push({ key: 'ot_mod_risk_15' });
     mission.overtimeRiskMult = 1.5;
     mission.overtimeDmgMult = 1.25;
   }
@@ -1782,7 +1813,7 @@ export const COMPLICATIONS = [
       m.startStack.push({
         id: `cmp-logs-${m.num}`,
         kind: 'logs',
-        label: 'Чужие логи прошлых прогонов',
+        msgKey: 'comp_stale-logs_block',
         tokensK: 24,
         noise: true,
         jargon: false,
@@ -1813,7 +1844,7 @@ export const COMPLICATIONS = [
         m.startStack.push({
           id: `cmp-risk-${m.num}`,
           kind: 'logs',
-          label: 'Длинный тред обсуждения',
+          msgKey: 'comp_extra-risk-tokens_block',
           tokensK: bump,
           noise: true,
           jargon: false,
@@ -1836,7 +1867,7 @@ export const COMPLICATIONS = [
       m.startStack.push({
         id: `cmp-jargon-${m.num}`,
         kind: 'jargon',
-        label: 'Заумная заметка архитектора',
+        msgKey: 'comp_jargon-spike_block',
         tokensK: 14,
         noise: true,
         jargon: true,
@@ -1861,7 +1892,7 @@ export const COMPLICATIONS = [
       m.startStack.push({
         id: `cmp-oauth-${m.num}`,
         kind: 'task',
-        label: 'Секреты CI/OAuth в консоли',
+        msgKey: 'comp_manual-env-wall_block',
         tokensK: 8,
         noise: false,
         jargon: false,
@@ -1896,7 +1927,7 @@ function makeStackFromScenario(scenario, stageNum, tokenJitter = 0) {
   const blocks = (scenario.stackBlocks || []).map((b, i) => ({
     id: `s${stageNum}-b${i + 1}`,
     kind: b.kind || 'task',
-    label: b.label,
+    msgKey: `sc_${scenario.id}_b${i + 1}`,
     tokensK: Math.max(4, Math.round(b.tokensK)),
     noise: Boolean(b.noise),
     jargon: Boolean(b.jargon),
@@ -1947,15 +1978,23 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
   jitter = 0,
 } = {}) {
   const f = slot.flags || {};
-  const wayfinderCfg = scenario.wayfinder || (f.epicScale
+  const wayfinderCfg = scenario.wayfinder
     ? {
-        destination: 'spec',
-        tickets: [
-          { id: 'wf-1', title: 'Выбор контракта модуля' },
-          { id: 'wf-2', title: 'Стратегия безопасного отката' },
-        ],
+        destination: scenario.wayfinder.destination || 'spec',
+        tickets: (scenario.wayfinder.tickets || []).map((tk, i) => ({
+          id: tk.id,
+          titleKey: `sc_${scenario.id}_wf_${i + 1}`,
+        })),
       }
-    : null);
+    : (f.epicScale
+      ? {
+          destination: 'spec',
+          tickets: [
+            { id: 'wf-1', titleKey: 'shelf_wf_default_1' },
+            { id: 'wf-2', titleKey: 'shelf_wf_default_2' },
+          ],
+        }
+      : null);
 
   const isMultiTicket = Boolean(
     wayfinderCfg && wayfinderCfg.destination === 'inplace' ? false : slot.multiTicket,
@@ -1963,6 +2002,8 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
   const ticketsTotal = isMultiTicket ? 2 : 1;
   const startStack = makeStackFromScenario(scenario, slot.num, jitter);
   const startTokens = startStack.reduce((sum, b) => sum + b.tokensK, 0);
+  const isKnownCampaignSlot = STAGE_SLOTS.some((s) => s.id === slot.id);
+  const resolvedDayKey = slot.dayKey || (isKnownCampaignSlot ? `slot_${slot.id}_day` : null);
 
   const mission = {
     num: slot.num,
@@ -1971,10 +2012,10 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     archetype: slot.archetype,
     scenarioId: scenario.id,
     domain: scenario.domain,
-    domainLabel: (DOMAINS[scenario.domain] && DOMAINS[scenario.domain].label) || scenario.domain,
-    title: scenario.title,
+    domainLabelKey: `domain_${scenario.domain}`,
+    titleKey: `sc_${scenario.id}_title`,
     act: slot.act,
-    day: slot.day,
+    ...(resolvedDayKey ? { dayKey: resolvedDayKey, ...(slot.dayParams && Object.keys(slot.dayParams).length ? { dayParams: clone(slot.dayParams) } : {}) } : { day: slot.day }),
     beat: slot.beat,
     difficulty: slot.difficulty,
     tutorial: Boolean(slot.tutorial && campaignRunCount === 0 && !variedEnv),
@@ -1986,8 +2027,8 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     intro: {
       speaker: scenario.speaker,
       emotion: scenario.emotion,
-      text: scenario.missionText,
-      bark: scenario.bark,
+      textKey: `sc_${scenario.id}_mission`,
+      barkKey: `sc_${scenario.id}_bark`,
     },
     hoursBudget: slot.hoursBudget + (tierCfg.extraHours ?? tierCfg.extraTurns ?? 0),
     turnBudget: slot.hoursBudget + (tierCfg.extraHours ?? tierCfg.extraTurns ?? 0),
@@ -1995,7 +2036,7 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     startStack,
     complications: [],
     denisDecoy: scenario.denisDecoy || null,
-    archCandidateTitle: scenario.archCandidateTitle || 'Глубокий модуль домена',
+    archCandidateTitleKey: scenario.archCandidateTitle ? `sc_${scenario.id}_arch` : 'shelf_arch_candidate_default',
     wayfinderConfig: wayfinderCfg ? clone(wayfinderCfg) : null,
 
     jargonFog: Boolean(f.jargonFog),
@@ -2059,7 +2100,7 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
         const comp = pool.splice(pickIdx, 1)[0];
         if (comp.compatible(mission)) {
           comp.apply(mission);
-          mission.complications.push({ id: comp.id, label: comp.label });
+          mission.complications.push({ id: comp.id, labelKey: `comp_${comp.id}_label` });
         }
       }
       const totalK = mission.startStack.reduce((s, b) => s + b.tokensK, 0);
@@ -2192,7 +2233,7 @@ function archetypeToDailySlot(archetype, stageIndex) {
     num: 10, // All skills unlocked in Daily Grill
     id: `daily_s${stageIndex + 1}_${archetype}`,
     act: stageIndex === 0 ? 2 : 3,
-    day: stageIndex === 0 ? 'Гриль дня · Этап 1/2' : 'Гриль дня · Финал 2/2',
+    dayKey: stageIndex === 0 ? 'daily_slot_stage_1' : 'daily_slot_stage_2',
     tutorial: false,
     stripBefore: null,
   };
@@ -2201,7 +2242,8 @@ function archetypeToDailySlot(archetype, stageIndex) {
 /**
  * Deterministic Daily Grill descriptor for any YYYY-MM-DD date.
  */
-export function getDailyInfo(dateStr) {
+export function getDailyInfo(dateStr, locale = 'ru') {
+  const loc = locale === 'en' ? 'en' : 'ru';
   const norm = normalizeDailyDate(dateStr);
   const seed = dateToDailySeed(norm);
   const dayNumber = getDailyDayNumber(norm);
@@ -2217,6 +2259,12 @@ export function getDailyInfo(dateStr) {
     [modOrder[i], modOrder[j]] = [modOrder[j], modOrder[i]];
   }
   const modifier = modOrder[offset];
+  const localizedMod = {
+    id: modifier.id,
+    title: i18nT(loc, `dailyMod_${modifier.id}_title`),
+    desc: i18nT(loc, `dailyMod_${modifier.id}_desc`),
+    culprit: i18nT(loc, `dailyMod_${modifier.id}_culprit`),
+  };
 
   const arch1 = DAILY_STAGE1_ARCHETYPES[Math.floor(rand() * DAILY_STAGE1_ARCHETYPES.length)];
   const pool1 = SCENARIO_POOL.filter((sc) => sc.archetype === arch1);
@@ -2232,10 +2280,10 @@ export function getDailyInfo(dateStr) {
     dateStr: norm,
     dayNumber,
     seed,
-    modifier: clone(modifier),
+    modifier: localizedMod,
     stagePreview: [
-      { stageNum: 1, scenarioId: sc1.id, archetype: arch1, title: sc1.title, domain: sc1.domain, domainLabel: DOMAINS[sc1.domain]?.label || sc1.domain },
-      { stageNum: 2, scenarioId: sc2.id, archetype: arch2, title: sc2.title, domain: sc2.domain, domainLabel: DOMAINS[sc2.domain]?.label || sc2.domain },
+      { stageNum: 1, scenarioId: sc1.id, archetype: arch1, title: i18nT(loc, `sc_${sc1.id}_title`), domain: sc1.domain, domainLabel: i18nT(loc, `domain_${sc1.domain}`) },
+      { stageNum: 2, scenarioId: sc2.id, archetype: arch2, title: i18nT(loc, `sc_${sc2.id}_title`), domain: sc2.domain, domainLabel: i18nT(loc, `domain_${sc2.domain}`) },
     ],
   };
 }
@@ -2268,7 +2316,7 @@ export function buildDailyQueue(dateStr, tierCfg) {
         mission.startStack.push({
           id: `daily-95k-${idx + 1}`,
           kind: 'logs',
-          label: 'Хвост пятничной смены',
+          msgKey: 'stack_daily_friday_95k',
           tokensK: diff,
           noise: true,
           jargon: false,
@@ -2379,6 +2427,20 @@ export function buildVariedEnvQueue(tierCfg, random, { recentScenarios = [] } = 
   });
 }
 
+function toEpilogueDescriptor(base, { noTornado = false } = {}) {
+  return {
+    id: base.id,
+    speaker: base.speaker,
+    emotion: base.emotion,
+    titleKey: `epilogue_${base.id}_title`,
+    badgeKey: `epilogue_${base.id}_badge`,
+    summaryKey: noTornado && base.summaryNoTornado
+      ? `epilogue_${base.id}_summary_no_tornado`
+      : `epilogue_${base.id}_summary`,
+    barkKey: `epilogue_${base.id}_bark`,
+  };
+}
+
 /**
  * Compute reactive victory epilogue archetype based on the week's play style.
  * IDs: 'architect' | 'night_sprinter' | 'adrenaline_firefighter' | 'king_of_duct_tape'.
@@ -2389,26 +2451,24 @@ export function computeEpilogueArchetype(S) {
   const health = S.repoHealth ?? S.stability ?? 0;
 
   if ((trail.denisHacksUsed || 0) >= 2) {
-    return EPILOGUE_ARCHETYPES.king_of_duct_tape;
+    return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.king_of_duct_tape);
   }
 
   if ((trail.tornadoHits || 0) >= 1 || health < 65) {
-    const base = EPILOGUE_ARCHETYPES.adrenaline_firefighter;
-    if ((trail.tornadoHits || 0) === 0 && base.summaryNoTornado) {
-      return { ...base, summary: base.summaryNoTornado };
-    }
-    return base;
+    return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.adrenaline_firefighter, {
+      noTornado: (trail.tornadoHits || 0) === 0,
+    });
   }
 
   if (shelf.glossary && (trail.unresolvedDebt || 0) === 0 && health >= 80 && (trail.riskBuilds || 0) === 0) {
-    return EPILOGUE_ARCHETYPES.architect;
+    return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.architect);
   }
 
   if ((trail.riskBuilds || 0) >= 1 || (trail.parallelBuilds || 0) >= 2 || (trail.grillMeUsed || 0) >= 1) {
-    return EPILOGUE_ARCHETYPES.night_sprinter;
+    return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.night_sprinter);
   }
 
-  return EPILOGUE_ARCHETYPES.architect;
+  return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.architect);
 }
 
 export default {
@@ -2428,6 +2488,7 @@ export default {
   RUN_NODE_TYPES,
   MID_STAGE_EVENTS,
   DAILY_MODIFIERS,
+  getRunDayDescriptor,
   getOvertimeDayLabel,
   getOvertimeSmartMax,
   normalizeDailyDate,

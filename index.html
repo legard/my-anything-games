@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Мои браузерные игры</title>
+  <title>My Browser Games</title>
   <link rel="icon" href="data:,">
-  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script async src="https://telegram.org/js/telegram-web-app.js" onload="window.__TG_BRIDGE_INIT__&&window.__TG_BRIDGE_INIT__();window.__PORTAL_I18N__&&window.__PORTAL_I18N__.syncFromTelegram()"></script>
   <style>
     :root {
       --bg: #e3a94b;
@@ -48,7 +48,48 @@
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 12px 18px;
+    }
+
+    .header-copy {
+      flex: 1 1 260px;
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      flex-shrink: 0;
+      border: 3px solid var(--ink);
+      box-shadow: 4px 4px 0 var(--ink);
+      background: var(--card);
+    }
+
+    .lang-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      min-width: 48px;
+      min-height: 44px;
+      padding: 8px 12px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+    }
+
+    .lang-btn + .lang-btn {
+      border-left: 3px solid var(--ink);
+    }
+
+    .lang-btn[aria-pressed="true"] {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .lang-btn:focus-visible {
+      outline: 3px solid var(--ink);
+      outline-offset: -3px;
     }
 
     .kicker {
@@ -217,108 +258,385 @@
 <body>
   <div class="wrap">
     <header>
-      <div>
-        <h1>Мои браузерные игры</h1>
-        <p class="lead">Небольшие оригинальные игры — открываются сразу, без установки.</p>
+      <div class="header-copy">
+        <h1 id="portal-title">My Browser Games</h1>
+        <p class="lead" id="portal-lead">Small original browser games — instant play, no install.</p>
+      </div>
+      <div class="lang-switch" id="lang-switch" role="group" aria-label="Language switcher">
+        <button type="button" class="lang-btn" data-lang="ru" aria-pressed="false">RU</button>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
       </div>
     </header>
 
     <main id="games" class="grid" aria-live="polite"></main>
 
     <footer>
-      Исходники коллекции: <a href="https://github.com/legard/my-anything-games">github.com/legard/my-anything-games</a>
+      <span id="footer-prefix">Collection source: </span><a href="https://github.com/legard/my-anything-games">github.com/legard/my-anything-games</a>
     </footer>
   </div>
 
   <script>
-    const FALLBACK = [
-      {
-        id: 'smart-zone-sprint',
-        title: 'Спринт скиллов',
-        subtitle: 'Карточный рогалик-спринт по скиллам Мэтта Покока (mattpocock/skills)',
-        description: '10 уровней с нарастающей сложностью: держи контекст внутри Smart Zone (≤150k), выбирай нужные user-invoked скиллы и решения на границе фазы, снимай преграды и доводи задачи до готового PR.',
-        genre: 'Карточный рогалик',
-        tags: ['10 уровней', 'Smart Zone ≤150k', 'mattpocock/skills'],
-        url: './smart-zone-sprint/',
-        quickLinks: [
-          { label: 'Играть с 1-го уровня', url: './smart-zone-sprint/', primary: true },
-          { label: 'Ур. 8 · Перегрев', url: './smart-zone-sprint/?level=8' },
-          { label: 'Ур. 10 · Босс', url: './smart-zone-sprint/?level=10' }
-        ],
-        source: { label: 'mattpocock/skills', url: 'https://github.com/mattpocock/skills' }
+    (() => {
+      const LANG_STORAGE_KEY = 'skill-grill-lang-v1';
+      const DEFAULT_LOCALE = 'en';
+      const RU_REGION_LANGS = new Set(['ru', 'uk', 'be', 'kk']);
+
+      const UI_COPY = {
+        ru: {
+          pageTitle: 'Мои браузерные игры',
+          heading: 'Мои браузерные игры',
+          lead: 'Небольшие оригинальные игры — открываются сразу, без установки.',
+          switchAria: 'Выбор языка',
+          playFallback: 'Играть',
+          sourcePrefix: 'Первоисточник правил: ',
+          footerPrefix: 'Исходники коллекции: ',
+        },
+        en: {
+          pageTitle: 'My Browser Games',
+          heading: 'My Browser Games',
+          lead: 'Small original browser games — instant play, no install.',
+          switchAria: 'Language switcher',
+          playFallback: 'Play',
+          sourcePrefix: 'Rules source: ',
+          footerPrefix: 'Collection source: ',
+        },
+      };
+
+      const FALLBACK = [
+        {
+          id: 'skill-grill',
+          title: 'Skill Grill',
+          subtitle: 'Roast the idea before your agent burns out (mattpocock/skills)',
+          description: 'Comic roguelite built on mattpocock/skills: the 3-act Ship Week campaign, 5-day Free Run with Overtime, Daily Grill mode, and the 25-card Skill Codex.',
+          genre: 'Comic Roguelite',
+          tags: ['Ship Week · Free Run · Daily Grill', '25-card Skill Codex', 'mattpocock/skills'],
+          url: './skill-grill/',
+          quickLinks: [
+            { label: 'Start Ship Week (Act 1)', url: './skill-grill/', primary: true },
+            { label: 'Free Run ⚡', url: './skill-grill/?mode=run' },
+            { label: 'Daily Grill 🔥', url: './skill-grill/?mode=daily' },
+            { label: 'Skill Codex 📖', url: './skill-grill/?codex=1' }
+          ],
+          source: { label: 'mattpocock/skills', url: 'https://github.com/mattpocock/skills' },
+          i18n: {
+            ru: {
+              title: 'Скилл-Гриль',
+              subtitle: 'Прожарь идею раньше, чем сгорит агент (mattpocock/skills)',
+              description: 'Комикс-рогалик по mattpocock/skills: 3-актовая кампания «Неделя до прода», 5-дневный «Свободный забег» с Овертаймом, «Гриль дня» для Telegram и «Кодекс скиллов» (25 карточек).',
+              genre: 'Комикс-рогалик',
+              tags: ['Неделя до прода · Свободный забег · Гриль дня', 'Кодекс скиллов (25)', 'mattpocock/skills'],
+              quickLinks: [
+                { label: 'Неделя до прода (Акт 1)', url: './skill-grill/', primary: true },
+                { label: 'Свободный забег ⚡', url: './skill-grill/?mode=run' },
+                { label: 'Гриль дня 🔥', url: './skill-grill/?mode=daily' },
+                { label: 'Кодекс скиллов 📖', url: './skill-grill/?codex=1' }
+              ]
+            },
+            en: {
+              title: 'Skill Grill',
+              subtitle: 'Roast the idea before your agent burns out (mattpocock/skills)',
+              description: 'Comic roguelite built on mattpocock/skills: the 3-act Ship Week campaign, 5-day Free Run with Overtime, Daily Grill mode, and the 25-card Skill Codex.',
+              genre: 'Comic Roguelite',
+              tags: ['Ship Week · Free Run · Daily Grill', '25-card Skill Codex', 'mattpocock/skills'],
+              quickLinks: [
+                { label: 'Start Ship Week (Act 1)', url: './skill-grill/', primary: true },
+                { label: 'Free Run ⚡', url: './skill-grill/?mode=run' },
+                { label: 'Daily Grill 🔥', url: './skill-grill/?mode=daily' },
+                { label: 'Skill Codex 📖', url: './skill-grill/?codex=1' }
+              ]
+            }
+          }
+        }
+      ];
+
+      function normalizeLocale(code) {
+        if (typeof code !== 'string') return null;
+        const norm = code.trim().toLowerCase();
+        if (norm === 'ru' || norm === 'en') return norm;
+        return null;
       }
-    ];
 
-    function render(list) {
-      const root = document.getElementById('games');
-      root.replaceChildren();
-      for (const g of list) {
-        const card = document.createElement('article');
-        card.className = 'card';
-
-        const top = document.createElement('div');
-        top.className = 'card-top';
-        const titles = document.createElement('div');
-        const h2 = document.createElement('h2');
-        h2.textContent = g.title;
-        const sub = document.createElement('p');
-        sub.className = 'sub';
-        sub.textContent = g.subtitle || '';
-        titles.append(h2, sub);
-        const genre = document.createElement('span');
-        genre.className = 'genre';
-        genre.textContent = g.genre || 'HTML5';
-        top.append(titles, genre);
-
-        const desc = document.createElement('p');
-        desc.className = 'desc';
-        desc.textContent = g.description || '';
-
-        const tags = document.createElement('div');
-        tags.className = 'tags';
-        for (const tagText of (g.tags || [])) {
-          const el = document.createElement('span');
-          el.className = 'tag';
-          el.textContent = tagText;
-          tags.append(el);
-        }
-
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-        const links = g.quickLinks && g.quickLinks.length
-          ? g.quickLinks
-          : [{ label: 'Играть', url: g.url, primary: true }];
-        for (const link of links) {
-          const a = document.createElement('a');
-          a.className = 'btn' + (link.primary ? ' primary' : '');
-          a.href = link.url;
-          a.textContent = link.label;
-          actions.append(a);
-        }
-
-        card.append(top, desc, tags, actions);
-
-        if (g.source) {
-          const meta = document.createElement('div');
-          meta.className = 'meta-link';
-          meta.textContent = 'Первоисточник правил: ';
-          const sa = document.createElement('a');
-          sa.href = g.source.url;
-          sa.target = '_blank';
-          sa.rel = 'noopener noreferrer';
-          sa.textContent = g.source.label;
-          meta.append(sa);
-          card.append(meta);
-        }
-
-        root.append(card);
+      function mapLanguageTag(tag) {
+        if (typeof tag !== 'string') return null;
+        const primary = tag.trim().toLowerCase().split(/[-_]/)[0];
+        if (!primary) return null;
+        return RU_REGION_LANGS.has(primary) ? 'ru' : 'en';
       }
-    }
 
-    fetch('./games.json')
-      .then((r) => (r.ok ? r.json() : FALLBACK))
-      .then(render)
-      .catch(() => render(FALLBACK));
+      function readQueryLang(search) {
+        if (typeof search !== 'string' || !search) return null;
+        try {
+          const params = new URLSearchParams(search.startsWith('?') ? search : '?' + search);
+          return normalizeLocale(params.get('lang'));
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function readStorageLang(storage) {
+        if (!storage || typeof storage.getItem !== 'function') return null;
+        try {
+          return normalizeLocale(storage.getItem(LANG_STORAGE_KEY));
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function defaultBrowserSources() {
+        const search = typeof location !== 'undefined' ? location.search : '';
+        let storage = null;
+        try {
+          storage = typeof localStorage !== 'undefined' ? localStorage : null;
+        } catch (_) {
+          storage = null;
+        }
+        const telegramLang = window.Telegram
+          && window.Telegram.WebApp
+          && window.Telegram.WebApp.initDataUnsafe
+          && window.Telegram.WebApp.initDataUnsafe.user
+          ? window.Telegram.WebApp.initDataUnsafe.user.language_code
+          : '';
+        const hasNav = typeof navigator !== 'undefined';
+        const navigatorLanguages = hasNav && Array.isArray(navigator.languages) ? navigator.languages : [];
+        const navigatorLanguage = hasNav && typeof navigator.language === 'string' ? navigator.language : '';
+        return { search, storage, telegramLang, navigatorLanguages, navigatorLanguage };
+      }
+
+      function resolveLocale(sources) {
+        const src = sources === undefined ? defaultBrowserSources() : (sources || {});
+
+        const fromQuery = readQueryLang(src.search);
+        if (fromQuery) return fromQuery;
+
+        const fromStorage = readStorageLang(src.storage);
+        if (fromStorage) return fromStorage;
+
+        const fromTg = mapLanguageTag(src.telegramLang);
+        if (fromTg) return fromTg;
+
+        if (Array.isArray(src.navigatorLanguages)) {
+          for (const lang of src.navigatorLanguages) {
+            const mapped = mapLanguageTag(lang);
+            if (mapped) return mapped;
+          }
+        }
+
+        const fromNav = mapLanguageTag(src.navigatorLanguage);
+        if (fromNav) return fromNav;
+
+        return DEFAULT_LOCALE;
+      }
+
+      function saveLocalePreference(locale) {
+        const norm = normalizeLocale(locale);
+        if (!norm) return false;
+        try {
+          if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+            localStorage.setItem(LANG_STORAGE_KEY, norm);
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      }
+
+      function withLangParam(rawUrl, locale) {
+        if (typeof rawUrl !== 'string' || !rawUrl) return rawUrl;
+        const loc = normalizeLocale(locale) || DEFAULT_LOCALE;
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(rawUrl)) return rawUrl;
+
+        const hashIdx = rawUrl.indexOf('#');
+        const beforeHash = hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
+        const hash = hashIdx >= 0 ? rawUrl.slice(hashIdx) : '';
+
+        const qIdx = beforeHash.indexOf('?');
+        const base = qIdx >= 0 ? beforeHash.slice(0, qIdx) : beforeHash;
+        const query = qIdx >= 0 ? beforeHash.slice(qIdx + 1) : '';
+
+        const params = new URLSearchParams(query);
+        params.set('lang', loc);
+        return `${base}?${params.toString()}${hash}`;
+      }
+
+      function resolveCardForLocale(card, locale) {
+        const loc = normalizeLocale(locale) || DEFAULT_LOCALE;
+        const localized = card && card.i18n && (card.i18n[loc] || card.i18n[DEFAULT_LOCALE] || card.i18n.ru);
+        return {
+          id: card.id,
+          title: (localized && localized.title) || card.title || '',
+          subtitle: (localized && localized.subtitle) || card.subtitle || '',
+          description: (localized && localized.description) || card.description || '',
+          genre: (localized && localized.genre) || card.genre || 'HTML5',
+          tags: (localized && Array.isArray(localized.tags) ? localized.tags : card.tags) || [],
+          url: card.url || '',
+          quickLinks: (localized && Array.isArray(localized.quickLinks) ? localized.quickLinks : card.quickLinks) || [],
+          source: card.source || null,
+        };
+      }
+
+      let activeLocale = resolveLocale();
+      let userPinned = false;
+      let currentGames = null;
+
+      function applyChrome(locale) {
+        const ui = UI_COPY[locale] || UI_COPY[DEFAULT_LOCALE];
+        document.documentElement.lang = locale;
+        document.title = ui.pageTitle;
+
+        const titleEl = document.getElementById('portal-title');
+        if (titleEl) titleEl.textContent = ui.heading;
+
+        const leadEl = document.getElementById('portal-lead');
+        if (leadEl) leadEl.textContent = ui.lead;
+
+        const footerPrefixEl = document.getElementById('footer-prefix');
+        if (footerPrefixEl) footerPrefixEl.textContent = ui.footerPrefix;
+
+        const switchEl = document.getElementById('lang-switch');
+        if (switchEl) {
+          switchEl.setAttribute('aria-label', ui.switchAria);
+          for (const btn of switchEl.querySelectorAll('button[data-lang]')) {
+            const isCurrent = btn.getAttribute('data-lang') === locale;
+            btn.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
+          }
+        }
+      }
+
+      function render(list) {
+        const root = document.getElementById('games');
+        if (!root) return;
+        const ui = UI_COPY[activeLocale] || UI_COPY[DEFAULT_LOCALE];
+        root.replaceChildren();
+        for (const rawCard of list) {
+          const g = resolveCardForLocale(rawCard, activeLocale);
+          const card = document.createElement('article');
+          card.className = 'card';
+
+          const top = document.createElement('div');
+          top.className = 'card-top';
+          const titles = document.createElement('div');
+          const h2 = document.createElement('h2');
+          h2.textContent = g.title;
+          const sub = document.createElement('p');
+          sub.className = 'sub';
+          sub.textContent = g.subtitle;
+          titles.append(h2, sub);
+          const genre = document.createElement('span');
+          genre.className = 'genre';
+          genre.textContent = g.genre;
+          top.append(titles, genre);
+
+          const desc = document.createElement('p');
+          desc.className = 'desc';
+          desc.textContent = g.description;
+
+          const tags = document.createElement('div');
+          tags.className = 'tags';
+          for (const tagText of g.tags) {
+            const el = document.createElement('span');
+            el.className = 'tag';
+            el.textContent = tagText;
+            tags.append(el);
+          }
+
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+          const links = g.quickLinks.length
+            ? g.quickLinks
+            : [{ label: ui.playFallback, url: g.url, primary: true }];
+          for (const link of links) {
+            const a = document.createElement('a');
+            a.className = 'btn' + (link.primary ? ' primary' : '');
+            a.href = withLangParam(link.url, activeLocale);
+            a.textContent = link.label;
+            actions.append(a);
+          }
+
+          card.append(top, desc, tags, actions);
+
+          if (g.source) {
+            const meta = document.createElement('div');
+            meta.className = 'meta-link';
+            meta.textContent = ui.sourcePrefix;
+            const sa = document.createElement('a');
+            sa.href = g.source.url;
+            sa.target = '_blank';
+            sa.rel = 'noopener noreferrer';
+            sa.textContent = g.source.label;
+            meta.append(sa);
+            card.append(meta);
+          }
+
+          root.append(card);
+        }
+      }
+
+      function setLocale(nextLocale, { persist = true } = {}) {
+        const norm = normalizeLocale(nextLocale);
+        if (!norm) return;
+        activeLocale = norm;
+        if (persist) {
+          userPinned = true;
+          saveLocalePreference(norm);
+          try {
+            if (typeof location !== 'undefined' && typeof history !== 'undefined' && history.replaceState) {
+              const params = new URLSearchParams(location.search);
+              if (params.has('lang')) {
+                params.set('lang', norm);
+                const nextSearch = params.toString();
+                history.replaceState(null, '', `${location.pathname}${nextSearch ? '?' + nextSearch : ''}${location.hash || ''}`);
+              }
+            }
+          } catch (_) {}
+        }
+        applyChrome(activeLocale);
+        if (currentGames) render(currentGames);
+      }
+
+      function syncFromTelegram() {
+        if (userPinned) return;
+        const detected = resolveLocale();
+        if (detected !== activeLocale) {
+          setLocale(detected, { persist: false });
+        }
+      }
+
+      const switchEl = document.getElementById('lang-switch');
+      if (switchEl) {
+        switchEl.addEventListener('click', (e) => {
+          const btn = e.target && typeof e.target.closest === 'function'
+            ? e.target.closest('button[data-lang]')
+            : null;
+          if (!btn) return;
+          const targetLang = btn.getAttribute('data-lang');
+          if (targetLang) setLocale(targetLang, { persist: true });
+        });
+      }
+
+      applyChrome(activeLocale);
+
+      window.__PORTAL_I18N__ = {
+        LANG_STORAGE_KEY,
+        DEFAULT_LOCALE,
+        normalizeLocale,
+        resolveLocale,
+        resolveCardForLocale,
+        withLangParam,
+        setLocale,
+        syncFromTelegram,
+        getLocale: () => activeLocale,
+      };
+
+      fetch('./games.json')
+        .then((r) => (r.ok ? r.json() : FALLBACK))
+        .then((list) => {
+          currentGames = Array.isArray(list) ? list : FALLBACK;
+          render(currentGames);
+        })
+        .catch(() => {
+          currentGames = FALLBACK;
+          render(currentGames);
+        });
+    })();
   </script>
   <script src="./tg-bridge.js"></script>
 </body>

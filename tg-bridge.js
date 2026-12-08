@@ -12,7 +12,12 @@
 
     const tg = window.Telegram && window.Telegram.WebApp;
     const inTelegram = Boolean(tg && (tg.initData || (tg.platform && tg.platform !== 'unknown')));
-    if (!inTelegram) return;
+    if (!inTelegram) {
+      if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) {
+        if (typeof window.__GA_SYNC_TG_LOCALE__ === 'function') window.__GA_SYNC_TG_LOCALE__();
+      }
+      return;
+    }
     initialized = true;
 
     document.documentElement.classList.add('tg-mini-app');
@@ -43,21 +48,28 @@
     }
 
     // Deep-link routing from ?startapp=<param> on the hub page
-    const isGamePage = /\/smart-zone-sprint\/?/.test(location.pathname);
+    const isGamePage = /\/(skill-grill|smart-zone-sprint)\/?/.test(location.pathname);
+    const searchParams = new URLSearchParams(location.search);
+    const rawLang = (searchParams.get('lang') || '').trim().toLowerCase();
+    const validLang = rawLang === 'ru' || rawLang === 'en' ? rawLang : '';
     const startParam = (tg.initDataUnsafe && tg.initDataUnsafe.start_param)
-      || new URLSearchParams(location.search).get('tgWebAppStartParam')
+      || searchParams.get('tgWebAppStartParam')
       || '';
 
     if (!isGamePage && startParam) {
       const lvlMatch = startParam.match(/^level[-_]?(\d{1,2})$/i);
       if (lvlMatch) {
-        location.replace(`./smart-zone-sprint/?level=${lvlMatch[1]}`);
+        location.replace(`./skill-grill/?level=${lvlMatch[1]}${validLang ? `&lang=${validLang}` : ''}`);
         return;
       }
-      if (startParam === 'smart-zone-sprint') {
-        location.replace('./smart-zone-sprint/');
+      if (startParam === 'skill-grill' || startParam === 'smart-zone-sprint') {
+        location.replace(`./skill-grill/${validLang ? `?lang=${validLang}` : ''}`);
         return;
       }
+    }
+
+    if (typeof window.__GA_SYNC_TG_LOCALE__ === 'function') {
+      window.__GA_SYNC_TG_LOCALE__();
     }
 
     // Native Telegram BackButton: return from game to hub

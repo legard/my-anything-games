@@ -195,10 +195,9 @@ html, body {
   margin: 0;
   font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--ga-mid);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
 }
 
 #stage[data-shift="night"] #mast .goal {
@@ -384,6 +383,36 @@ html, body {
 .tool-btn.tool-matt[aria-pressed="true"] {
   background: var(--ga-accent);
   color: #fff;
+}
+
+.tool-btn.tool-lang {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 8px;
+  font-family: var(--comic-mono);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  background: var(--comic-card-paper);
+  color: var(--ga-ink);
+}
+
+.lang-opt {
+  opacity: 0.48;
+  transition: opacity 140ms ease;
+}
+
+.lang-opt.is-active {
+  opacity: 1;
+  color: var(--ga-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lang-sep {
+  opacity: 0.4;
 }
 
 /* =========================================================
@@ -2647,7 +2676,7 @@ html, body {
   max-height: 90dvh;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
   gap: 8px;
 }
 
@@ -3159,6 +3188,27 @@ html, body {
   text-align: center;
 }
 
+.menu-lang-row {
+  margin-bottom: 12px;
+}
+
+.menu-lang-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.menu-lang-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--comic-mono);
+  font-size: 11px;
+  font-weight: 900;
+}
+
 .menu-actions {
   display: flex;
   flex-direction: column;
@@ -3522,7 +3572,7 @@ html, body {
   max-height: min(92vh, 760px);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
   padding: 0;
 }
 
@@ -3551,8 +3601,21 @@ html, body {
 }
 
 .end-hero-copy {
+  flex: 1;
   min-width: 0;
   text-align: left;
+}
+
+.ga-menu .ga-button.tool-lang {
+  inline-size: auto;
+  width: auto;
+  text-align: center;
+}
+
+.end-locale-btn {
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .end-seal {
@@ -3748,6 +3811,10 @@ html, body {
     padding: 4px 7px;
     font-size: 11px;
   }
+  .tool-btn.tool-lang {
+    padding: 4px 6px;
+    font-size: 10.5px;
+  }
 }
 
 /* =========================================================
@@ -3873,19 +3940,22 @@ html, body {
   #mast .goal {
     display: none;
   }
+  .brand-title-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
   .shift-pill {
     font-size: 9.5px;
     padding: 1px 5px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    line-height: 1.15;
   }
-  /* Q9: 1 compact 3-button row (+ stage badge above = 4 controls total: Stage, Modes, Matt, Menu) */
+  /* Compact 4-button row on mobile: Modes, Matt, RU/EN, Menu */
   .tools {
     width: 100%;
     order: 2;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
     gap: 5px;
   }
   #codex-btn,
@@ -4666,22 +4736,22 @@ html, body {
 
 @media (max-width: 780px) {
   .boss-arena {
-    padding: 7px 8px;
-    gap: 6px;
+    padding: 6px 8px;
+    gap: 4px;
   }
   .boss-hud {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    gap: 6px;
+    gap: 5px;
   }
   .vs-badge {
-    width: 34px;
-    height: 34px;
-    font-size: 14px;
+    width: 32px;
+    height: 32px;
+    font-size: 13.5px;
   }
   .boss-stage {
     grid-template-columns: 1fr 1fr;
-    gap: 6px;
-    padding: 2px 0;
+    gap: 4px;
+    padding: 0;
   }
   .fighter-unit.is-player {
     order: 1;
@@ -4692,21 +4762,32 @@ html, body {
   .boss-center-stage {
     order: 3;
     grid-column: 1 / -1;
-    gap: 5px;
+    gap: 4px;
   }
   .fighter-portrait-wrap {
-    width: 82px;
-    height: 82px;
+    width: 66px;
+    height: 66px;
   }
   .boss-telegraph-card {
-    padding: 7px 9px;
+    padding: 5px 8px;
+  }
+  .boss-telegraph-head {
+    margin-bottom: 2px;
+  }
+  .boss-attack-name {
+    margin: 0 0 2px;
+    font-size: 15px;
+  }
+  .boss-attack-text {
+    font-size: 12px;
+    line-height: 1.28;
   }
   .boss-taunt-line {
     margin: 0;
-    padding: 5px 8px;
+    padding: 4px 8px;
     max-width: none;
-    font-size: 11.5px;
-    line-height: 1.25;
+    font-size: 11px;
+    line-height: 1.22;
     border-width: 2px;
     box-shadow: 2px 2px 0 var(--ga-ink);
   }
@@ -4714,12 +4795,23 @@ html, body {
     display: none;
   }
   .boss-controls-wrap {
-    padding: 7px 8px;
-    gap: 5px;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .boss-controls-head {
+    gap: 2px 6px;
+  }
+  .boss-controls-tip {
+    font-size: 10.5px;
+    line-height: 1.2;
   }
   .boss-moves-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px;
+  }
+  .boss-move-btn {
+    min-height: 48px;
+    padding: 5px 7px;
   }
   .boss-move-flavor {
     display: none;

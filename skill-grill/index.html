@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="ru" data-pack="bold-comic">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Скилл-Гриль — Skill Grill</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style-pack/entry.css" data-ga-style>
+  <link rel="stylesheet" href="scene.css">
+</head>
+<body>
+  <main data-ga-world data-ga-art-stage id="stage" data-shift="day" data-zone="smart">
+    <canvas id="world-canvas" hidden aria-hidden="true"></canvas>
+
+    <div class="app-shell">
+      <div id="mobile-sticky-bar" class="mobile-sticky-bar" hidden aria-live="polite"></div>
+      <div id="duel-challenge-banner" class="duel-challenge-banner" hidden aria-live="polite"></div>
+      <header id="mast" data-ga-hud="critical">
+        <div class="brand-cluster">
+          <button type="button" class="ga-button issue-tag" id="stage-badge" data-i18n-title="stageBadgeTitle" title="Открыть кампанию «Неделя до прода»">ЭТАП 1/10 ▾</button>
+          <div class="brand-copy">
+            <div class="brand-title-row">
+              <h1 data-ga-copy="title" data-i18n="title">Скилл-Гриль</h1>
+              <span class="shift-pill" id="shift-pill">☀ Дневная смена</span>
+            </div>
+            <p class="goal" data-ga-goal data-ga-copy="subtitle" data-i18n="subtitle">Прожарь идею раньше, чем сгорит агент</p>
+          </div>
+        </div>
+
+        <div id="stats" class="gauges" data-ga-hud="critical" data-i18n-aria="statsAria" aria-label="Ресурсы этапа"></div>
+
+        <div id="settings" class="tools" data-ga-hud>
+          <button type="button" class="ga-button tool-btn tool-mode" id="modes-btn" data-i18n="modesBtn" data-i18n-title="modesBtnTitle" title="Выбрать режим: Кампания, Свободный забег, Гриль дня">Режимы ▾</button>
+          <button type="button" class="ga-button tool-btn tool-codex" id="codex-btn" data-i18n="codexBtn" data-i18n-title="codexBtnTitle" title="Открыть Кодекс скиллов (25 карточек)">Кодекс</button>
+          <button type="button" class="ga-button tool-btn tool-matt" id="hint-btn" aria-keyshortcuts="P" data-i18n-title="hintBtnTitle" title="Попросить совет Мэтта (клавиша P)">Спросить Мэтта</button>
+          <button type="button" class="ga-button tool-btn" id="guide-btn" aria-keyshortcuts="?" data-i18n="guideBtn" data-i18n-title="guideBtnTitle" title="Правила и скиллы (?)">Правила ?</button>
+          <button type="button" class="ga-button tool-btn tool-lang" id="locale-btn" data-ga-locale-switch="en" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+          <button type="button" class="ga-button tool-btn" id="pause" aria-keyshortcuts="Escape" data-i18n="pauseBtn" data-i18n-title="pauseBtnTitle" title="Меню и настройки (Esc)">Меню</button>
+        </div>
+      </header>
+
+      <section class="story-row" data-i18n-aria="storyRowAria" aria-label="Сцена и обратная связь">
+        <article id="mission-callout" class="mission-bubble" aria-live="polite">
+          <div class="portrait-frame" id="mission-portrait" aria-hidden="true"></div>
+          <div class="mission-body">
+            <div class="mission-meta">
+              <span class="mission-day" id="mission-day"></span>
+              <span class="mission-domain" id="mission-domain"></span>
+              <span class="mission-speaker" id="mission-speaker"></span>
+              <span class="mission-scale-pill" id="mission-scale-pill" hidden></span>
+              <span class="mission-rank-pill" id="mission-rank-pill" hidden></span>
+              <span class="mission-caprice-pill" id="mission-caprice-pill" hidden></span>
+            </div>
+            <h2 class="mission-title" id="mission-title"></h2>
+            <p class="mission-text" id="mission-text"></p>
+            <div class="daily-mod-banner" id="daily-mod-banner" hidden></div>
+            <div class="mid-event-banner" id="mid-event-banner" hidden></div>
+            <div class="mission-symptoms" id="mission-symptoms" hidden></div>
+            <div class="mission-notes" id="mission-notes" hidden></div>
+          </div>
+        </article>
+
+        <aside id="news" class="feedback-strip" data-ga-feedback data-tone="neutral" aria-live="polite">
+          <div class="portrait-frame portrait-sm" id="news-portrait" aria-hidden="true"></div>
+          <div class="news-body">
+            <div class="news-head">
+              <span class="news-stamp" id="news-stamp"></span>
+              <span class="news-bark" id="news-bark"></span>
+            </div>
+            <p class="news-consequence" id="news-consequence"></p>
+            <div class="news-cascade" id="news-cascade" hidden></div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- Round 06: 5-Day Branching Free Run Map (shown when run.phase === 'map') -->
+      <section id="run-map-panel" class="run-map-panel" hidden data-i18n-aria="runMapAria" aria-label="Карта Свободного забега">
+        <div class="run-map-head">
+          <div class="run-map-title-group">
+            <h2 id="run-map-title" data-i18n="runMapTitle">Карта «Свободного забега» · выбери маршрут</h2>
+            <span class="run-seed-pill" id="run-seed-pill">Сид #1</span>
+            <span class="run-record-pill" id="run-record-pill" hidden></span>
+          </div>
+          <div class="run-days-track" id="run-days-track" data-i18n-aria="runDaysTrackAria" aria-label="Дни забега"></div>
+        </div>
+        <div class="run-fork-grid" id="run-fork-grid"></div>
+        <div class="run-map-build-bar" id="run-map-build-bar"></div>
+      </section>
+
+      <!-- Round 08: Secret Arcade Fighting-Game Boss Arena (Dark Matt · The Rulemaker) -->
+      <section id="boss-arena" class="boss-arena" hidden data-i18n-aria="boss_arena_aria" aria-label="Секретная арена файтинга против Тёмного Мэтта">
+        <div class="boss-hud">
+          <div class="fighter-bar is-player">
+            <div class="fighter-bar-head">
+              <span class="fighter-name" data-i18n="boss_hud_player_name">ТЫ + БОТ</span>
+              <span class="fighter-hp-num" id="boss-player-hp-num">100/100</span>
+            </div>
+            <div class="hp-track"><div class="hp-fill is-player" id="boss-player-hp-fill"></div></div>
+            <div class="super-row">
+              <span class="super-label" data-i18n="boss_hud_ult_label">УЛЬТА</span>
+              <div class="super-track"><div class="super-fill" id="boss-super-fill"></div></div>
+              <span class="combo-pill" id="boss-combo-pill" hidden>КОМБО ×2</span>
+            </div>
+          </div>
+
+          <div class="boss-vs-center">
+            <span class="vs-badge">VS</span>
+            <span class="boss-round-pill" id="boss-round-pill">РАУНД 1</span>
+          </div>
+
+          <div class="fighter-bar is-boss">
+            <div class="fighter-bar-head">
+              <span class="fighter-hp-num" id="boss-enemy-hp-num">220/220</span>
+              <span class="fighter-name" data-i18n="boss_hud_enemy_name">ТЁМНЫЙ МЭТТ</span>
+            </div>
+            <div class="hp-track"><div class="hp-fill is-boss" id="boss-enemy-hp-fill"></div></div>
+            <div class="boss-phase-row">
+              <span class="boss-phase-pill" id="boss-phase-pill">ФАЗА 1 · АВТОР ПРАВИЛ</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="boss-stage" id="boss-stage">
+          <div class="fighter-unit is-player" id="fighter-player">
+            <div class="fighter-portrait-wrap" id="boss-player-portrait"></div>
+            <span class="fighter-tag" data-i18n="boss_tag_player">БОТ-СУБАГЕНТ</span>
+          </div>
+
+          <div class="boss-center-stage">
+            <div class="boss-callout-burst" id="boss-callout-burst">РАУНД 1 · БОЙ!</div>
+            <div class="boss-telegraph-card" id="boss-telegraph-card">
+              <div class="boss-telegraph-head">
+                <span class="boss-telegraph-eyebrow" data-i18n="boss_telegraph_eyebrow">⚡ ТЕЛЕГРАФ АТАКИ МЭТТА</span>
+                <span class="boss-telegraph-badge" id="boss-attack-badge"></span>
+              </div>
+              <h3 class="boss-attack-name" id="boss-attack-name"></h3>
+              <p class="boss-attack-text" id="boss-attack-text"></p>
+            </div>
+            <p class="boss-taunt-line" id="boss-taunt-line"></p>
+          </div>
+
+          <div class="fighter-unit is-boss" id="fighter-boss">
+            <div class="fighter-portrait-wrap" id="boss-enemy-portrait"></div>
+            <span class="fighter-tag is-boss" data-i18n="boss_tag_enemy">ТЁМНЫЙ МЭТТ</span>
+          </div>
+        </div>
+
+        <div class="boss-controls-wrap">
+          <div class="boss-controls-head">
+            <span class="tray-title" id="boss-controls-title">Выбери контр-приём скиллом (1–7 · Space — Ульта)</span>
+            <span class="boss-controls-tip" data-i18n="boss_controls_tip">Читай атаку Мэтта! Глухой блок ловит Обманки и КД — и не жми «Вайбкод*»!</span>
+          </div>
+          <div class="boss-moves-grid" id="boss-moves-grid"></div>
+        </div>
+      </section>
+
+      <section id="board" class="spaces-grid" data-i18n-aria="boardAria" aria-label="Контекст Бота и Полка репозитория">
+        <article id="stack-space" class="space-panel stack-panel">
+          <div class="space-header">
+            <div class="bot-badge-row">
+              <div class="portrait-frame portrait-bot" id="bot-portrait" aria-hidden="true"></div>
+              <div class="space-heading">
+                <h2 id="stack-heading" data-i18n="stackTitle">Контекст Бота (сессия)</h2>
+                <span class="space-sub" id="stack-sub" data-i18n="stackSubtitle">Временная память чата — сгорит при /clear</span>
+              </div>
+            </div>
+            <div class="stack-readout">
+              <span class="zone-pill" id="bot-zone-pill" data-i18n="zoneSmart">Умная зона</span>
+              <strong class="stack-k" id="stack-tokens">0k</strong>
+            </div>
+          </div>
+
+          <div class="zone-meter" data-i18n-aria="zoneMeterAria" aria-label="Шкала Умной зоны">
+            <div class="zone-track">
+              <div class="zone-seg zone-seg-smart" id="zone-seg-smart"></div>
+              <div class="zone-seg zone-seg-risk" id="zone-seg-risk"></div>
+              <div class="zone-seg zone-seg-dumb" id="zone-seg-dumb"></div>
+              <div class="zone-fill" id="stack-zone-fill"></div>
+              <div class="zone-preview" id="stack-zone-preview" hidden></div>
+              <span class="zone-tick tick-100" title="Граница Умной зоны: 100k">100k</span>
+              <span class="zone-tick tick-145" data-i18n-title="tickDumbTitle" title="Порог Торнадо: 145k">145k</span>
+            </div>
+          </div>
+
+          <div class="stack-blocks" id="stack-blocks" data-i18n-aria="stackBlocksAria" aria-label="Блоки в Стеке контекста"></div>
+          <div class="stack-fx" id="stack-fx" aria-hidden="true"></div>
+        </article>
+
+        <article id="shelf-space" class="space-panel shelf-panel">
+          <button type="button" class="mobile-shelf-toggle" id="mobile-shelf-toggle" hidden aria-expanded="false"></button>
+          <div class="shelf-collapsible" id="shelf-collapsible">
+            <div class="space-header">
+              <div class="space-heading">
+                <h2 id="shelf-heading" data-i18n="shelfTitle">Полка репозитория</h2>
+                <span class="space-sub" id="shelf-sub" data-i18n="shelfSubtitle">Постоянные файлы — переживают /clear</span>
+              </div>
+              <div class="shelf-badges">
+                <span class="prep-pill" id="shelf-prep-badge" hidden></span>
+                <span class="debt-pill" id="shelf-debt-badge" hidden></span>
+              </div>
+            </div>
+
+            <div class="shelf-items" id="shelf-items" data-i18n-aria="shelfItemsAria" aria-label="Артефакты на Полке репозитория"></div>
+
+            <div class="shelf-chips-bar">
+              <span class="shelf-chips-title" id="shelf-chips-title">Синергии среды /retro (0/4)</span>
+              <div class="shelf-chips" id="shelf-chips"></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="objects" class="deck-grid" data-i18n-aria="objectsAria" aria-label="Скиллы и границы фазы">
+        <div class="hand-tray">
+          <div class="tray-head">
+            <div class="tray-title-group">
+              <span class="tray-title" id="hand-heading" data-i18n="handHeading">Умная рука скиллов</span>
+              <span class="queue-pill" id="hand-queue-pill" hidden></span>
+              <span class="dilemma-banner" id="dilemma-banner" hidden></span>
+            </div>
+            <span class="tray-hint" id="deck-hint">Наведи на карту — правило</span>
+          </div>
+          <div class="hand-cards" id="hand-cards"></div>
+          <div id="retro-salvage-bar" class="retro-salvage-bar" hidden></div>
+          <div id="denis-hack-pocket" class="denis-hack-pocket" hidden></div>
+        </div>
+
+        <div class="phase-tray">
+          <div class="tray-head">
+            <span class="tray-title" id="phase-heading" data-i18n="phaseHeading">Граница фазы</span>
+            <button type="button" class="ga-button skip-mini-btn" id="skip-btn" data-ga-action="wait" aria-keyshortcuts="Space" data-i18n="skipHourBtn" data-i18n-title="skipHourTitle" title="Пропустить 1 час (Space)">Пропустить час</button>
+          </div>
+          <p class="phase-tree" id="phase-tree" data-i18n="phaseTreeHint">Continue (карта) → /clear → /handoff → Subagent → /compact</p>
+          <div class="boundary-controls" id="boundary-controls"></div>
+        </div>
+      </section>
+    </div>
+
+    <div id="card-info" class="card-info" role="tooltip" hidden></div>
+    <div id="modal-backdrop" class="modal-backdrop" hidden aria-hidden="true"></div>
+    <div id="mobile-toast" class="mobile-feedback-toast" hidden role="status" aria-live="polite"></div>
+
+    <!-- Interactive 5-Step Spotlight Tour by Matt -->
+    <section id="tour-overlay" class="tour-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
+      <div class="tour-spotlight" id="tour-spotlight" aria-hidden="true"></div>
+      <div class="tour-card" id="tour-card">
+        <div class="tour-head">
+          <div class="portrait-frame portrait-sm" id="tour-portrait" aria-hidden="true"></div>
+          <div class="tour-head-copy">
+            <span class="tour-counter" id="tour-counter">Шаг 1 из 5</span>
+            <h2 class="tour-title" id="tour-title"></h2>
+          </div>
+          <button type="button" class="ga-button tab-btn tool-lang end-locale-btn" id="tour-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+        </div>
+        <p class="tour-text" id="tour-text"></p>
+        <div class="tour-actions">
+          <button type="button" class="ga-button tab-btn tour-skip-btn" id="tour-skip" data-i18n="tourSkip">Пропустить</button>
+          <div class="tour-nav">
+            <button type="button" class="ga-button tab-btn" id="tour-prev" data-i18n="tourPrev">Назад</button>
+            <button type="button" class="ga-button tab-btn" data-primary id="tour-next" data-i18n="tourNext">Дальше</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comic Strip Cutscene Overlay -->
+    <section id="comic-overlay" class="comic-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="comic-title">
+      <div class="comic-sheet">
+        <header class="comic-header">
+          <div class="comic-title-wrap">
+            <span class="comic-day-tag" id="comic-day"></span>
+            <h2 id="comic-title"></h2>
+          </div>
+          <div class="comic-head-actions">
+            <span class="comic-counter" id="comic-counter"></span>
+            <button type="button" class="ga-button tab-btn tool-lang" id="comic-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+            <button type="button" class="ga-button tab-btn" id="comic-skip" data-i18n="comicSkip">Пропустить</button>
+          </div>
+        </header>
+        <div class="comic-panels" id="comic-panels"></div>
+        <footer class="comic-footer">
+          <button type="button" class="ga-button tab-btn" id="comic-prev" data-i18n="tourPrev">Назад</button>
+          <span class="comic-keys-hint" data-i18n="comicKeysHint">Клик / Space — дальше · Esc — пропустить</span>
+          <button type="button" class="ga-button tab-btn" data-primary id="comic-next" data-i18n="comicNext">Дальше</button>
+        </footer>
+      </div>
+    </section>
+
+    <!-- Round 06: Two-Vector /code-review Choice Modal -->
+    <section id="review-choice-modal" class="ga-menu modal-card review-choice-modal" hidden role="dialog" aria-modal="true" aria-labelledby="review-choice-title">
+      <div class="review-choice-head">
+        <div class="portrait-frame portrait-sm" id="review-choice-portrait" aria-hidden="true"></div>
+        <div class="review-choice-copy">
+          <span class="review-vector-pill" id="review-vector-pill">/code-review</span>
+          <h2 id="review-choice-title">Замечание ревью</h2>
+        </div>
+        <button type="button" class="ga-button tab-btn tool-lang end-locale-btn" id="review-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+      </div>
+      <p class="review-choice-text" id="review-choice-text"></p>
+      <div class="review-choice-actions" id="review-choice-actions"></div>
+    </section>
+
+    <!-- Round 06: Overtime Choice Modal -->
+    <section id="overtime-modal" class="ga-menu modal-card overtime-modal" hidden role="dialog" aria-modal="true" aria-labelledby="overtime-title">
+      <div class="review-choice-head">
+        <div class="portrait-frame portrait-sm" id="overtime-portrait" aria-hidden="true"></div>
+        <div class="review-choice-copy">
+          <span class="end-seal" id="overtime-seal" data-i18n="overtimeSealBoss">ПЯТНИЦА-БОСС ПОВЕРЖЕН!</span>
+          <h2 id="overtime-title" data-i18n="overtimeTitle">Пятница-босс повержен!</h2>
+        </div>
+        <button type="button" class="ga-button tab-btn tool-lang end-locale-btn" id="overtime-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+      </div>
+      <p class="review-choice-text" id="overtime-desc"></p>
+      <div class="end-tally" id="overtime-tally"></div>
+      <div class="end-actions">
+        <button type="button" class="ga-button" data-primary id="overtime-finish-btn" data-i18n="overtimeFinishBtn">Завершить забег и записать рекорд</button>
+        <button type="button" class="ga-button" id="overtime-enter-btn">Пойти в Овертайм · День 6</button>
+      </div>
+    </section>
+
+    <!-- Victory / Defeat Modal (Pinned Header & Footer + Scrollable Body) -->
+    <section id="end" class="ga-menu modal-card end-card" hidden role="dialog" aria-modal="true" data-i18n-aria="endModalAria" aria-label="Итог недели">
+      <div class="end-head-fixed">
+        <div class="end-hero">
+          <div class="portrait-frame portrait-end" id="end-portrait" aria-hidden="true"></div>
+          <div class="end-hero-copy">
+            <div class="end-seal" id="end-seal"></div>
+            <h2 id="end-title"></h2>
+            <p class="end-archetype" id="end-archetype" hidden></p>
+          </div>
+          <button type="button" class="ga-button tab-btn tool-lang end-locale-btn" id="end-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+        </div>
+      </div>
+      <div class="end-body-scroll" id="end-body-scroll">
+        <p data-ga-cause id="end-cause"></p>
+        <div id="end-duel-verdict" class="end-duel-verdict" hidden></div>
+        <ul class="end-facts" id="end-facts" hidden></ul>
+        <div id="end-team-fates" class="end-team-fates" hidden></div>
+        <div id="boss-cert-box" class="boss-cert-box" hidden></div>
+        <div id="tally" class="end-tally"></div>
+        <div id="end-viral-bar" class="end-viral-bar" hidden>
+          <button type="button" class="ga-button" id="end-share-png-btn" data-i18n="sharePngBtn">📸 Карточка PNG</button>
+          <button type="button" class="ga-button" id="end-duel-btn" hidden data-i18n="duelChallengeBtn">⚔️ Вызвать коллегу</button>
+        </div>
+        <div id="daily-share-box" class="daily-share-box" hidden>
+          <div class="daily-share-head">
+            <span class="daily-share-title" data-i18n="dailyShareTitle">Карточка для Telegram (без спойлеров)</span>
+            <span class="daily-streak-pill" id="daily-end-streak"></span>
+          </div>
+          <pre class="daily-share-preview" id="daily-share-preview"></pre>
+          <div class="daily-share-btns">
+            <button type="button" class="ga-button" data-primary id="daily-share-copy-btn" data-i18n="dailyShareCopyBtn">Поделиться результатом</button>
+            <button type="button" class="ga-button" id="daily-share-tg-btn" hidden data-i18n="dailyShareTgBtn">Отправить в Telegram</button>
+          </div>
+        </div>
+        <div id="tomorrow-plan-box" class="tomorrow-plan-box" hidden></div>
+        <div id="end-debrief" class="debrief end-debrief" data-i18n-aria="endDebriefAria" aria-label="Разбор этапа"></div>
+      </div>
+      <div id="end-scroll-hint" class="end-scroll-hint" hidden data-i18n="plan_scroll_hint">↓ Прокрути ниже — План на завтра и Разбор</div>
+      <div class="end-actions">
+        <button type="button" class="ga-button boss-cta-btn" id="end-boss-btn" hidden data-i18n="bossModeBtn">🥊 Секретный босс: Мэтт Покок</button>
+        <button type="button" class="ga-button" id="end-daily-btn" hidden data-i18n="toDailyCta">Гриль дня 🔥</button>
+        <button type="button" class="ga-button" id="end-free-run-btn" hidden data-i18n="toFreeRunCta">В Свободный забег ⚡</button>
+        <button type="button" class="ga-button" id="end-codex-btn" hidden data-i18n="openCodexCta">Кодекс скиллов 📖</button>
+        <button type="button" class="ga-button" id="end-same-seed-btn" hidden>Повторить сид</button>
+        <button type="button" class="ga-button" id="watch-epilogue-btn" hidden data-i18n="watchEpilogueBtn">Посмотреть комикс эпилога</button>
+        <button type="button" class="ga-button" id="next-level" hidden>Дальше</button>
+        <button type="button" class="ga-button" id="retry-level" hidden>Переиграть этап</button>
+        <button type="button" class="ga-button" id="end-resume-campaign" hidden>Вернуться в кампанию</button>
+        <button type="button" class="ga-button" data-primary data-ga-ui="restart" id="restart" data-i18n="startCampaignBtn">Новая неделя (Этап 1)</button>
+      </div>
+    </section>
+
+    <!-- Pause & Settings Modal -->
+    <section id="menu" class="ga-menu modal-card menu-modal" hidden role="dialog" aria-modal="true" aria-labelledby="menu-title">
+      <div class="guide-header">
+        <h2 id="menu-title" data-i18n="pausedTitle">Меню и настройки</h2>
+        <button type="button" class="ga-button tab-btn" id="menu-close" data-i18n="closeBtn">Закрыть</button>
+      </div>
+
+      <label class="setting-toggle" for="toggle-hide-badges">
+        <input type="checkbox" id="toggle-hide-badges">
+        <span class="setting-copy">
+          <strong data-i18n="hideBadgesLabel">Без ярлыков с Акта 1</strong>
+          <small data-i18n="hideBadgesHint">Скрыть учебные теги симптомов уже с Понедельника.</small>
+        </span>
+      </label>
+
+      <div class="audio-row">
+        <button type="button" class="ga-button tab-btn" id="sound">Звук: ВКЛ</button>
+        <button type="button" class="ga-button tab-btn" id="music">Музыка: ВКЛ</button>
+      </div>
+
+      <div class="menu-lang-row">
+        <button type="button" class="ga-button tab-btn menu-lang-btn" id="menu-locale-btn" data-i18n-title="langSwitchTitle" title="Переключить язык на английский (EN)">
+          <span data-i18n="menuLangBtn">Язык: RU / EN</span>
+          <span class="menu-lang-pill"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></span>
+        </button>
+      </div>
+
+      <div class="menu-actions">
+        <button type="button" class="ga-button" data-primary id="resume" data-i18n="resume">Продолжить</button>
+        <button type="button" class="ga-button" id="menu-daily" data-i18n="menuDailyBtn">Гриль дня 🔥 (общий вызов)</button>
+        <button type="button" class="ga-button" id="menu-free-run" data-i18n="menuFreeRunBtn">Свободный забег ⚡ (5 дней + Овертайм)</button>
+        <button type="button" class="ga-button" id="menu-levels" data-i18n="menuLevelsBtn">Кампания «Неделя до прода» (1–10)</button>
+        <button type="button" class="ga-button" id="menu-codex" data-i18n="menuCodexBtn">Кодекс скиллов 📖 (25 карточек)</button>
+        <button type="button" class="ga-button" id="menu-trophies">Трофеи и награды 🏆 (0/12)</button>
+        <button type="button" class="ga-button" id="menu-guide" data-i18n="menuGuideBtn">Правила и шпаргалка ?</button>
+        <button type="button" class="ga-button" id="menu-comics" data-i18n="menuComicsBtn">Комикс-полосы кампании</button>
+        <button type="button" class="ga-button" id="reset" data-i18n="menuResetBtn">Новая неделя (Этап 1)</button>
+      </div>
+    </section>
+
+    <!-- Round 07: Mode Switcher Modal (Campaign / Free Run / Daily Grill) -->
+    <section id="modes-modal" class="ga-menu modal-card modes-modal" hidden role="dialog" aria-modal="true" aria-labelledby="modes-modal-title">
+      <div class="guide-header">
+        <h2 id="modes-modal-title" data-i18n="modesModalTitle">Режимы «Скилл-Гриля»</h2>
+        <div class="guide-tabs">
+          <button type="button" class="ga-button tab-btn tool-lang" id="modes-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+          <button type="button" class="ga-button tab-btn" id="modes-close" data-i18n="closeBtn">Закрыть</button>
+        </div>
+      </div>
+      <div class="modes-grid" id="modes-grid"></div>
+    </section>
+
+    <!-- Round 07: Skill Codex Modal (25 Field Guide Cards + 5 Phase Boundaries Tree) -->
+    <section id="codex-modal" class="ga-menu modal-card codex-modal" hidden role="dialog" aria-modal="true" aria-labelledby="codex-modal-title">
+      <div class="guide-header">
+        <h2 id="codex-modal-title" data-i18n="codexModalTitle">Кодекс скиллов · 25 карточек</h2>
+        <div class="guide-tabs">
+          <button type="button" class="ga-button tab-btn tool-lang" id="codex-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+          <button type="button" class="ga-button tab-btn" id="codex-comics-btn" data-i18n="comicsBtn">Комиксы</button>
+          <button type="button" class="ga-button tab-btn" id="codex-close" data-i18n="closeBtn">Закрыть</button>
+        </div>
+      </div>
+      <div class="codex-toolbar">
+        <div class="codex-tabs" id="codex-tabs" role="tablist"></div>
+        <label class="codex-show-all" for="codex-show-all">
+          <input type="checkbox" id="codex-show-all" checked>
+          <span data-i18n="codexShowAll">Показать все 25</span>
+        </label>
+      </div>
+      <p class="codex-model-note">💡 <span data-i18n="codexModelInvokedNote">model-invoked — авто-скилл: агент умеет вызывать его сам, но ты можешь сыграть картой вручную.</span></p>
+      <div class="codex-scroll" id="codex-scroll">
+        <div class="codex-grid" id="codex-grid"></div>
+      </div>
+      <div class="codex-footer">
+        <button type="button" class="ga-button" data-primary id="codex-done-btn" data-i18n="codexDoneBtn">Вернуться в игру</button>
+      </div>
+    </section>
+
+    <!-- Round 11: Trophies, Rewards & 7-Day Daily Archive Modal -->
+    <section id="trophies-modal" class="ga-menu modal-card trophies-modal" hidden role="dialog" aria-modal="true" aria-labelledby="trophies-modal-title">
+      <div class="guide-header">
+        <h2 id="trophies-modal-title" data-i18n="trophiesTitle">Доска трофеев · Скилл-Гриль</h2>
+        <div class="guide-tabs">
+          <button type="button" class="ga-button tab-btn tool-lang" id="trophies-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+          <button type="button" class="ga-button tab-btn" id="trophies-close" data-i18n="closeBtn">Закрыть</button>
+        </div>
+      </div>
+      <p class="levels-sub" id="trophies-sub" data-i18n="trophiesSub">Открывай достижения, чтобы разблокировать Персоны, Золотой скин Бота и 7-дневный Архив Грилей.</p>
+      <div id="trophies-rewards-bar" class="trophies-rewards-bar"></div>
+      <div id="trophies-grid" class="trophies-grid"></div>
+    </section>
+
+    <!-- Comics Rewatch Gallery Modal -->
+    <section id="comics-modal" class="ga-menu modal-card comics-modal" hidden role="dialog" aria-modal="true" aria-labelledby="comics-modal-title">
+      <div class="guide-header">
+        <h2 id="comics-modal-title" data-i18n="comicsModalTitle">Комикс-полосы кампании</h2>
+        <button type="button" class="ga-button tab-btn" id="comics-close" data-i18n="closeBtn">Закрыть</button>
+      </div>
+      <p class="levels-sub" data-i18n="comicsModalSub">Открытые вехи «Недели до прода». Полосы автопоказываются только при первом прохождении.</p>
+      <div id="comics-list" class="comics-list"></div>
+    </section>
+
+    <!-- Debrief Modal -->
+    <section id="debrief-modal" class="ga-menu modal-card debrief-modal" hidden role="dialog" aria-modal="true" aria-labelledby="debrief-title">
+      <h2 id="debrief-title">Разбор этапа</h2>
+      <div id="debrief-body" class="debrief"></div>
+      <button type="button" class="ga-button" data-primary id="debrief-close" data-i18n="debriefCloseBtn">К окну /retro</button>
+    </section>
+
+    <!-- Confirm Fresh Campaign Modal -->
+    <section id="confirm-modal" class="ga-menu modal-card confirm-modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <h2 id="confirm-title" data-i18n="confirmTitle">Начать неделю заново?</h2>
+      <p id="confirm-text"></p>
+      <div class="menu-actions">
+        <button type="button" class="ga-button" data-primary id="confirm-no" data-i18n="confirmNo">Остаться в кампании</button>
+        <button type="button" class="ga-button" id="confirm-yes" data-i18n="confirmYes">Начать заново</button>
+      </div>
+    </section>
+
+    <!-- Campaign & Stages Modal -->
+    <section id="levels-modal" class="ga-menu modal-card levels-modal" hidden role="dialog" aria-modal="true" aria-labelledby="levels-modal-title">
+      <div class="guide-header">
+        <h2 id="levels-modal-title" data-i18n="levelsTitle">Кампания · Неделя до прода</h2>
+        <button type="button" class="ga-button tab-btn" id="levels-close" data-i18n="closeBtn">Закрыть</button>
+      </div>
+      <div id="levels-campaign-bar" class="campaign-bar">
+        <button type="button" class="ga-button tab-btn" data-primary id="resume-campaign-btn" hidden>Вернуться в кампанию</button>
+        <button type="button" class="ga-button tab-btn" id="start-campaign-btn" data-i18n="startCampaignBtn">Новая неделя (Этап 1)</button>
+      </div>
+      <p class="levels-sub" data-i18n="levelsSub">Кампания сохраняется сама. Повторное прохождение тянет свежие кейсы из колоды. Нажатие на этап открывает тренировку без потери кампании.</p>
+      <div id="levels-grid" class="levels-grid"></div>
+    </section>
+
+    <!-- Rules & Skills Guide Modal (100% honest mattpocock/skills) -->
+    <section id="guide" class="ga-menu modal-card" hidden role="dialog" aria-modal="true" data-i18n-aria="guideAria" aria-label="Правила игры и скиллы Мэтта">
+      <div class="guide-header">
+        <h2 data-i18n="guideTitle">Правила · Скилл-Гриль</h2>
+        <div class="guide-tabs" role="tablist">
+          <button type="button" class="ga-button tab-btn" data-primary id="tab-rules" role="tab" aria-selected="true" data-i18n="guideTabRules">Физика и дилеммы</button>
+          <button type="button" class="ga-button tab-btn" id="tab-skills" role="tab" aria-selected="false" data-i18n="guideTabSkills">Скиллы Мэтта</button>
+        </div>
+      </div>
+
+      <div id="panel-rules" class="guide-grid" role="tabpanel">
+        <div class="guide-col">
+          <h3 data-i18n="guideRulesH1">Два пространства и две смены</h3>
+          <ul>
+            <li data-i18n-html="guideRulesS1Li1"><b>Контекст Бота (сессия):</b> живые блоки текущего чата. Всё несохранённое на Полку сгорит при <code>/clear</code>.</li>
+            <li data-i18n-html="guideRulesS1Li2"><b>Полка репозитория:</b> постоянные файлы (<code>docs/agents</code>, <code>GLOSSARY.md</code>, <code>SPEC.md</code>, <code>TICKETS</code>, <code>prototype/</code>, <code>research.md</code>, <code>wayfinder:map</code>, чипы <code>/retro</code>) — переживают <code>/clear</code>.</li>
+            <li data-i18n-html="guideRulesS1Li3"><b>Дневная смена → Ночная смена:</b> днём проясняй смысл и клади план на Полку, ночью Бот и субагенты собирают тикеты.</li>
+          </ul>
+          <h3 data-i18n="guideRulesH2">Три ресурса и плавная деградация</h3>
+          <ul>
+            <li data-i18n-html="guideRulesS2Li1"><b>Умная зона (0–100k):</b> Бот рассуждает чётко.</li>
+            <li data-i18n-html="guideRulesS2Li2"><b>Зона риска (100–145k):</b> шум и шанс возврата от <code>/code-review</code>; можно рискнуть ради экономии часов или очистить/сжать Стек.</li>
+            <li data-i18n-html="guideRulesS2Li3"><b>Зона тупняка (&gt;145k):</b> «Тактический торнадо» — Бот забывает спеку и бьёт по <b>Здоровью репо</b>.</li>
+            <li data-i18n-html="guideRulesS2Li4"><b>Часы до релиза:</b> бюджет времени <b>на текущий этап</b> (на новом этапе выдаются заново). <code>0</code> при незакрытой задаче — дедлайн сорван.</li>
+          </ul>
+          <h3 data-i18n="guideRulesH3">Словарик новичка</h3>
+          <ul class="glossary-compact">
+            <li data-i18n-html="guideRulesS3Li1"><code>model-invoked</code> — скилл, который агент умеет вызывать сам, но ты можешь сыграть его картой вручную.</li>
+            <li data-i18n-html="guideRulesS3Li2"><b>Шум</b> — лишние логи и обрывки в Контексте Бота: выше <code>100k</code> повышает шанс возврата от <code>/code-review</code>.</li>
+            <li data-i18n-html="guideRulesS3Li3"><b>Швы (seams)</b> — чистые стыки между модулями для быстрых тестов.</li>
+            <li data-i18n-html="guideRulesS3Li4"><code>ADR</code> — короткая запись на Полке о том, почему выбрано архитектурное решение.</li>
+            <li data-i18n-html="guideRulesS3Li5"><b>Харнес</b> — оболочка, в которой запущен агент (терминал, IDE или CI).</li>
+            <li data-i18n-html="guideRulesS3Li6"><b>Red-цикл</b> — воспроизводимая проверка или красный тест, ловящий баг до правок.</li>
+            <li data-i18n-html="guideRulesS3Li7"><code>docs/agents</code> — конфиг трекера задач, который <code>/setup-matt-pocock-skills</code> один раз кладёт на Полку.</li>
+            <li data-i18n-html="guideRulesS3Li8"><b>Веер</b> (<code>/implement-spec</code>) — параллельный запуск субагентов по разным тикетам сразу.</li>
+          </ul>
+        </div>
+        <div class="guide-col">
+          <h3 data-i18n="guideRulesH4">Четыре тактические дилеммы</h3>
+          <ol>
+            <li data-i18n-html="guideRulesS4Li1"><code>/grill-me</code> (быстрее, живёт в Стеке до <code>/clear</code>) vs <code>/grill-with-docs</code> (кладёт <code>GLOSSARY.md</code> + ADR на Полку).</li>
+            <li data-i18n-html="guideRulesS4Li2">Рискнуть сборкой в Зоне риска vs <code>/clear</code> (если план на Полке) vs <code>/compact</code> (серый пересказ).</li>
+            <li data-i18n-html="guideRulesS4Li3"><code>/improve-codebase-architecture</code> (обзор + провести кандидата через поток, чтобы навсегда снять налог техдолга) vs пробить фичу поверх кома грязи.</li>
+            <li data-i18n-html="guideRulesS4Li4">Поштучный <code>/implement</code> (с <code>/clear</code> между тикетами, надёжнее на хрупком репо) vs веер <code>/implement-spec</code> (параллельно, без <code>/clear</code> родителя).</li>
+          </ol>
+          <h3 data-i18n="guideRulesH5">Граница фазы (сверху вниз)</h3>
+          <ol>
+            <li data-i18n-html="guideRulesS5Li1"><b>Continue:</b> просто сыграй следующую карту в этом же окне.</li>
+            <li data-i18n-html="guideRulesS5Li2"><code>/clear</code> — сброс Стека до <code>0k</code>, когда фаза закрыта на Полке (после <code>TICKETS</code>, между тикетами <code>/implement</code> или развилками <code>/wayfinder</code>). Не жми <code>/clear</code> до <code>/to-spec</code> или между <code>/to-spec</code> и <code>/to-tickets</code> — сотрёт нить фазы!</li>
+            <li data-i18n-html="guideRulesS5Li3"><code>/handoff</code> — перенос в другой харнес, каталог/репо (сначала <code>/handoff</code>, потом <code>/prototype</code>, затем обратный <code>/handoff</code>), коллеге или форк через <code>$TMPDIR</code>.</li>
+            <li data-i18n-html="guideRulesS5Li4"><code>Subagent</code> — вынести самый тяжёлый блок логов или проверку в субагент.</li>
+            <li data-i18n-html="guideRulesS5Li5"><code>/compact</code> — сжать Стек в пересказ, если фаза не закончена (теряет точность).</li>
+          </ol>
+        </div>
+      </div>
+
+      <div id="panel-skills" class="guide-grid" role="tabpanel" hidden>
+        <div class="guide-col">
+          <h3 data-i18n="guideSkillsH1">Основной поток и ретро</h3>
+          <ul>
+            <li data-i18n-html="guideSkillsS1Li1"><code>/setup-matt-pocock-skills</code> — кладёт <code>docs/agents</code> (нужен только трекерным скиллам).</li>
+            <li data-i18n-html="guideSkillsS1Li2"><code>/grill-with-docs</code> / <code>/grill-me</code> — прожарка идеи (только <code>/grill-with-docs</code> кладёт <code>GLOSSARY.md</code> на Полку).</li>
+            <li data-i18n-html="guideSkillsS1Li3"><code>/to-spec</code> → <code>/to-tickets</code> — спека со швами и граф вертикальных срезов.</li>
+            <li data-i18n-html="guideSkillsS1Li4"><code>/implement</code> / <code>/implement-spec</code> — каскад <code>/tdd</code> → <code>/code-review</code> (и <code>/pr</code> только при публикации PR).</li>
+            <li data-i18n-html="guideSkillsS1Li5"><code>/retro</code> — чинит среду агента: до <code>/clear</code> выбор из 2 чипов, после <code>/clear</code> — 1 чип по логу сессии.</li>
+          </ul>
+          <h3 data-i18n="guideSkillsH2">Особые правила</h3>
+          <ul>
+            <li data-i18n-html="guideSkillsS2Li1"><code>/triage</code> — только для чужих входящих issue; тикеты из <code>/to-tickets</code> уже готовы.</li>
+            <li data-i18n-html="guideSkillsS2Li2"><code>/wait-what</code> — пересказ жаргона по <code>GLOSSARY.md</code> (<code>+6k</code>, не сжимает окно и не требует <code>/setup</code>).</li>
+          </ul>
+        </div>
+        <div class="guide-col">
+          <h3 data-i18n-html="guideSkillsH3">Скиллы <code>model-invoked</code> и разведка</h3>
+          <ul>
+            <li data-i18n-html="guideSkillsS3Li1"><code>/diagnosing-bugs</code> <em>(model-invoked)</em> — полный цикл в одном окне (Red-цикл → фикс + регрессионный тест), без <code>/clear</code> посередине.</li>
+            <li data-i18n-html="guideSkillsS3Li2"><code>/research</code> <em>(model-invoked)</em> — фоновый субагент кладёт <code>research.md</code> на Полку (<code>+8k</code>).</li>
+            <li data-i18n-html="guideSkillsS3Li3"><code>/prototype</code> <em>(model-invoked)</em> — макет UI или логики на ветке <code>prototype/</code> в отдельном каталоге через <code>/handoff</code>.</li>
+            <li data-i18n-html="guideSkillsS3Li4"><code>/wizard</code> <em>(model-invoked)</em> — скрипт <code>wizard.sh</code> для ручных шагов OAuth и секретов.</li>
+            <li data-i18n-html="guideSkillsS3Li5"><code>/to-questionnaire</code> — анкета стейкхолдеру вместо гадания.</li>
+            <li data-i18n-html="guideSkillsS3Li6"><code>/wayfinder</code> — многосессионная карта: сессия 1 строит карту и стоп; дальше по 1 развилке за чистую <code>/clear</code>-сессию.</li>
+            <li data-i18n-html="guideSkillsS3Li7"><code>/improve-codebase-architecture</code> — обзор кандидатов на Полку; долг снимается прогоном кандидата через поток.</li>
+          </ul>
+          <p class="guide-note" data-i18n-html="guideSkillsNote"><b>Игровые условности:</b> пороги <code>100k</code> / <code>145k</code>, скидка от <code>GLOSSARY.md</code>, цена <code>+8k</code> / <code>+6k</code>, чипы <code>/retro</code> и «налог техдолга» передают реальные законы <code>mattpocock/skills</code> в наглядных числах.</p>
+        </div>
+      </div>
+
+      <div class="guide-scroll-hint" id="guide-scroll-hint" hidden data-i18n="scrollMoreHint">↓ Прокрути правила ниже</div>
+      <div class="guide-keys" data-i18n-html="guideKeys">Клавиши: <code>1–5</code> карты (в боссе <code>1–7</code>) · <code>C</code> /clear · <code>H</code> /handoff · <code>S</code> Subagent · <code>K</code> /compact · <code>P</code> совет · <code>Space</code> час / комикс / Ульта · <code>L</code> кампания · <code>?</code> правила · <code>Esc</code> меню.</div>
+      <div class="guide-footer">
+        <button type="button" class="ga-button tab-btn" id="guide-tour-btn" data-i18n="guideTourBtn">Обзор стола</button>
+        <button type="button" class="ga-button" data-primary id="guide-close" data-i18n="guideClose">Понятно, в игру!</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="ga-kernel.js"></script>
+  <script type="module" src="main.js"></script>
+  <script async src="https://telegram.org/js/telegram-web-app.js" onload="window.__TG_BRIDGE_INIT__&&window.__TG_BRIDGE_INIT__()"></script>
+  <script defer src="../tg-bridge.js"></script>
+</body>
+</html>
