@@ -944,6 +944,12 @@ html, body {
   color: var(--ga-danger);
 }
 
+.note-pill.comp-warn {
+  background: #fff2cc;
+  border-color: #9a5200;
+  color: #6b3800;
+}
+
 /* Compact Feedback & Consequences Strip */
 .feedback-strip {
   display: flex;
@@ -1599,8 +1605,18 @@ html, body {
   border: 1.5px solid rgba(36, 31, 58, 0.28);
   background: rgba(255, 255, 255, 0.72);
   color: var(--ga-mid);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
   line-height: 1.25;
   white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+}
+
+.shelf-track-step[aria-expanded="true"] {
+  outline: 2px solid var(--ga-accent);
+  outline-offset: 1px;
 }
 
 .shelf-track-step.is-done {
@@ -1760,13 +1776,21 @@ html, body {
   flex-wrap: wrap;
   gap: 4px;
   padding: 3px 8px;
+  font-family: inherit;
   font-size: 11px;
   font-weight: 800;
   background: var(--ga-surface);
   color: var(--ga-ink);
   border: 2px solid var(--ga-ink);
   box-shadow: 2px 2px 0 var(--ga-ink);
-  cursor: help;
+  cursor: pointer;
+  appearance: none;
+  text-align: left;
+}
+
+.retro-chip-pill[aria-expanded="true"] {
+  outline: 2px solid var(--ga-accent);
+  outline-offset: 1px;
 }
 
 .retro-chip-pill.is-rare {
@@ -1891,11 +1915,20 @@ html, body {
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
+  font-family: inherit;
   font-size: 11px;
   font-weight: 900;
   background: var(--ga-accent);
   color: #fff;
   border: 2px solid var(--ga-ink);
+  cursor: pointer;
+  appearance: none;
+  text-align: left;
+}
+
+.dilemma-banner[aria-expanded="true"] {
+  outline: 2px solid var(--ga-ink);
+  outline-offset: 1px;
 }
 
 .tray-hint {
@@ -3130,6 +3163,7 @@ html, body {
 
 .codex-badge.seen { background: var(--ga-success); color: #fff; }
 .codex-badge.model { background: #ebe2f7; color: var(--ga-mid); }
+.codex-badge.cascade { background: #dff4ec; color: #0f5c43; }
 .codex-badge.setup { background: #ffe9c2; color: #7c3800; }
 
 .codex-field {
@@ -5412,7 +5446,12 @@ html, body {
 .mission-caprice-pill {
   background: #fff9e6;
   color: #7a4b00;
-  cursor: help;
+  cursor: pointer;
+  appearance: none;
+}
+.mission-caprice-pill[aria-expanded="true"] {
+  outline: 2px solid var(--ga-accent);
+  outline-offset: 1px;
 }
 .mission-caprice-pill.is-done {
   background: #d7f5e8;
@@ -5576,6 +5615,26 @@ html, body {
   opacity: 0.85;
 }
 
+.persona-details {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  background: #fffdf5;
+  border: 2px solid var(--ga-ink);
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ga-ink);
+  overflow-wrap: anywhere;
+}
+.persona-detail-row.is-bonus strong {
+  color: var(--ga-success);
+}
+.persona-detail-row.is-tradeoff strong {
+  color: var(--ga-danger);
+}
+
 .codex-model-note {
   margin: 0 0 6px;
   padding: 5px 8px;
@@ -5599,6 +5658,9 @@ html, body {
   padding: 8px;
   background: #fff7dc;
   border: 2px solid var(--ga-ink);
+  max-height: 36vh;
+  overflow-y: auto;
+  flex-shrink: 0;
 }
 .archive-row {
   display: flex;
@@ -5607,6 +5669,38 @@ html, body {
   gap: 5px;
   font-size: 11.5px;
   font-weight: 800;
+}
+.archive-label {
+  flex: 1 0 100%;
+}
+.archive-day-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: left;
+  white-space: normal;
+}
+.archive-day-btn.is-cleared {
+  background: #e7f7ee;
+  border-color: #1f6e4a;
+  color: #164e34;
+}
+.archive-day-date {
+  font-family: var(--comic-mono);
+  font-weight: 900;
+  white-space: nowrap;
+}
+.archive-day-mod {
+  font-weight: 700;
+}
+.archive-day-status {
+  font-family: var(--comic-mono);
+  font-size: 10px;
+  opacity: 0.85;
+  white-space: nowrap;
 }
 .archive-row.is-locked {
   opacity: 0.7;

@@ -9,15 +9,18 @@ import GAME_RULES, {
   setSettings,
   buildDailyShareText,
   buildDuelBannerData,
+  buildDuelShareText,
   buildDuelUrl as buildDuelChallengeUrl,
   buildDuelVerdictData,
   buildReleasePassData,
   buildAgentsMdSnippet,
+  evaluateOutcomeTrophies,
   isDuelMatchingView,
   parseDuelFromSearch,
 } from './rules.js';
-import { ACTS, COMIC_STRIPS, STAGE_SLOTS, getDailyInfo, normalizeDailyDate } from './scenarios.js';
+import { ACTS, COMIC_STRIPS, STAGE_SLOTS, buildDailyArchiveEntries, getDailyInfo, normalizeDailyDate } from './scenarios.js';
 import {
+  CASCADE_ONLY_SKILL_IDS,
   DEFAULT_CODEX_SEEN,
   normalizeSkillId,
   hasAutoSkillCascade,
@@ -30,11 +33,6 @@ import {
   buildTomorrowPlan,
 } from './codex.js';
 import {
-  formatHours,
-  formatChips,
-  formatDays,
-  formatMistakes,
-  formatMoves,
   formatTokens,
   formatUnit,
 } from './i18n/plural.js';
@@ -1123,7 +1121,13 @@ function applyStaticI18n() {
   });
   document.querySelectorAll('[data-i18n-title]').forEach((el) => {
     const key = el.getAttribute('data-i18n-title');
-    if (key) el.title = t(key);
+    if (!key) return;
+    if (key === 'tickSmartTitle') {
+      const smartMax = Number(kernel.S && kernel.S.mission && kernel.S.mission.smartZoneOverride) || 100;
+      el.title = t(key, { k: smartMax });
+    } else {
+      el.title = t(key);
+    }
   });
   document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
     const key = el.getAttribute('data-i18n-aria');
@@ -1133,14 +1137,22 @@ function applyStaticI18n() {
   updateLocaleButtons();
 }
 
+let resetAllArmed = false;
+let resetAllArmTimer = null;
+
 async function switchLocale(targetLocale, { persist = true } = {}) {
-  const prevPinnedInfo = (infoPinned && !ui.cardInfo.hidden && infoActId && infoAnchorMeta)
+  disarmResetAll();
+  const prevPinnedInfo = (infoPinned && !ui.cardInfo.hidden && infoAnchorMeta)
     ? { actId: infoActId, anchorMeta: infoAnchorMeta }
     : null;
   const next = SUPPORTED_LOCALES.includes(targetLocale)
     ? targetLocale
     : (currentLocale === 'ru' ? 'en' : 'ru');
-  await loadLocale(next);
+  try {
+    await loadLocale(next);
+  } catch {
+    return;
+  }
   currentLocale = next;
   dict = getLocalePack(currentLocale);
   if (persist) {
@@ -1155,6 +1167,7 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
     } catch { /* ignore history restrictions */ }
   }
   applyStaticI18n();
+  disarmResetAll();
   hideCardInfo();
   if (activeModal === 'confirm' && pendingConfirm && pendingConfirm.textKey && ui.confirmText) {
     ui.confirmText.textContent = t(pendingConfirm.textKey, pendingConfirm.textParams || {});
@@ -1196,30 +1209,37 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
   }
   if (kernel.S) syncDOM();
   if (prevPinnedInfo && !activeModal && !activeComic && !activeTour) {
-    let refreshedAnchor = null;
-    if (prevPinnedInfo.anchorMeta.type === 'cascade') {
-      const cascadeContainers = [ui.newsCascade, ui.handFeedbackCascade].filter((c) => c && !c.hidden);
-      const visibleContainers = cascadeContainers.filter((c) => c.getBoundingClientRect().width > 0);
-      const searchContainers = visibleContainers.length ? visibleContainers : cascadeContainers;
-      for (const container of searchContainers) {
-        const match = [...container.querySelectorAll('button[data-cascade-id]')]
-          .find((b) => b.dataset.cascadeId === prevPinnedInfo.anchorMeta.id);
-        if (match) {
-          refreshedAnchor = match;
-          break;
+    if (prevPinnedInfo.actId) {
+      let refreshedAnchor = null;
+      if (prevPinnedInfo.anchorMeta.type === 'cascade') {
+        const cascadeContainers = [ui.newsCascade, ui.handFeedbackCascade].filter((c) => c && !c.hidden);
+        const visibleContainers = cascadeContainers.filter((c) => c.getBoundingClientRect().width > 0);
+        const searchContainers = visibleContainers.length ? visibleContainers : cascadeContainers;
+        for (const container of searchContainers) {
+          const match = [...container.querySelectorAll('button[data-cascade-id]')]
+            .find((b) => b.dataset.cascadeId === prevPinnedInfo.anchorMeta.id);
+          if (match) {
+            refreshedAnchor = match;
+            break;
+          }
         }
+      } else if (prevPinnedInfo.anchorMeta.type === 'card-trigger') {
+        const cardBtn = [
+          ...ui.handCards.querySelectorAll('[data-ga-action]'),
+          ...ui.boundaryControls.querySelectorAll('[data-ga-action]'),
+        ].find((b) => b.dataset.gaAction === prevPinnedInfo.anchorMeta.id);
+        refreshedAnchor = cardBtn && cardBtn.parentElement
+          ? cardBtn.parentElement.querySelector('.c-info-trigger')
+          : null;
       }
-    } else if (prevPinnedInfo.anchorMeta.type === 'card-trigger') {
-      const cardBtn = [
-        ...ui.handCards.querySelectorAll('[data-ga-action]'),
-        ...ui.boundaryControls.querySelectorAll('[data-ga-action]'),
-      ].find((b) => b.dataset.gaAction === prevPinnedInfo.anchorMeta.id);
-      refreshedAnchor = cardBtn && cardBtn.parentElement
-        ? cardBtn.parentElement.querySelector('.c-info-trigger')
-        : null;
-    }
-    if (refreshedAnchor) {
-      showCardInfo(prevPinnedInfo.actId, refreshedAnchor, { pin: true });
+      if (refreshedAnchor) {
+        showCardInfo(prevPinnedInfo.actId, refreshedAnchor, { pin: true });
+      }
+    } else if (kernel.S) {
+      const refreshed = resolveCustomDisclosureFromMeta(prevPinnedInfo.anchorMeta, getViewModel(kernel.S, currentLocale));
+      if (refreshed) {
+        showCustomInfo(refreshed.payload, refreshed.anchor, { pin: true, anchorMeta: prevPinnedInfo.anchorMeta });
+      }
     }
   }
 }
@@ -1236,10 +1256,10 @@ function escapeHtml(str) {
 // BOLD COMIC SVG FALLBACKS (Zero broken <img> icons ever!)
 // =========================================================
 const SPEAKER_COLORS = {
-  matt: { bg: '#20584d', accent: '#ffe174', skin: '#f5cfa8', shirt: '#241f3a', name: 'Мэтт' },
-  bot: { bg: '#842950', accent: '#ffe174', skin: '#fff5cc', shirt: '#553061', name: 'Бот' },
-  lena: { bg: '#e3a94b', accent: '#20584d', skin: '#f7d6b5', shirt: '#20584d', name: 'Лена' },
-  denis: { bg: '#553061', accent: '#c7709f', skin: '#f2c9a0', shirt: '#3e2450', name: 'Денис' },
+  matt: { bg: '#20584d', accent: '#ffe174', skin: '#f5cfa8', shirt: '#241f3a' },
+  bot: { bg: '#842950', accent: '#ffe174', skin: '#fff5cc', shirt: '#553061' },
+  lena: { bg: '#e3a94b', accent: '#20584d', skin: '#f7d6b5', shirt: '#20584d' },
+  denis: { bg: '#553061', accent: '#c7709f', skin: '#f2c9a0', shirt: '#3e2450' },
 };
 
 function makePortraitSvg(speaker, emotion = 'calm') {
@@ -1539,6 +1559,23 @@ function validateAndMigrateSavedState(st) {
   if (!Array.isArray(st.handSlots)) st.handSlots = [];
   if (!Array.isArray(st.shelf.denisBombs)) st.shelf.denisBombs = [];
   if (!Array.isArray(st.shelf.archCandidates)) st.shelf.archCandidates = [];
+  if (!Array.isArray(st.shelf.collectedRetroChips)) st.shelf.collectedRetroChips = st.shelf.retroChips.slice();
+  const patchLegacyMsgDesc = (desc) => {
+    if (!isPlainObject(desc) || typeof desc.key !== 'string') return;
+    if (desc.key === 'notice_clear_lost_compact' || desc.key === 'notice_compact_early') {
+      const hasAsyncSenior = Array.isArray(st.shelf.retroChips) && st.shelf.retroChips.includes('async_senior');
+      const smartMax = Math.min((st.mission && st.mission.smartZoneOverride) || 100, hasAsyncSenior ? 85 : 100);
+      const fallbackMinK = Math.min(85, Math.max(60, smartMax - 5));
+      if (!isPlainObject(desc.params)) desc.params = {};
+      if (desc.params.minK === undefined) desc.params.minK = fallbackMinK;
+    }
+  };
+  patchLegacyMsgDesc(st.lastConsequence);
+  if (Array.isArray(st.events)) {
+    for (const ev of st.events) {
+      if (isPlainObject(ev)) patchLegacyMsgDesc(ev.consequence);
+    }
+  }
   if (!isPlainObject(st.synergyState)) st.synergyState = { usesThisStage: {}, triggeredThisStep: [] };
   if (!isPlainObject(st.settings)) st.settings = { hideBadgesFromAct1: false };
   if (typeof st.hardcoreQualified !== 'boolean') {
@@ -1917,26 +1954,7 @@ function getTourSteps() {
   if (Array.isArray(fromCatalog) && fromCatalog.length > 0) {
     return fromCatalog;
   }
-  if (Array.isArray(dict.tourSteps) && dict.tourSteps.length > 0) {
-    return dict.tourSteps;
-  }
-  return [
-    {
-      target: '#objects',
-      title: '1. Скиллы и кнопка «?»',
-      text: 'Карта с / — это Скилл, инструкция для Бота. Нажми «?» на карте или границе фазы справа, чтобы открыть правило.',
-    },
-    {
-      target: '#board',
-      title: '2. Контекст Бота vs Полка',
-      text: 'Контекст Бота — временная память чата (выше 100k Бот устаёт, /clear смывает в 0k). Полка хранит файлы, которые переживают /clear.',
-    },
-    {
-      target: '#mast',
-      title: '3. Учебная страховка и помощь',
-      text: 'На Этапе 1 Учебная страховка бесплатно откатывает первый промах каждого типа. Нужна помощь — жми «Спросить Мэтта» (P), «Кодекс» или «Правила ?».',
-    },
-  ];
+  return Array.isArray(dict.tourSteps) ? dict.tourSteps : [];
 }
 
 function startSpotlightTour() {
@@ -2427,15 +2445,7 @@ let lastPointerX = null;
 let lastPointerY = null;
 let mobileToastTimer = null;
 
-const CASCADE_MODEL_INVOKED_IDS = new Set([
-  'tdd',
-  'code-review',
-  'pr',
-  'grilling',
-  'domain-modeling',
-  'regression-test',
-  'codebase-design',
-]);
+const CASCADE_MODEL_INVOKED_IDS = CASCADE_ONLY_SKILL_IDS;
 
 function createInfoTriggerButton(actId, cmd, extraClass = '') {
   const infoBtn = document.createElement('button');
@@ -2501,7 +2511,150 @@ function renderCascadeChips(container, cascadeIds) {
 }
 
 function isInfoToggleTrigger(el) {
-  return Boolean(el && el.classList && (el.classList.contains('c-info-trigger') || el.classList.contains('cascade-chip-btn')));
+  return Boolean(el && el.classList && (
+    el.classList.contains('c-info-trigger')
+    || el.classList.contains('cascade-chip-btn')
+    || el.classList.contains('info-disclosure-btn')
+  ));
+}
+
+function positionCardInfo(anchor) {
+  const r = anchor.getBoundingClientRect();
+  const realW = Math.min(320, ui.cardInfo.offsetWidth || 300, window.innerWidth - 16);
+  const realH = ui.cardInfo.offsetHeight || 100;
+  let left = r.left + r.width / 2 - realW / 2;
+  left = Math.max(8, Math.min(window.innerWidth - realW - 8, left));
+  let top = r.top - realH - 10;
+  if (top < 8) top = Math.min(window.innerHeight - realH - 8, r.bottom + 10);
+  top = Math.max(8, Math.min(window.innerHeight - realH - 8, top));
+  ui.cardInfo.style.left = `${Math.round(left)}px`;
+  ui.cardInfo.style.top = `${Math.round(top)}px`;
+}
+
+function openCardInfoPopover(html, anchor, { pin = false, actId = null, anchorMeta = null } = {}) {
+  if (!anchor || !ui.cardInfo) return;
+  ui.cardInfo.innerHTML = html;
+
+  if (isInfoToggleTrigger(infoOwner)) {
+    infoOwner.setAttribute('aria-expanded', 'false');
+  }
+  ui.cardInfo.hidden = false;
+  infoOwner = anchor;
+  infoActId = actId;
+  infoAnchorMeta = anchorMeta;
+  if (pin) infoPinned = true;
+  ui.cardInfo.classList.toggle('is-pinned', Boolean(infoPinned));
+  if (isInfoToggleTrigger(anchor)) {
+    anchor.setAttribute('aria-expanded', String(infoPinned));
+  }
+  positionCardInfo(anchor);
+}
+
+function getRetroChipRarityBadge(rarity) {
+  if (rarity === 'cursed') return t('synergyCursedBadge');
+  if (rarity === 'rare') return t('synergyRareBadge');
+  return '';
+}
+
+function buildShelfChipDisclosurePayload(syn) {
+  return {
+    title: `★ ${syn.name}`,
+    badge: getRetroChipRarityBadge(syn.rarity),
+    rows: [{ text: syn.effect }],
+  };
+}
+
+function buildShelfTrackDisclosurePayload(stp) {
+  return {
+    title: `${stp.done ? '✓' : '○'} ${stp.code}`,
+    rows: [{ text: stp.label }],
+  };
+}
+
+function showCustomInfo({ title, badge = '', rows = [] }, anchor, { pin = false, anchorMeta = null } = {}) {
+  if (!anchor || !ui.cardInfo) return;
+  const headHtml = `<div class="ci-head"><span class="ci-cmd">${escapeHtml(title)}</span>${badge ? `<span class="ci-ru">${escapeHtml(badge)}</span>` : ''}</div>`;
+  const rowsHtml = (rows || [])
+    .filter((row) => row && row.text)
+    .map((row) => `<div class="ci-row">${row.label ? `<b>${escapeHtml(row.label)}</b> ` : ''}${escapeHtml(row.text)}</div>`)
+    .join('');
+  openCardInfoPopover(headHtml + rowsHtml, anchor, { pin, actId: null, anchorMeta });
+}
+
+function toggleCustomInfo(payload, anchor, anchorMeta) {
+  if (infoPinned && infoOwner === anchor && !ui.cardInfo.hidden) {
+    hideCardInfo();
+  } else {
+    soundEngine.playClick();
+    showCustomInfo(payload, anchor, { pin: true, anchorMeta });
+  }
+}
+
+function bindDisclosureTrigger(el, getPayload, anchorMeta) {
+  el.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const payload = getPayload();
+    if (!payload) return;
+    toggleCustomInfo(payload, el, anchorMeta);
+  });
+  el.addEventListener('pointerenter', (e) => {
+    if (!canUseHoverTooltip(e)) return;
+    const payload = getPayload();
+    if (!payload) return;
+    showCustomInfo(payload, el, { pin: false, anchorMeta });
+  });
+  el.addEventListener('pointerleave', () => {
+    if (!infoPinned && infoOwner === el) hideCardInfo();
+  });
+}
+
+function resolveCustomDisclosureFromMeta(metaObj, view) {
+  if (!metaObj || !view) return null;
+  if (metaObj.type === 'caprice') {
+    const cap = view.mission && view.mission.caprice;
+    if (!cap || !ui.missionCapricePill || ui.missionCapricePill.hidden) return null;
+    return {
+      anchor: ui.missionCapricePill,
+      payload: {
+        title: `${view.mission.capriceDone ? '✓' : '★'} ${t('capricePillPrefix', { title: cap.title })}`,
+        rows: [{ text: cap.desc }],
+      },
+    };
+  }
+  if (metaObj.type === 'dilemma') {
+    const list = (view.mission && view.mission.activeDilemmas) || [];
+    if (!list.length || !ui.dilemmaBanner || ui.dilemmaBanner.hidden) return null;
+    return {
+      anchor: ui.dilemmaBanner,
+      payload: {
+        title: `⚖ ${t('dilemmaLabel')}`,
+        badge: list[0].title,
+        rows: list.map((d) => ({ label: list.length > 1 ? `${d.title}:` : '', text: d.summary })),
+      },
+    };
+  }
+  if (metaObj.type === 'shelf-chip') {
+    const syn = (view.synergies || []).find((s) => s.id === metaObj.id);
+    const anchor = ui.shelfChips && ui.shelfChips.querySelector(`.retro-chip-pill[data-chip-id="${CSS.escape(metaObj.id)}"]`);
+    if (!syn || !anchor) return null;
+    return {
+      anchor,
+      payload: buildShelfChipDisclosurePayload(syn),
+    };
+  }
+  if (metaObj.type === 'shelf-track') {
+    const steps = (view.mission && view.mission.shelfTrack && view.mission.shelfTrack.steps) || [];
+    const stp = steps.find((s) => s.id === metaObj.id);
+    const anchor = ui.shelfTrack && ui.shelfTrack.querySelector(`.shelf-track-step[data-track-id="${CSS.escape(metaObj.id)}"]`);
+    if (!stp || !anchor) return null;
+    return {
+      anchor,
+      payload: buildShelfTrackDisclosurePayload(stp),
+    };
+  }
+  return null;
 }
 
 function isTouchPrimary() {
@@ -2517,52 +2670,42 @@ function canUseHoverTooltip(e) {
 
 function showCardInfo(rawActId, anchor, { pin = false } = {}) {
   const actId = normalizeSkillId(rawActId);
-  const when = dict[`learn_${actId}_when`];
-  if (!when) return;
-  const notWhen = dict[`learn_${actId}_not`] || '';
+  if (!dict[`learn_${actId}_when`]) return;
+  const isRetroOption = actId === 'retro-a' || actId === 'retro-b' || actId === 'retro-c';
+  const retroOfferCount = isRetroOption && kernel.S
+    ? (getViewModel(kernel.S, currentLocale).mission.retroChoices || []).length
+    : 0;
+  const learnParams = isRetroOption ? { n: retroOfferCount || 2 } : {};
+  const when = isRetroOption && retroOfferCount === 1
+    ? t('learn_retro_single_when')
+    : t(`learn_${actId}_when`, learnParams);
+  const notWhen = isRetroOption && retroOfferCount === 1
+    ? t('learn_retro_single_not')
+    : (dict[`learn_${actId}_not`] ? t(`learn_${actId}_not`, learnParams) : '');
   const flavor = getSkillFlavor(actId, currentLocale);
   const metaSkill = SKILLS[actId];
   const cmd = metaSkill ? metaSkill.cmd : t(`act_${actId}_cmd`);
   const ru = t(`act_${actId}_ru`);
-  const isModelInvoked = Boolean((metaSkill && metaSkill.modelInvoked) || CASCADE_MODEL_INVOKED_IDS.has(actId));
-  const modelNote = isModelInvoked
-    ? `<div class="ci-row ci-model"><b>${escapeHtml(t('cardInfoModelLabel'))}</b> ${escapeHtml(t('cardInfoModelDesc'))}</div>`
-    : '';
-  ui.cardInfo.innerHTML =
+  const isCascadeStep = CASCADE_MODEL_INVOKED_IDS.has(actId);
+  const isPlayableModelInvoked = !isCascadeStep && Boolean(metaSkill && metaSkill.modelInvoked);
+  const modelNote = isCascadeStep
+    ? `<div class="ci-row ci-model ci-cascade-step"><b>${escapeHtml(t('cardInfoCascadeLabel'))}</b> ${escapeHtml(t('cardInfoCascadeDesc'))}</div>`
+    : isPlayableModelInvoked
+      ? `<div class="ci-row ci-model"><b>${escapeHtml(t('cardInfoModelLabel'))}</b> ${escapeHtml(t('cardInfoModelDesc'))}</div>`
+      : '';
+  const html =
     `<div class="ci-head"><span class="ci-cmd">${escapeHtml(cmd)}</span><span class="ci-ru">${escapeHtml(ru)}</span></div>`
     + `<div class="ci-row ci-when"><b>${escapeHtml(t('cardInfoWhen'))}</b> ${escapeHtml(when)}</div>`
     + (notWhen ? `<div class="ci-row ci-not"><b>${escapeHtml(t('cardInfoNot'))}</b> ${escapeHtml(notWhen)}</div>` : '')
     + modelNote
     + (flavor ? `<p class="c-info-flavor">${escapeHtml(flavor)}</p>` : '');
-
-  if (isInfoToggleTrigger(infoOwner)) {
-    infoOwner.setAttribute('aria-expanded', 'false');
-  }
-  ui.cardInfo.hidden = false;
-  infoOwner = anchor;
-  infoActId = rawActId;
+  let anchorMeta = null;
   if (anchor && anchor.dataset && anchor.dataset.cascadeId) {
-    infoAnchorMeta = { type: 'cascade', id: anchor.dataset.cascadeId };
+    anchorMeta = { type: 'cascade', id: anchor.dataset.cascadeId };
   } else if (anchor && anchor.classList && anchor.classList.contains('c-info-trigger')) {
-    infoAnchorMeta = { type: 'card-trigger', id: actId };
-  } else {
-    infoAnchorMeta = null;
+    anchorMeta = { type: 'card-trigger', id: actId };
   }
-  if (pin) infoPinned = true;
-  if (isInfoToggleTrigger(anchor)) {
-    anchor.setAttribute('aria-expanded', String(infoPinned));
-  }
-
-  const r = anchor.getBoundingClientRect();
-  const realW = Math.min(320, ui.cardInfo.offsetWidth || 300, window.innerWidth - 16);
-  const realH = ui.cardInfo.offsetHeight || 100;
-  let left = r.left + r.width / 2 - realW / 2;
-  left = Math.max(8, Math.min(window.innerWidth - realW - 8, left));
-  let top = r.top - realH - 10;
-  if (top < 8) top = Math.min(window.innerHeight - realH - 8, r.bottom + 10);
-  top = Math.max(8, Math.min(window.innerHeight - realH - 8, top));
-  ui.cardInfo.style.left = `${Math.round(left)}px`;
-  ui.cardInfo.style.top = `${Math.round(top)}px`;
+  openCardInfoPopover(html, anchor, { pin, actId: rawActId, anchorMeta });
 }
 
 function hideCardInfo() {
@@ -2570,6 +2713,7 @@ function hideCardInfo() {
     infoOwner.setAttribute('aria-expanded', 'false');
   }
   ui.cardInfo.hidden = true;
+  ui.cardInfo.classList.remove('is-pinned');
   infoOwner = null;
   infoPinned = false;
   infoActId = null;
@@ -2652,24 +2796,15 @@ function syncOutcomeRecords(view) {
   const isBoss = Boolean(view.boss && view.boss.active);
   const isDaily = Boolean(view.daily && view.daily.active);
   const isRun = Boolean(view.run && view.run.active);
-  const eligibleForSRank = view.status === 'won' && (isDaily || isRun || (!isBoss && !view.campaign.practiceMode));
-  if (eligibleForSRank && view.rank && view.rank.rank === 'S') unlockTrophy('s_rank');
-  if (view.trail && (view.trail.onTheEdgeCount || 0) >= 3) unlockTrophy('on_the_edge');
   if (isBoss) {
     if (view.status === 'won') {
       saveMeta({ bossUnlocked: true, bossDefeated: true });
       unlockStrip('strip_boss_matt_twist');
-      unlockTrophy('boss_ko');
-      if (view.boss.vibecodeTriggered) unlockTrophy('survived_vibecode');
-      if (view.boss.hardcoreQualified) unlockTrophy('no_badges_clear');
     }
   } else if (isDaily) {
     recordDailyOutcome(view.daily, view.status === 'won', view.resources.repoHealth);
-    if (dailyHistory.wins >= 3 || dailyHistory.streak >= 3) unlockTrophy('daily_streak_3');
   } else if (isRun) {
     updateRunRecord(view.run, view.status === 'won');
-    if (view.status === 'won') unlockTrophy('run_winner');
-    if ((view.run.completedNodes || []).length >= 8) unlockTrophy('overtime_8');
   } else if (view.status === 'won') {
     markStageCleared(view.campaign.stageNum);
     if (!view.campaign.practiceMode) {
@@ -2685,12 +2820,13 @@ function syncOutcomeRecords(view) {
         bossUnlocked: true,
         lastCampaignSummary: nextSummary,
       });
-      unlockTrophy('zen_master');
-      if (view.campaign.hardcoreQualified) unlockTrophy('no_badges_clear');
-      if (view.campaign.epilogue && view.campaign.epilogue.id === 'architect') unlockTrophy('architect_pure');
-      if (view.campaign.epilogue && view.campaign.epilogue.id === 'king_of_duct_tape') unlockTrophy('king_duct_tape');
     }
   }
+  const earnedTrophies = evaluateOutcomeTrophies(view, {
+    dailyWins: dailyHistory.wins,
+    dailyStreak: dailyHistory.streak,
+  });
+  for (const id of earnedTrophies) unlockTrophy(id);
 }
 
 function recordCodexFromStep(S, actId = '') {
@@ -3134,9 +3270,9 @@ function renderModesModal(view) {
       active: inDaily,
       badge: t('modesDailyBadge', { n: dailyInfo.dayNumber, date: today }),
       title: t('modesDailyTitle'),
-      desc: t('modesDailyDesc', { date: today, mod: dailyInfo.modifier.title }),
+      desc: t('modesDailyDesc', { date: today }),
       meta: dailyHistory.streak > 0
-        ? t('modesDailyMetaStreak', { days: formatUnit(currentLocale, 'day', dailyHistory.streak), wins: dailyHistory.wins })
+        ? `${t('modesDailyMetaMod', { mod: dailyInfo.modifier.title })} · ${t('modesDailyMetaStreak', { days: formatUnit(currentLocale, 'day', dailyHistory.streak), wins: dailyHistory.wins })}`
         : t('modesDailyMetaMod', { mod: dailyInfo.modifier.title }),
       btnText: t('modesPlayDaily'),
       onClick: () => startDailyGrill(today),
@@ -3174,22 +3310,23 @@ function renderModesModal(view) {
       c.onClick();
     });
 
-    // Round 11 (Q2-A / Q9-A): Persona selector inside Free Run mode card!
+    // Round 11 (Q2-A / Q9-A): Persona selector + persistent 2-line Plus/Risk strip inside Free Run mode card!
     if (c.cls === 'mode-run') {
       const pWrap = document.createElement('div');
       pWrap.className = 'persona-picker';
+      const activePersona = PERSONAS.find((p) => p.id === meta.selectedPersona && isPersonaUnlocked(p)) || PERSONAS[0];
       for (const p of PERSONAS) {
         const unlocked = isPersonaUnlocked(p);
         const pName = t(`persona_${p.id}_name`);
         const pRole = t(`persona_${p.id}_role`);
-        const pBonus = t(`persona_${p.id}_bonus`);
-        const pTradeoff = t(`persona_${p.id}_tradeoff`);
         const pUnlockHint = t(`persona_${p.id}_unlockHint`);
+        const isSelected = activePersona.id === p.id;
         const pb = document.createElement('button');
         pb.type = 'button';
-        pb.className = `ga-button persona-btn${meta.selectedPersona === p.id ? ' is-selected' : ''}${unlocked ? '' : ' is-locked'}`;
+        pb.dataset.personaId = p.id;
+        pb.className = `ga-button persona-btn${isSelected ? ' is-selected' : ''}${unlocked ? '' : ' is-locked'}`;
         pb.disabled = !unlocked;
-        pb.title = unlocked ? `${pBonus} ${pTradeoff}` : pUnlockHint;
+        pb.setAttribute('aria-pressed', String(isSelected));
         pb.innerHTML = `<span class="pb-name">${unlocked ? '' : '🔒 '}${escapeHtml(pName)}</span><span class="pb-sub">${escapeHtml(unlocked ? pRole : pUnlockHint)}</span>`;
         pb.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -3201,6 +3338,16 @@ function renderModesModal(view) {
         pWrap.appendChild(pb);
       }
       el.appendChild(pWrap);
+
+      const pDetails = document.createElement('div');
+      pDetails.id = 'persona-details';
+      pDetails.className = 'persona-details';
+      pDetails.setAttribute('role', 'region');
+      pDetails.setAttribute('aria-label', t('personaCardAria'));
+      pDetails.innerHTML =
+        `<div class="persona-detail-row is-bonus"><strong>${escapeHtml(t('personaBonusLabel'))}</strong> ${escapeHtml(t(`persona_${activePersona.id}_bonus`))}</div>`
+        + `<div class="persona-detail-row is-tradeoff"><strong>${escapeHtml(t('personaTradeoffLabel'))}</strong> ${escapeHtml(t(`persona_${activePersona.id}_tradeoff`))}</div>`;
+      el.appendChild(pDetails);
     }
 
     el.appendChild(btn);
@@ -3219,13 +3366,8 @@ function renderTrophiesModal() {
   if (ui.trophiesRewardsBar) {
     const hasGolden = hasTrophy('survived_vibecode');
     const hasArchive = hasTrophy('daily_streak_3');
-    const archiveDates = [];
     const todayIso = getTodayDateStr();
-    const baseMs = Date.parse(`${todayIso}T00:00:00Z`) || Date.now();
-    for (let i = 1; i <= 7; i++) {
-      const dt = new Date(baseMs - i * 86400000);
-      archiveDates.push(dt.toISOString().slice(0, 10));
-    }
+    const archiveEntries = buildDailyArchiveEntries(todayIso, dailyHistory.playedDates, currentLocale, 7);
     const goldenText = hasGolden
       ? t(meta.goldenBot ? 'trophyRewardGoldenOn' : 'trophyRewardGoldenOff')
       : t('trophyRewardGoldenLocked');
@@ -3237,7 +3379,13 @@ function renderTrophiesModal() {
       + `</div>`
       + (hasArchive
         ? `<div class="archive-row"><span class="archive-label">${escapeHtml(t('trophyRewardArchiveLabel'))}</span>`
-          + archiveDates.map((d) => `<button type="button" class="ga-button tab-btn archive-day-btn" data-daily-date="${d}">${d.slice(5)}</button>`).join('')
+          + archiveEntries.map((entry) =>
+            `<button type="button" class="ga-button tab-btn archive-day-btn${entry.cleared ? ' is-cleared' : ''}" data-daily-date="${entry.dateStr}" data-cleared="${entry.cleared ? '1' : '0'}">`
+            + `<span class="archive-day-date">${entry.cleared ? '✓ ' : '○ '}${escapeHtml(entry.shortDate)}</span>`
+            + `<span class="archive-day-mod">${escapeHtml(entry.modifierTitle)}</span>`
+            + `<span class="archive-day-status">${escapeHtml(t(entry.cleared ? 'trophyArchiveStatusCleared' : 'trophyArchiveStatusOpen'))}</span>`
+            + `</button>`
+          ).join('')
           + `</div>`
         : `<div class="archive-row is-locked">${escapeHtml(t('trophyRewardArchiveLocked'))}</div>`);
 
@@ -3269,6 +3417,30 @@ function renderTrophiesModal() {
       + `<div class="trophy-reward">${done ? '✓ ' : ''}${escapeHtml(t(`trophy_${tr.id}_reward`))}</div>`;
     ui.trophiesGrid.appendChild(card);
   }
+}
+
+function buildCopySkillButton({ cmd, promptExample, copiesExample = false, fallbackElFn, copyCmdLabel, copyExampleLabel }) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ga-button codex-copy-btn';
+  const useExample = Boolean(copiesExample);
+  const payload = useExample ? promptExample : cmd;
+  const formatLabel = (exampleLbl, cmdLbl) => (useExample ? exampleLbl : `${cmdLbl}: ${cmd}`);
+  btn.textContent = formatLabel(copyExampleLabel || t('copyExampleBtn'), copyCmdLabel || t('copyCmdBtn'));
+  btn.addEventListener('click', async () => {
+    soundEngine.playClick();
+    const ok = await copyToClipboard(payload);
+    if (ok) {
+      btn.textContent = t('copiedCmdBtn');
+    } else {
+      if (typeof fallbackElFn === 'function') selectElementText(fallbackElFn());
+      btn.textContent = t('copyFailedBtn');
+    }
+    setTimeout(() => {
+      btn.textContent = formatLabel(t('copyExampleBtn'), t('copyCmdBtn'));
+    }, 2200);
+  });
+  return btn;
 }
 
 function renderCodexModal() {
@@ -3320,35 +3492,30 @@ function renderCodexModal() {
     const badges = [
       `<span class="codex-badge ${seen ? 'seen' : ''}">${escapeHtml(seen ? codex.labels.seenBadge : codex.labels.unseenBadge)}</span>`,
     ];
-    if (item.modelInvoked) badges.push(`<span class="codex-badge model">${escapeHtml(codex.labels.modelInvokedBadge)}</span>`);
+    if (item.cascadeOnly) badges.push(`<span class="codex-badge cascade">${escapeHtml(codex.labels.cascadeBadge)}</span>`);
+    else if (item.modelInvoked) badges.push(`<span class="codex-badge model">${escapeHtml(codex.labels.modelInvokedBadge)}</span>`);
     if (item.requiresSetup) badges.push(`<span class="codex-badge setup">${escapeHtml(codex.labels.setupBadge)}</span>`);
 
+    const effectLabel = item.writesToShelf === false ? codex.labels.fieldResult : codex.labels.fieldShelf;
     card.innerHTML =
       `<div class="codex-card-head">`
       + `<div><div class="codex-cmd">${escapeHtml(item.cmd)}</div><div class="codex-title">${escapeHtml(item.title)}</div></div>`
       + `<div class="codex-badges">${badges.join('')}</div>`
       + `</div>`
       + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldSymptom)}</strong> ${escapeHtml(item.symptom)}</p>`
-      + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldShelf)}</strong> ${escapeHtml(item.shelfEffect)}</p>`
+      + `<p class="codex-field"><strong>${escapeHtml(effectLabel)}</strong> ${escapeHtml(item.shelfEffect)}</p>`
       + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldAvoid)}</strong> ${escapeHtml(item.avoidWhen)}</p>`
       + (item.flavor ? `<p class="codex-flavor">${escapeHtml(item.flavor)}</p>` : '')
       + `<p class="codex-field codex-prompt-label"><strong>${escapeHtml(codex.labels.fieldPrompt)}</strong></p>`
       + `<pre class="codex-prompt">${escapeHtml(item.promptExample)}</pre>`;
 
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'ga-button codex-copy-btn';
-    copyBtn.textContent = `${codex.labels.copyCmdBtn}: ${item.cmd}`;
-    copyBtn.addEventListener('click', async () => {
-      soundEngine.playClick();
-      const ok = await copyToClipboard(item.cmd);
-      if (ok) {
-        copyBtn.textContent = t('copiedCmdBtn');
-      } else {
-        selectElementText(card.querySelector('.codex-prompt') || card.querySelector('.codex-cmd'));
-        copyBtn.textContent = t('copyFailedBtn');
-      }
-      setTimeout(() => { copyBtn.textContent = `${t('copyCmdBtn')}: ${item.cmd}`; }, 2200);
+    const copyBtn = buildCopySkillButton({
+      cmd: item.cmd,
+      promptExample: item.promptExample,
+      copiesExample: item.copiesExample,
+      fallbackElFn: () => card.querySelector('.codex-prompt') || card.querySelector('.codex-cmd'),
+      copyCmdLabel: codex.labels.copyCmdBtn,
+      copyExampleLabel: codex.labels.copyExampleBtn,
     });
     card.appendChild(copyBtn);
     ui.codexGrid.appendChild(card);
@@ -3385,20 +3552,11 @@ function renderTomorrowPlanInto(container, plan) {
       + `<p class="tp-rec-reason">${escapeHtml(rec.reason)}</p>`
       + `<p class="codex-field codex-prompt-label"><strong>${escapeHtml(t('codexFieldPrompt'))}</strong></p>`
       + `<pre class="codex-prompt">${escapeHtml(rec.promptExample)}</pre>`;
-    const cBtn = document.createElement('button');
-    cBtn.type = 'button';
-    cBtn.className = 'ga-button codex-copy-btn';
-    cBtn.textContent = `${t('copyCmdBtn')}: ${rec.cmd}`;
-    cBtn.addEventListener('click', async () => {
-      soundEngine.playClick();
-      const ok = await copyToClipboard(rec.cmd);
-      if (ok) {
-        cBtn.textContent = t('copiedCmdBtn');
-      } else {
-        selectElementText(rc.querySelector('.codex-prompt') || rc.querySelector('.tp-rec-cmd'));
-        cBtn.textContent = t('copyFailedBtn');
-      }
-      setTimeout(() => { cBtn.textContent = `${t('copyCmdBtn')}: ${rec.cmd}`; }, 2200);
+    const cBtn = buildCopySkillButton({
+      cmd: rec.cmd,
+      promptExample: rec.promptExample,
+      copiesExample: rec.copiesExample,
+      fallbackElFn: () => rc.querySelector('.codex-prompt') || rc.querySelector('.tp-rec-cmd'),
     });
     rc.appendChild(cBtn);
     recsWrap.appendChild(rc);
@@ -3697,7 +3855,7 @@ function syncDOM() {
     if (cap) {
       ui.missionCapricePill.classList.toggle('is-done', Boolean(mission.capriceDone));
       ui.missionCapricePill.textContent = `${mission.capriceDone ? '✓' : '★'} ${t('capricePillPrefix', { title: cap.title })}`;
-      ui.missionCapricePill.title = cap.desc;
+      ui.missionCapricePill.removeAttribute('title');
     }
   }
   if (mission.retroWindow) {
@@ -3712,10 +3870,10 @@ function syncDOM() {
     ui.missionTitle.textContent = mission.retroCleared
       ? t('retroLogHandHeading')
       : t('retroHandHeading');
-    const retroOfferCount = Math.max(2, (mission.retroChoices || []).length);
+    const retroOfferCount = (mission.retroChoices || []).length;
     ui.missionText.textContent = mission.retroCleared
       ? t('retroWindowTextCleared')
-      : t('retroWindowTextLive', { n: retroOfferCount });
+      : (retroOfferCount === 1 ? t('retroWindowTextLiveSingle') : t('retroWindowTextLive', { n: retroOfferCount || 2 }));
     ui.dailyModBanner.hidden = true;
     ui.dailyModBanner.innerHTML = '';
     ui.midEventBanner.hidden = true;
@@ -3791,6 +3949,13 @@ function syncDOM() {
   }
   for (const tr of (mission.trailEffects || [])) {
     notes.push(`<span class="note-pill trail-warn">⚡ ${escapeHtml(tr.label)}</span>`);
+  }
+  if (!mission.retroWindow) {
+    for (const comp of (mission.complications || [])) {
+      if (comp && comp.label) {
+        notes.push(`<span class="note-pill comp-warn" data-complication-id="${escapeHtml(comp.id || '')}">⚡ ${escapeHtml(comp.label)}</span>`);
+      }
+    }
   }
   if (notes.length > 0) {
     ui.missionNotes.hidden = false;
@@ -3994,16 +4159,38 @@ function syncDOM() {
     if (track && Array.isArray(track.steps) && track.steps.length) {
       ui.shelfTrack.hidden = false;
       ui.shelfTrack.setAttribute('aria-label', track.ariaLabel || '');
-      const stepsHtml = track.steps.map((stp, idx) => {
-        const sep = idx > 0 ? '<span class="shelf-track-sep" aria-hidden="true">→</span>' : '';
+      ui.shelfTrack.innerHTML = '';
+      const leadEl = document.createElement('span');
+      leadEl.className = 'shelf-track-lead';
+      leadEl.textContent = track.lead || '';
+      ui.shelfTrack.appendChild(leadEl);
+      const stepsWrap = document.createElement('div');
+      stepsWrap.className = 'shelf-track-steps';
+      track.steps.forEach((stp, idx) => {
+        if (idx > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'shelf-track-sep';
+          sep.setAttribute('aria-hidden', 'true');
+          sep.textContent = '→';
+          stepsWrap.appendChild(sep);
+        }
         const glyph = stp.done ? '✓' : '○';
-        return `${sep}<span class="shelf-track-step ${stp.done ? 'is-done' : 'is-pending'}" data-track-id="${escapeHtml(stp.id)}" title="${escapeHtml(`${stp.code} — ${stp.label}`)}">`
-          + `<span class="shelf-track-dot" aria-hidden="true">${glyph}</span>`
-          + `<span class="shelf-track-code">${escapeHtml(stp.code)}</span>`
-          + `</span>`;
-      }).join('');
-      ui.shelfTrack.innerHTML = `<span class="shelf-track-lead">${escapeHtml(track.lead || '')}</span>`
-        + `<div class="shelf-track-steps">${stepsHtml}</div>`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `shelf-track-step info-disclosure-btn ${stp.done ? 'is-done' : 'is-pending'}`;
+        btn.dataset.trackId = stp.id;
+        btn.setAttribute('aria-label', `${stp.code} — ${stp.label}`);
+        btn.setAttribute('aria-expanded', 'false');
+        btn.innerHTML = `<span class="shelf-track-dot" aria-hidden="true">${glyph}</span>`
+          + `<span class="shelf-track-code">${escapeHtml(stp.code)}</span>`;
+        bindDisclosureTrigger(
+          btn,
+          () => buildShelfTrackDisclosurePayload(stp),
+          { type: 'shelf-track', id: stp.id },
+        );
+        stepsWrap.appendChild(btn);
+      });
+      ui.shelfTrack.appendChild(stepsWrap);
     } else {
       ui.shelfTrack.hidden = true;
       ui.shelfTrack.innerHTML = '';
@@ -4014,7 +4201,8 @@ function syncDOM() {
 
   ui.shelfItems.innerHTML = '';
   if (!fileArtifacts.length) {
-    ui.shelfItems.innerHTML = `<div class="shelf-empty">${escapeHtml(t('shelfEmpty'))}</div>`;
+    const emptyKey = mission && mission.offRepo ? 'shelfEmptyOffRepo' : 'shelfEmpty';
+    ui.shelfItems.innerHTML = `<div class="shelf-empty">${escapeHtml(t(emptyKey))}</div>`;
   } else {
     for (const item of fileArtifacts) {
       const card = document.createElement('div');
@@ -4067,18 +4255,26 @@ function syncDOM() {
     ui.shelfChips.innerHTML = `<span class="retro-chips-empty">${escapeHtml(t('shelfChipsEmpty'))}</span>`;
   } else {
     for (const syn of synList) {
-      const pill = document.createElement('span');
-      pill.className = 'retro-chip-pill';
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'retro-chip-pill info-disclosure-btn';
+      pill.dataset.chipId = syn.id;
+      pill.setAttribute('aria-expanded', 'false');
       if (syn.rarity === 'rare') pill.classList.add('is-rare');
       if (syn.rarity === 'cursed') pill.classList.add('is-cursed');
       if (syn.triggeredThisStep) pill.classList.add('is-triggered');
       else if (syn.perStageUses > 0 && syn.usesLeft <= 0) pill.classList.add('is-spent');
-      pill.title = `${syn.name}: ${syn.effect}`;
-      const rareHtml = syn.rarity === 'cursed'
-        ? `<span class="syn-cursed-tag">${escapeHtml(t('synergyCursedBadge'))}</span>`
-        : (syn.rarity === 'rare' ? `<span class="syn-rare-tag">${escapeHtml(t('synergyRareBadge'))}</span>` : '');
+      const rareBadge = getRetroChipRarityBadge(syn.rarity);
+      const rareHtml = rareBadge
+        ? `<span class="${syn.rarity === 'cursed' ? 'syn-cursed-tag' : 'syn-rare-tag'}">${escapeHtml(rareBadge)}</span>`
+        : '';
       const usesHtml = syn.perStageUses > 0 ? `<span class="syn-uses-tag">${syn.usesLeft}/${syn.perStageUses}</span>` : '';
       pill.innerHTML = `★ ${escapeHtml(syn.name)}${rareHtml}${usesHtml}`;
+      bindDisclosureTrigger(
+        pill,
+        () => buildShelfChipDisclosurePayload(syn),
+        { type: 'shelf-chip', id: syn.id },
+      );
       ui.shelfChips.appendChild(pill);
     }
   }
@@ -4247,7 +4443,7 @@ function renderReviewChoiceModal(view) {
   if (!shouldShow) return;
 
   renderPortraitInto(ui.reviewChoicePortrait, pc.speaker || 'matt', pc.emotion || 'skeptic');
-  ui.reviewVectorPill.textContent = `/code-review [${pc.vector}]`;
+  ui.reviewVectorPill.textContent = `/code-review [${pc.vectorLabel || pc.vector}]`;
   ui.reviewChoiceTitle.textContent = pc.title || t('review_choice_default_title');
   ui.reviewChoiceText.textContent = pc.text || '';
 
@@ -4346,7 +4542,7 @@ function renderDeck(view) {
     if (activeDilemmas.length > 0) {
       ui.dilemmaBanner.hidden = false;
       ui.dilemmaBanner.textContent = `⚖ ${t('dilemmaLabel')}: ${activeDilemmas[0].title}`;
-      ui.dilemmaBanner.title = activeDilemmas[0].summary;
+      ui.dilemmaBanner.removeAttribute('title');
     } else {
       ui.dilemmaBanner.hidden = true;
     }
@@ -4577,7 +4773,10 @@ function renderDeck(view) {
 
       let subLabel = b.label || t(`act_${b.id}_ru`);
       if (mission.retroWindow && b.id === 'clear') {
-        subLabel = mission.retroCleared ? t('retroClearSkip') : t('retroClearToLog');
+        const retroCount = (mission.retroChoices || []).length;
+        subLabel = mission.retroCleared
+          ? t('retroClearSkip')
+          : (retroCount === 1 ? t('retroClearToLogSingle') : t('retroClearToLog', { n: retroCount || 2 }));
       } else if (b.tokenCost > 0) {
         subLabel = `${subLabel} (+${b.tokenCost}k)`;
       }
@@ -4749,6 +4948,7 @@ function renderEndModal(view) {
 
     const shareUrl = `${location.origin}${location.pathname}?mode=daily&date=${daily.dateStr}`;
     const shareText = buildDailyShareText(S, shareUrl, currentLocale);
+    const tgShareText = buildDailyShareText(S, '', currentLocale);
     ui.dailyShareBox.hidden = false;
     ui.dailyEndStreak.textContent = t('dailyEndStreak', {
       days: formatUnit(currentLocale, 'day', dailyHistory.streak),
@@ -4765,7 +4965,7 @@ function renderEndModal(view) {
     );
     ui.dailyShareTgBtn.hidden = !hasTgShare;
     ui.dailyShareTgBtn.textContent = t('dailyShareTgBtn');
-    ui.dailyShareTgBtn.dataset.shareText = shareText;
+    ui.dailyShareTgBtn.dataset.shareText = tgShareText;
     ui.dailyShareTgBtn.dataset.shareUrl = shareUrl;
 
     renderDebriefInto(ui.endDebrief, S, { useFullRunLog: true });
@@ -4797,19 +4997,24 @@ function renderEndModal(view) {
 
   if (run.active) {
     const daysDone = (run.completedNodes || []).length;
+    const otCleared = typeof run.overtimeCleared === 'number'
+      ? run.overtimeCleared
+      : ((run.mapDays || []).some((d) => d && (d.overtimeDay || 0) > 0)
+        ? (run.mapDays || []).filter((d) => d && d.completed && (d.overtimeDay || 0) > 0).length
+        : Math.max(0, daysDone - 5));
     const daysDoneFmt = formatUnit(currentLocale, 'day', daysDone);
     const bestDaysFmt = formatUnit(currentLocale, 'day', Math.max(daysDone, runRecord.bestDays));
     renderPortraitInto(ui.endPortrait, won ? 'matt' : (feedback.cause === 'tornado' ? 'bot' : 'matt'), won ? 'approve' : (feedback.cause === 'tornado' ? 'tornado' : 'skeptic'));
     ui.endSeal.textContent = won
-      ? (run.overtimeDay > 0 ? t('runEndSealOvertime', { days: daysDoneFmt.toUpperCase() }) : t('runEndSealWon'))
+      ? (otCleared > 0 ? t('runEndSealOvertime', { days: daysDoneFmt.toUpperCase() }) : t('runEndSealWon'))
       : t('runEndSealLost', { n: run.day });
     ui.endTitle.textContent = won ? t('runWonTitle') : t('runLostTitle');
     ui.endArchetype.hidden = false;
     ui.endArchetype.textContent = t('runEndArchetype', { seed: run.seed, days: bestDaysFmt });
 
     if (won) {
-      ui.endCause.textContent = run.overtimeDay > 0
-        ? t('runEndCauseOvertime', { days: formatUnit(currentLocale, 'day', run.overtimeDay) })
+      ui.endCause.textContent = otCleared > 0
+        ? t('runEndCauseOvertime', { days: formatUnit(currentLocale, 'day', otCleared) })
         : t('runEndCauseWon');
     } else {
       const causeMap = {
@@ -4824,8 +5029,8 @@ function renderEndModal(view) {
     const synNames = (synergies || []).map((s) => s.name);
     ui.endFacts.hidden = false;
     ui.endFacts.innerHTML = [
-      run.overtimeDay > 0
-        ? t('runEndFactNodesOt', { days: daysDoneFmt, ot: run.overtimeDay })
+      otCleared > 0
+        ? t('runEndFactNodesOt', { days: daysDoneFmt, ot: formatUnit(currentLocale, 'day', otCleared) })
         : t('runEndFactNodes', { days: daysDoneFmt }),
       synNames.length ? t('runEndFactSynergies', { list: synNames.join(', ') }) : t('runEndFactNoSynergies'),
       t('runEndFactRecord', { days: bestDaysFmt, seed: runRecord.bestSeed || run.seed }),
@@ -4891,7 +5096,9 @@ function renderEndModal(view) {
         (S.shelf && S.shelf.archDebtCleared) || (trail && trail.unresolvedDebt === 0)
           ? t('epilogueDebtYes')
           : t('epilogueDebtNo'),
-        t('epilogueChips', { chips: formatUnit(currentLocale, 'chip', chipsCount) }),
+        chipsCount > 0
+          ? t('epilogueChips', { chips: formatUnit(currentLocale, 'chip', chipsCount) })
+          : t('epilogueChipsZero'),
       ];
       ui.endFacts.hidden = false;
       ui.endFacts.innerHTML = facts.map((f) => `<li>${escapeHtml(f)}</li>`).join('');
@@ -5043,6 +5250,29 @@ for (const btn of getLocaleSwitchButtons()) {
 ui.pauseBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'pause' ? null : 'pause'); });
 ui.skipBtn.addEventListener('click', () => stepAction('wait'));
 
+if (ui.missionCapricePill) {
+  bindDisclosureTrigger(
+    ui.missionCapricePill,
+    () => {
+      if (!kernel.S) return null;
+      const res = resolveCustomDisclosureFromMeta({ type: 'caprice' }, getViewModel(kernel.S, currentLocale));
+      return res ? res.payload : null;
+    },
+    { type: 'caprice' },
+  );
+}
+if (ui.dilemmaBanner) {
+  bindDisclosureTrigger(
+    ui.dilemmaBanner,
+    () => {
+      if (!kernel.S) return null;
+      const res = resolveCustomDisclosureFromMeta({ type: 'dilemma' }, getViewModel(kernel.S, currentLocale));
+      return res ? res.payload : null;
+    },
+    { type: 'dilemma' },
+  );
+}
+
 ui.modesClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 ui.codexClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 ui.codexDoneBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
@@ -5114,7 +5344,8 @@ if (ui.endDuelBtn) {
     soundEngine.playClick();
     const view = getViewModel(kernel.S, currentLocale);
     const url = buildDuelUrl(view);
-    const ok = await copyToClipboard(url);
+    const shareText = buildDuelShareText(view, url, currentLocale);
+    const ok = await copyToClipboard(shareText);
     if (ok) unlockTrophy('duel_challenger');
     ui.endDuelBtn.textContent = ok ? t('duelChallengeCopied') : t('copyFailedBtn');
     setTimeout(() => { ui.endDuelBtn.textContent = t('duelChallengeBtn'); }, 2400);
@@ -5122,9 +5353,6 @@ if (ui.endDuelBtn) {
 }
 ui.menuComicsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('comics'); });
 ui.resetBtn.addEventListener('click', () => { soundEngine.playClick(); requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
-
-let resetAllArmed = false;
-let resetAllArmTimer = null;
 
 function syncResetAllBtn() {
   if (!ui.menuResetAllBtn) return;
@@ -5425,6 +5653,7 @@ window.addEventListener('keydown', (e) => {
     if (pendingRetroReplaceChoice) { pendingRetroReplaceChoice = null; syncDOM(); return; }
     if (activeModal === 'confirm') pendingConfirm = null;
     if (activeModal !== null) { setModal(null); return; }
+    if (infoPinned && !ui.cardInfo.hidden) { hideCardInfo(); return; }
     if (G.status() === 'playing') { setModal('pause'); return; }
     return;
   }

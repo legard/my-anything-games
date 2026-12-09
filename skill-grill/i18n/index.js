@@ -17,6 +17,10 @@ export function normalizeLocale(code) {
   return null;
 }
 
+export function ensureLocale(locale) {
+  return normalizeLocale(locale) || DEFAULT_LOCALE;
+}
+
 function mapLanguageTag(tag) {
   if (typeof tag !== 'string') return null;
   const primary = tag.trim().toLowerCase().split(/[-_]/)[0];
@@ -147,15 +151,17 @@ export function onLocaleRegistered(listener) {
 }
 
 export function hasLocalePack(locale) {
-  const norm = normalizeLocale(locale) || DEFAULT_LOCALE;
+  const norm = ensureLocale(locale);
   return PACKS.has(norm);
 }
 
 export function getLocalePack(locale = DEFAULT_LOCALE) {
-  const norm = normalizeLocale(locale) || DEFAULT_LOCALE;
+  const norm = ensureLocale(locale);
   if (PACKS.has(norm)) return PACKS.get(norm);
-  if (PACKS.has('ru')) return PACKS.get('ru');
-  if (PACKS.has('en')) return PACKS.get('en');
+  if (PACKS.has(DEFAULT_LOCALE)) return PACKS.get(DEFAULT_LOCALE);
+  for (const loc of SUPPORTED_LOCALES) {
+    if (PACKS.has(loc)) return PACKS.get(loc);
+  }
   return {};
 }
 
@@ -177,7 +183,7 @@ function lookupRaw(pack, key) {
 }
 
 export function getLocaleEntry(locale, key) {
-  const norm = normalizeLocale(locale) || DEFAULT_LOCALE;
+  const norm = ensureLocale(locale);
   const primary = PACKS.get(norm);
   const direct = lookupRaw(primary, key);
   if (direct !== undefined) return direct;
@@ -189,11 +195,11 @@ export function t(locale, key, params = {}) {
   const raw = getLocaleEntry(locale, key);
   if (typeof raw !== 'string') return String(key);
   if (!params || typeof params !== 'object') return raw;
-  return raw.replace(/\{(\w+)\}/g, (_, k) => (params[k] !== undefined ? String(params[k]) : ''));
+  return raw.replace(/\{(\w+)\}/g, (match, k) => (params[k] !== undefined ? String(params[k]) : match));
 }
 
 export async function loadLocale(locale, { baseUrl = 'i18n', fetcher, force = false } = {}) {
-  const norm = normalizeLocale(locale) || DEFAULT_LOCALE;
+  const norm = ensureLocale(locale);
   if (!force && PACKS.has(norm)) return PACKS.get(norm);
   if (!force && IN_FLIGHT.has(norm)) return IN_FLIGHT.get(norm);
 
@@ -240,6 +246,7 @@ export default {
   SUPPORTED_LOCALES,
   DEFAULT_LOCALE,
   normalizeLocale,
+  ensureLocale,
   resolveLocale,
   saveLocalePreference,
   registerLocale,

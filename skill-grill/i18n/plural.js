@@ -1,6 +1,8 @@
 // Bilingual (RU + EN) pluralization, numeric, and date formatters for «Скилл-Гриль» (Skill Grill).
 // Pure ES module, zero DOM dependencies — works identically in browser and Node.
 
+import { DEFAULT_LOCALE } from './index.js';
+
 export const NBSP = '\u00A0';
 export const MINUS = '\u2212';
 
@@ -140,16 +142,16 @@ export function formatDate(locale, value, options) {
   return new Intl.DateTimeFormat(tag, fmtOpts).format(date);
 }
 
-export const formatHours = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'hour', n, opts);
-export const formatTickets = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'ticket', n, opts);
-export const formatMistakes = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'mistake', n, opts);
-export const formatBlocks = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'block', n, opts);
-export const formatChips = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'chip', n, opts);
-export const formatStages = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'stage', n, opts);
-export const formatBranches = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'branch', n, opts);
-export const formatDays = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'day', n, opts);
-export const formatMoves = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'move', n, opts);
-export const formatSessions = (n, opts = {}) => formatUnit(opts.locale || 'ru', 'session', n, opts);
+export const formatHours = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'hour', n, opts);
+export const formatTickets = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'ticket', n, opts);
+export const formatMistakes = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'mistake', n, opts);
+export const formatBlocks = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'block', n, opts);
+export const formatChips = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'chip', n, opts);
+export const formatStages = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'stage', n, opts);
+export const formatBranches = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'branch', n, opts);
+export const formatDays = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'day', n, opts);
+export const formatMoves = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'move', n, opts);
+export const formatSessions = (n, opts = {}) => formatUnit(opts.locale || DEFAULT_LOCALE, 'session', n, opts);
 
 export function formatTokens(k, { signed = false } = {}) {
   const num = Math.round(Number(k) || 0);

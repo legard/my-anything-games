@@ -2,7 +2,7 @@
 // Synchronized with design/levels.json, design/narrative.md, and design/art.md.
 // Pure deterministic ES module (no DOM). Works in both browser and Node.
 
-import { t as i18nT, getLocaleEntry } from './i18n/index.js';
+import { DEFAULT_LOCALE, ensureLocale, t as i18nT, getLocaleEntry } from './i18n/index.js';
 
 export const DOMAINS = {
   payments: { id: 'payments', label: 'Платежи' },
@@ -181,7 +181,7 @@ export const EPILOGUE_TEAM_FATES = {
   night_sprinter: [
     { speaker: 'lena', text: 'Демо-слайды взлетели раньше срока — теперь просит ещё две фичи на вторник.' },
     { speaker: 'denis', text: 'Празднует скорость в баре, пока мелкий долг копится до понедельника.' },
-    { speaker: 'bot', text: 'Прогрел субагентов до красна, но выдержал жёлтую зону без единого срыва.' },
+    { speaker: 'bot', text: 'Прогрел субагентов докрасна, но выдержал Зону риска без единого срыва.' },
     { speaker: 'matt', text: 'Записал тайминги в eval_run_01 — на скорости твой рефлекс ещё проверят…' },
   ],
   adrenaline_firefighter: [
@@ -227,7 +227,7 @@ export const PERSONAS = [
     unlockedByDefault: true,
     unlockHint: 'Открыт со старта',
     bonus: '+3 ч каждый день и стартовый чип «Веер /implement-spec».',
-    tradeoff: 'Старт на 75% HP и активный налог техдолга +6k.',
+    tradeoff: 'Старт на 75% Здоровья репо и активный налог техдолга +6k.',
     retroSlots: 4,
     retroOptions: 2,
     hoursDelta: 3,
@@ -239,14 +239,14 @@ export const PERSONAS = [
   },
   {
     id: 'matt',
-    name: 'Мэтт · Строгий',
+    name: 'Мэтт · Анти-слоп',
     role: 'Чистый дизайн',
     speaker: 'matt',
     emotion: 'explain',
     unlockedByDefault: false,
     unlockTrophy: 'zen_master',
     unlockHint: 'Открой за победу в Кампании или трофей «Дзен-мастер»',
-    bonus: 'Старт с GLOSSARY.md (ADR 1, −25% токенов) и чипом «Двойной /code-review».',
+    bonus: 'Старт с GLOSSARY.md и записью ADR (−25% токенов) и чипом «Двойной /code-review».',
     tradeoff: '−2 ч бюджета на каждом дне — ноль права на лишние круги.',
     retroSlots: 4,
     retroOptions: 2,
@@ -266,8 +266,8 @@ export const PERSONAS = [
     unlockedByDefault: false,
     unlockTrophy: 'run_winner',
     unlockHint: 'Открой за победу в Свободном забеге или 3 дня Гриля',
-    bonus: '5 слотов Полки и выбор из 3 чипов в /retro.',
-    tradeoff: 'Проклятия на этапах прилетают вдвое чаще.',
+    bonus: '5 слотов чипов /retro на Полке и выбор из 3 чипов в /retro.',
+    tradeoff: 'ЧП на этапе прилетают вдвое чаще.',
     retroSlots: 5,
     retroOptions: 3,
     hoursDelta: 0,
@@ -283,11 +283,11 @@ export const DENIS_HACKS = [
   {
     id: 'hack_ts_ignore',
     cmd: '// @ts-ignore',
-    title: 'Заткнуть баг или ревью',
+    title: 'Заткнуть баг или блок шума',
     costText: '0 ч · 0k сейчас',
     bombLabel: 'Бомба Дениса: @ts-ignore (+15% ревью)',
-    bombDesc: 'Мгновенно закрывает баг или снимает шум, но вешает +15% риска ревью до конца недели.',
-    bark: 'Денис: «Типы подождут до понедельника!»',
+    bombDesc: 'Мгновенно закрывает баг или снимает блок шума, но вешает +15% риска ревью на весь забег.',
+    bark: 'Типы подождут до понедельника!',
   },
   {
     id: 'hack_copypaste',
@@ -296,7 +296,7 @@ export const DENIS_HACKS = [
     costText: '0 ч · 0k сейчас',
     bombLabel: 'Бомба Дениса: копипаст (+20k старта)',
     bombDesc: 'Мгновенно закрывает чужой API / анкету / OAuth, но добавит +20k шума в старт следующих этапов.',
-    bark: 'Денис: «Работает на моём ноуте!»',
+    bark: 'Работает на моём ноуте!',
   },
   {
     id: 'hack_make_pretty',
@@ -305,7 +305,7 @@ export const DENIS_HACKS = [
     costText: '1 ч · +8k сейчас',
     bombLabel: 'Бомба Дениса: мутный промпт (жаргон)',
     bombDesc: 'Мгновенно заменяет прожарку и спеку, но Бот сорвётся в жаргон на следующих этапах.',
-    bark: 'Денис: «Зачем гриль? И так ясно!»',
+    bark: 'Зачем гриль? И так ясно!',
   },
 ];
 
@@ -313,25 +313,25 @@ export const LENA_CAPRICES = [
   {
     id: 'no_compact',
     title: 'Без /compact',
-    desc: 'Закрой этап, ни разу не нажав /compact (+220 очков).',
+    desc: 'Закрой этап без /compact: +220 очков и +1 вариант чипа в /retro (3 вместо 2).',
     bonusScore: 220,
   },
   {
     id: 'spare_4h',
     title: 'Запас ≥ 4 ч',
-    desc: 'Финишируй с запасом минимум 4 часа (+240 очков).',
+    desc: 'Финишируй с запасом от 4 часов: +240 очков и +1 вариант чипа в /retro (3 вместо 2).',
     bonusScore: 240,
   },
   {
     id: 'clean_smart',
     title: 'Чистая Умная зона',
-    desc: 'Не выходи за порог Умной зоны весь этап (+260 очков).',
+    desc: 'Не выходи из Умной зоны весь этап: +260 очков и +1 вариант чипа в /retro (3 вместо 2).',
     bonusScore: 260,
   },
   {
     id: 'zero_mistakes',
     title: 'Ни одной осечки',
-    desc: 'Пройди этап с 0 ошибок и 0 торнадо (+220 очков).',
+    desc: 'Пройди этап с 0 ошибок и 0 торнадо: +220 очков и +1 вариант чипа в /retro (3 вместо 2).',
     bonusScore: 220,
   },
 ];
@@ -341,8 +341,8 @@ export const TROPHIES = [
     id: 'zen_master',
     icon: '🧘',
     title: 'Дзен-мастер',
-    desc: 'Пройти Кампанию с 0 Торнадо (или закрыть все 10 этапов).',
-    reward: 'Открывает Персону «Мэтт · Строгий»',
+    desc: 'Пройти все 10 этапов Кампании с 0 Тактических торнадо.',
+    reward: 'Открывает Персону «Мэтт · Анти-слоп»',
   },
   {
     id: 'run_winner',
@@ -361,7 +361,7 @@ export const TROPHIES = [
   {
     id: 'survived_vibecode',
     icon: '🎲',
-    title: 'Выжил после Вайбкода*',
+    title: 'Победа после Вайбкода*',
     desc: 'Нажать кнопку-ловушку «Вайбкод на удачу*» на боссе и всё равно победить.',
     reward: 'Открывает Золотой скин Бота ✨',
   },
@@ -376,15 +376,15 @@ export const TROPHIES = [
     id: 'on_the_edge',
     icon: '⚡',
     title: 'На тоненького',
-    desc: 'Сделать 3 чистые сборки из Жёлтой зоны риска без срыва.',
-    reward: 'Значок «Сталь на жёлтой»',
+    desc: 'Сделать 3 чистые сборки из Зоны риска без возврата и срыва.',
+    reward: 'Титул «Сталь в Зоне риска» на Доске трофеев',
   },
   {
     id: 's_rank',
     icon: '🏆',
     title: 'S-класс релиза',
     desc: 'Получить итоговый ранг S в Кампании, Забеге или Гриле дня.',
-    reward: 'Золотой штамп S на PNG-карточке',
+    reward: 'Титул «S-класс релиза» на Доске трофеев',
   },
   {
     id: 'king_duct_tape',
@@ -398,28 +398,28 @@ export const TROPHIES = [
     icon: '🌙',
     title: 'Понедельник №2',
     desc: 'Добраться до Дня 8+ в режиме Овертайм.',
-    reward: 'Отметка ветерана петли времени',
+    reward: 'Титул «Ветеран петли времени» на Доске трофеев',
   },
   {
     id: 'no_badges_clear',
     icon: '🕶️',
     title: 'Чистый прогон',
-    desc: 'Пройти Кампанию или Босса в режиме «Без подсказок».',
-    reward: 'Штамп Red-Team в профиле',
+    desc: 'Пройти Кампанию или Тёмного Мэтта с опцией «Без ярлыков с Акта 1».',
+    reward: 'Титул «Чистый прогон» на Доске трофеев',
   },
   {
     id: 'architect_pure',
     icon: '🏛️',
     title: 'Глубокие модули',
     desc: 'Открыть финал «Архитектор чистого репо».',
-    reward: 'Память о чистом репо',
+    reward: 'Титул «Архитектор чистого репо» на Доске трофеев',
   },
   {
     id: 'duel_challenger',
     icon: '⚔️',
     title: 'Дуэлянт чата',
     desc: 'Поделиться карточкой или принять вызов коллеги по ссылке.',
-    reward: 'Боевой флаг в Telegram',
+    reward: 'Титул «Дуэлянт чата» на Доске трофеев',
   },
 ];
 
@@ -721,7 +721,7 @@ export const SCENARIO_POOL = [
     title: 'Очередь тикетов на возвраты',
     speaker: 'denis',
     emotion: 'cocky',
-    missionText: 'Поддержка накидала тикетов про возвраты без логов и шагов. Жми /implement на первый попавшийся!',
+    missionText: 'Поддержка накидала тикетов про возвраты без логов и шагов. Может, просто нажмём /implement наугад?',
     bark: 'Разберёмся по ходу в проде!',
     stackBlocks: [
       { kind: 'logs', label: 'Тикеты поддержки без шагов', tokensK: 16, noise: true, jargon: false },
@@ -738,7 +738,7 @@ export const SCENARIO_POOL = [
     title: 'Плавающий сбой вебхуков',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: 'Вебхук падает раз в пять отправок, но локально всё зелёное. Поймай Red-цикл и закрой фикс в одном окне!',
+    missionText: 'Вебхук падает раз в пять отправок, но локально всё зелёное. Поймай падающий тест и закрой фикс в одном окне!',
     bark: 'Локально работает, в проде падает!',
     stackBlocks: [
       { kind: 'logs', label: 'Обрывки логов вебхуков', tokensK: 56, noise: true, jargon: false },
@@ -782,10 +782,10 @@ export const SCENARIO_POOL = [
     id: 'cart-oneclick-ui',
     archetype: 'prototype_and_risk_zone',
     domain: 'cart',
-    title: 'Выдвижная корзина и стейт скидок',
+    title: 'Выдвижная корзина и логика скидок',
     speaker: 'lena',
     emotion: 'skeptic',
-    missionText: 'Неясно, как поведёт себя выдвижная корзина при смене купона, а Стек уже почти жёлтый. Пощупай в макете!',
+    missionText: 'Неясно, как поведёт себя выдвижная корзина при смене купона, а Стек у Зоны риска. Пощупай в макете!',
     bark: 'Надо пощупать живой макет!',
     stackBlocks: [
       { kind: 'logs', label: 'Заметки созвона по UI', tokensK: 48, noise: true, jargon: false },
@@ -801,12 +801,12 @@ export const SCENARIO_POOL = [
     title: 'Конструктор фильтров дашборда',
     speaker: 'lena',
     emotion: 'pitch',
-    missionText: 'Логика вложенных фильтров путает команду, а окно набито хвостами. Уведи проверку на выбросную ветку.',
-    bark: 'Проверь логику на выбросной ветке!',
+    missionText: 'Логика вложенных фильтров путает команду, а окно набито хвостами. Уведи проверку на черновую ветку.',
+    bark: 'Проверь логику на черновой ветке!',
     stackBlocks: [
       { kind: 'logs', label: 'Скриншоты старого дашборда', tokensK: 48, noise: true, jargon: false },
       { kind: 'logs', label: 'История споров в треде', tokensK: 24, noise: true, jargon: false },
-      { kind: 'task', label: 'Стейт-машина фильтров', tokensK: 24, noise: false, jargon: false },
+      { kind: 'task', label: 'Состояния фильтров', tokensK: 24, noise: false, jargon: false },
     ],
     denisDecoy: 'triage-own-tickets',
   },
@@ -820,9 +820,9 @@ export const SCENARIO_POOL = [
     missionText: 'Экран сплит-оплаты и статусы возврата пока в тумане, а в Стеке тесно. Сначала проверь идею в песочнице.',
     bark: 'Сначала макет, потом спека!',
     stackBlocks: [
-      { kind: 'logs', label: 'Черновик флоу сплита', tokensK: 48, noise: true, jargon: false },
+      { kind: 'logs', label: 'Черновик сценария сплита', tokensK: 48, noise: true, jargon: false },
       { kind: 'logs', label: 'Логи тестовых чеков', tokensK: 24, noise: true, jargon: false },
-      { kind: 'task', label: 'Стейт частичной оплаты', tokensK: 24, noise: false, jargon: false },
+      { kind: 'task', label: 'Логика частичной оплаты', tokensK: 24, noise: false, jargon: false },
     ],
     denisDecoy: null,
   },
@@ -835,8 +835,8 @@ export const SCENARIO_POOL = [
     title: 'API 3-D Secure v3 и жаргон Бота',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: '«Поднял полиморфный фасад-агрегатор для 3DS…» Стоп, я запутался в словах и не знаю новый API шлюза!',
-    bark: 'Полиморфный фасад… и API чужой!',
+    missionText: '«Развернул асинхронный оркестратор 3DS-контекста…» Стоп, я запутался в словах и не знаю новый API шлюза!',
+    bark: 'Оркестратор-контекст… и API чужой!',
     stackBlocks: [
       { kind: 'logs', label: 'История прошлого спринта', tokensK: 48, noise: true, jargon: false },
       { kind: 'jargon', label: 'Жаргонный отчёт Бота', tokensK: 32, noise: true, jargon: true },
@@ -885,7 +885,7 @@ export const SCENARIO_POOL = [
     speaker: 'lena',
     emotion: 'pitch',
     missionText: 'Кода нет — это питч для совета. Переведи жаргон про EBITDA, разведай рынок и прожарь план без репо.',
-    bark: 'Кода нет — сними жаргон, рынок и питч!',
+    bark: 'Кода нет — убери жаргон, изучи рынок и питч!',
     stackBlocks: [
       { kind: 'logs', label: 'Черновик слайдов и тезисов', tokensK: 30, noise: true, jargon: false },
       { kind: 'jargon', label: 'Жаргон про EBITDA и синергию', tokensK: 28, noise: true, jargon: true },
@@ -934,7 +934,7 @@ export const SCENARIO_POOL = [
     title: 'Лапша расчёта скидок',
     speaker: 'matt',
     emotion: 'explain',
-    missionText: 'Правила скидок размазаны по шести файлам. Либо платишь налогом токенов всю неделю, либо чистишь шов.',
+    missionText: 'Правила скидок размазаны по шести файлам. Либо платишь налогом токенов всю неделю, либо упрощаешь стык.',
     bark: 'Обзор — это карта, не лечение.',
     stackBlocks: [
       { kind: 'logs', label: 'Шесть пересекающихся утилит', tokensK: 24, noise: true, jargon: false },
@@ -996,7 +996,7 @@ export const SCENARIO_POOL = [
     title: 'Разделение тенантов и SSO',
     speaker: 'matt',
     emotion: 'explain',
-    missionText: 'Тут пункт назначения — не спека, а правка на месте. Разбери обе развилки через карту, по одной на /clear.',
+    missionText: 'После карты спека не нужна — сразу в /implement. Разбери обе развилки, по одной на /clear.',
     bark: 'Не каждая карта ведёт в спеку.',
     wayfinder: {
       destination: 'inplace',
@@ -1020,7 +1020,7 @@ export const SCENARIO_POOL = [
     title: 'Спор по метрикам и ключи OAuth',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: 'Упёрся в две стены: продакт не утвердил формулу оттока, а секреты OAuth в консоли выдают только человеку.',
+    missionText: 'Две стены: нет формулы оттока от продакта и секретов OAuth. Закрой обе и проведи /grill-with-docs.',
     bark: 'Тут нужен человек и ответы коллег!',
     stackBlocks: [
       { kind: 'logs', label: 'Ошибки 401 без client_secret', tokensK: 30, noise: true, jargon: false },
@@ -1036,7 +1036,7 @@ export const SCENARIO_POOL = [
     speaker: 'lena',
     emotion: 'skeptic',
     missionText: 'Партнёр не подтвердил лимит ретраев, а ключ вебхука лежит в закрытом хранилище. Собери оба ответа чисто.',
-    bark: 'Без ключей и SLA деплой встанет!',
+    bark: 'Без ключей и лимитов деплой встанет!',
     stackBlocks: [
       { kind: 'logs', label: 'Лог ручной настройки CI', tokensK: 30, noise: true, jargon: false },
       { kind: 'task', label: 'Прод-подписка на вебхуки', tokensK: 28, noise: false, jargon: false },
@@ -1047,10 +1047,10 @@ export const SCENARIO_POOL = [
     id: 'pay-kyc-wall',
     archetype: 'human_blockers',
     domain: 'payments',
-    title: 'Пороги KYC и сертификат мерчанта',
+    title: 'Лимиты проверки и сертификат мерчанта',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: 'Финмониторинг молчит по лимитам, а сертификат мерчанта Бот сам не скачает. Закрой обе стены в любом порядке.',
+    missionText: 'Лимиты ждут анкеты, сертификат — ручного шага. Закрой обе стены и проведи /grill-with-docs.',
     bark: 'Сертификат выдают только вручную!',
     stackBlocks: [
       { kind: 'logs', label: 'Тред с финмониторингом', tokensK: 30, noise: true, jargon: false },
@@ -1067,7 +1067,7 @@ export const SCENARIO_POOL = [
     title: 'Пакет тикетов в ночную смену',
     speaker: 'matt',
     emotion: 'calm',
-    missionText: 'Предрелизный пакет в интеграционную ветку: в Стеке жаргон и теснота. Выбирай — поштучно или веером субагентов!',
+    missionText: 'В Стеке жаргон и теснота: сними туман, собери дневной план на Полку и выбери темп Ночной смены!',
     bark: 'Днём — спека, ночью — чистая сборка.',
     stackBlocks: [
       { kind: 'logs', label: 'Хвост дневных логов', tokensK: 48, noise: true, jargon: false },
@@ -1083,7 +1083,7 @@ export const SCENARIO_POOL = [
     title: 'Ночная сборка скидок и доставки',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'Два связанных среза корзины нужно собрать к утру. Бот сыплет заумью — проясни и реши, как гнать ночную смену.',
+    missionText: 'Два среза корзины к утру: разбери жаргон, собери дневной план на Полку и выбери темп Ночной смены.',
     bark: 'До релиза осталась одна смена!',
     stackBlocks: [
       { kind: 'logs', label: 'Логи расчёта доставки', tokensK: 48, noise: true, jargon: false },
@@ -1140,7 +1140,7 @@ export const SCENARIO_POOL = [
     title: 'Чёрная пятница: новый чекаут',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'В полночь распродажа! В стеке жаргон, внешний расчёт доставки, ключи, вопросы и карта развилок. Собери PR!',
+    missionText: 'В полночь распродажа! Жаргон, чужой API доставки, ответы коллег, макет, ключи и карта развилок. Собери PR!',
     bark: 'До распродажи считаные часы!',
     wayfinder: {
       destination: 'spec',
@@ -1163,7 +1163,7 @@ export const SCENARIO_POOL = [
     title: 'Публичная платформа вебхуков 2.0',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'Партнёры ждут платформу вебхуков к вечеру. Тут весь набор угроз недели — проведи Бота до PR без срывов!',
+    missionText: 'Вебхуки 2.0 к вечеру! Жаргон, чужой API, ответы партнёров, макет, ключи и карта развилок — доведи до PR!',
     bark: 'Весь релиз недели на кону!',
     wayfinder: {
       destination: 'spec',
@@ -1189,7 +1189,7 @@ export const SCENARIO_POOL = [
     title: 'Двойное списание на ретрае шлюза',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'При таймауте чек списывается дважды, но локально тихо. Поймай Red-цикл и закрой баг тестом в одном окне!',
+    missionText: 'При таймауте чек списывается дважды, но локально тихо. Поймай падающий тест и закрой баг в одном окне!',
     bark: 'Клиенты ловят двойное списание!',
     stackBlocks: [
       { kind: 'logs', label: 'Трейсы повторных платежей', tokensK: 36, noise: true, jargon: false },
@@ -1224,7 +1224,7 @@ export const SCENARIO_POOL = [
     missionText: 'Ровно в полночь витрина теряет 12% покупок. Поймай сбой по часовому поясу и закрой регрессией без /clear!',
     bark: 'Полночь съедает выручку в отчёте!',
     stackBlocks: [
-      { kind: 'logs', label: 'Логи ночного крона ETL', tokensK: 34, noise: true, jargon: false },
+      { kind: 'logs', label: 'Логи ночной выгрузки данных', tokensK: 34, noise: true, jargon: false },
       { kind: 'task', label: 'Сбой окна дат в аналитике', tokensK: 28, noise: false, jargon: false },
     ],
     denisDecoy: null,
@@ -1258,7 +1258,7 @@ export const SCENARIO_POOL = [
     bark: 'Один чистый шов дешевле пяти костылей.',
     stackBlocks: [
       { kind: 'logs', label: 'Пять копий логики ретраев', tokensK: 26, noise: true, jargon: false },
-      { kind: 'task', label: 'Экспоненциальный бэкофф', tokensK: 22, noise: false, jargon: false },
+      { kind: 'task', label: 'Нарастающие паузы повторов', tokensK: 22, noise: false, jargon: false },
     ],
     archCandidateTitle: 'Единый планировщик ретраев',
     denisDecoy: null,
@@ -1311,7 +1311,7 @@ export const SCENARIO_POOL = [
     title: 'Федерация очередей по регионам',
     speaker: 'matt',
     emotion: 'explain',
-    missionText: 'Вебхуки регионов упёрлись в две развилки маршрута. Тут правка на месте — закрой карту по одной развилке.',
+    missionText: 'У вебхуков регионов две развилки маршрута. Спека не нужна — разбери карту по одной развилке.',
     bark: 'Карта на Полке, по развилке за /clear.',
     wayfinder: {
       destination: 'inplace',
@@ -1339,7 +1339,7 @@ export const SCENARIO_POOL = [
     stackBlocks: [
       { kind: 'logs', label: 'Заметки поддержки по входу', tokensK: 46, noise: true, jargon: false },
       { kind: 'logs', label: 'Черновик экранов восстановления', tokensK: 24, noise: true, jargon: false },
-      { kind: 'task', label: 'Флоу резервных кодов passkey', tokensK: 24, noise: false, jargon: false },
+      { kind: 'task', label: 'Сценарий резервных кодов passkey', tokensK: 24, noise: false, jargon: false },
     ],
     denisDecoy: 'triage-own-tickets',
   },
@@ -1351,12 +1351,12 @@ export const SCENARIO_POOL = [
     title: 'Мастер предпросмотра миграции',
     speaker: 'lena',
     emotion: 'pitch',
-    missionText: 'Стейт-логика сухого прогона миграции путает команду. Проверь модель состояний на выбросной ветке до спеки.',
-    bark: 'Сначала проверь стейт на макете!',
+    missionText: 'Логика сухого прогона миграции путает команду. Проверь модель состояний на черновой ветке до спеки.',
+    bark: 'Сначала проверь состояния на макете!',
     stackBlocks: [
       { kind: 'logs', label: 'Логи прошлых откатов БД', tokensK: 44, noise: true, jargon: false },
       { kind: 'logs', label: 'Схема статусов миграции', tokensK: 24, noise: true, jargon: false },
-      { kind: 'task', label: 'Стейт предпросмотра DDL', tokensK: 24, noise: false, jargon: false },
+      { kind: 'task', label: 'Экран предпросмотра миграции', tokensK: 24, noise: false, jargon: false },
     ],
     denisDecoy: null,
   },
@@ -1368,7 +1368,7 @@ export const SCENARIO_POOL = [
     title: 'Корпоративный OIDC и жаргон Бота',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: '«Инкапсулирую федерированный PKCE-контур с интроспекцией…» Бот путается в словах и не знает новый OIDC-шлюз!',
+    missionText: '«Инкапсулирую федерированный шлюз с интроспекцией…» Стой, я запутался в словах и не знаю новый OIDC-API!',
     bark: 'PKCE-контур… и доки в Стеке нет!',
     stackBlocks: [
       { kind: 'logs', label: 'История корпоративных логинов', tokensK: 44, noise: true, jargon: false },
@@ -1382,11 +1382,11 @@ export const SCENARIO_POOL = [
     archetype: 'research_and_jargon',
     domain: 'db_migration',
     rare: true,
-    title: 'Поток CDC из Postgres и заумь',
+    title: 'Поток репликации Postgres и заумь',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: '«Синхронизирую идемпотентный WAL-консьюмер поверх слота…» Переведи блок и вынеси разведку CDC-протокола в фон!',
-    bark: 'WAL-слот в тумане — нужна разведка!',
+    missionText: '«Синхронизирую идемпотентный WAL-консьюмер поверх слота…» Переведи блок и вынеси разведку протокола в фон!',
+    bark: 'Репликация БД в тумане — нужна разведка!',
     stackBlocks: [
       { kind: 'logs', label: 'Дамп логической репликации', tokensK: 44, noise: true, jargon: false },
       { kind: 'jargon', label: 'Птичий язык про WAL-консьюмер', tokensK: 30, noise: true, jargon: true },
@@ -1402,7 +1402,7 @@ export const SCENARIO_POOL = [
     title: 'Пятничный переезд на единый SSO',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'Переводим все сервисы на единый вход! Жаргон, чужой OIDC, ИБ, макет, ключи и карта развилок — доведи до PR!',
+    missionText: 'Единый SSO для всех сервисов! Жаргон, чужой OIDC, ответы ИБ, макет, ключи и карта развилок — доведи до PR!',
     bark: 'Весь вход компании висит на этом PR!',
     wayfinder: {
       destination: 'spec',
@@ -1426,7 +1426,7 @@ export const SCENARIO_POOL = [
     title: 'Пятничный сплит главной базы',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'Делим главную БД без простоя! Тут жаргон, новый CDC-драйвер, юристы, макет, секреты и карта — доведи до PR!',
+    missionText: 'Сплит главной БД! Жаргон, новый CDC-драйвер, ответы юристов, макет, секреты и карта развилок — доведи до PR!',
     bark: 'Пятница на максимуме — без торнадо!',
     wayfinder: {
       destination: 'spec',
@@ -1566,37 +1566,37 @@ export const RUN_NODE_TYPES = {
 export const MID_STAGE_EVENTS = {
   oauth_wall: {
     id: 'oauth_wall',
-    title: 'Проклятие! Провайдер сбросил OAuth',
+    title: 'ЧП на этапе! Провайдер сбросил OAuth',
     speaker: 'bot',
     emotion: 'strained',
     text: 'OAuth-консоль не пускает роботов — только людей с капчей и грустными глазами. Запусти /wizard!',
-    bark: 'Проклятие OAuth — спасай /wizard!',
+    bark: 'ЧП с OAuth — спасай /wizard!',
   },
   jargon_burst: {
     id: 'jargon_burst',
-    title: 'Проклятие! Жаргонная буря',
+    title: 'ЧП на этапе! Жаргонная буря',
     speaker: 'bot',
     emotion: 'strained',
-    text: 'В жёлтой зоне выучил «синергетический фасад-гидратор»… Переведи на человеческий через /wait-what!',
+    text: 'Вы абсолютно правы! Уже поднял «адаптер-синглтон»… Стой — переведи меня через /wait-what!',
     bark: 'Нахватался зауми — жми /wait-what!',
   },
   review_defect_standards: {
     id: 'review_defect',
     vector: 'Standards',
-    title: 'Бродячая тварь: Комментарий на PR в 17:58',
+    title: 'Замечание /code-review [Стандарты]',
     speaker: 'matt',
     emotion: 'skeptic',
-    text: 'Ревью [Standards] нашло разнобой имён и контрактов. Потратишь час на фикс или пушишь с уроном репо?',
-    bark: 'В 17:58 прилетел ревью — чиним?',
+    text: 'Ревью [Стандарты] нашло разнобой имён и контрактов. Потратишь час на фикс или пушишь с уроном репо?',
+    bark: 'На ревью всплыл разнобой — чиним?',
   },
   review_defect_spec: {
     id: 'review_defect',
     vector: 'Spec',
-    title: 'Бродячая тварь: Edge Case в 17:58',
+    title: 'Замечание /code-review [Спека]',
     speaker: 'matt',
     emotion: 'skeptic',
-    text: 'Ревью [Spec] поймало забытый крайний случай в мутном окне. Фикс за час или пуш с уроном репо?',
-    bark: 'Дыра в спеке в 17:58 — рискнём?',
+    text: 'Ревью [Спека] поймало забытый крайний случай в PR. Фикс за час или пуш с уроном репо?',
+    bark: 'На ревью нашли дыру в спеке — чиним?',
   },
 };
 
@@ -1622,8 +1622,8 @@ export function getRunDayDescriptor(day, overtimeDay = 0, { isBoss = false } = {
   return { key: 'runDay_generic', params: { day } };
 }
 
-export function getOvertimeDayLabel(day, overtimeDay, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function getOvertimeDayLabel(day, overtimeDay, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const desc = getRunDayDescriptor(day, overtimeDay);
   const entry = getLocaleEntry(loc, desc.key);
   if (typeof entry === 'string') return i18nT(loc, desc.key, desc.params);
@@ -1644,8 +1644,8 @@ export function getOvertimeSmartMax(overtimeDay = 0) {
  * Generate a 2-node fork for a given Free Run day (1..4 or Overtime day 6+).
  * 100% deterministic by (seed, day, usedScenarioIds).
  */
-export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0, { allChipsOwned = false, locale = 'ru' } = {}) {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0, { allChipsOwned = false, debtLockedPool = false, locale = DEFAULT_LOCALE } = {}) {
+  const loc = ensureLocale(locale);
   const rand = makeDeterministicRand(seed, day * 131 + overtimeDay * 977);
   const pool = FORK_NODE_POOL.slice();
   // Shuffle deterministically and pick 2 distinct node types
@@ -1665,10 +1665,14 @@ export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0
     used.add(scenario.id);
     const dayDesc = getRunDayDescriptor(day, overtimeDay);
     const dayLabel = getOvertimeDayLabel(day, overtimeDay, loc);
-    const useAllChipsReward = Boolean(allChipsOwned && (def.grantsChip || def.rareRetro));
+    const grantsChip = Boolean(def.grantsChip || def.rareRetro);
+    const useAllChipsReward = Boolean(allChipsOwned && grantsChip);
+    const useDebtLockedReward = Boolean(!useAllChipsReward && debtLockedPool && grantsChip);
     const rewardLabel = useAllChipsReward
       ? i18nT(loc, 'runNode_allChipsReward')
-      : i18nT(loc, `runNode_${typeId}_rewardLabel`);
+      : (useDebtLockedReward
+        ? i18nT(loc, 'runNode_reward_debt_locked')
+        : i18nT(loc, `runNode_${typeId}_rewardLabel`));
 
     return {
       nodeId: `run-d${day}-c${choiceIdx}-${typeId}`,
@@ -1680,6 +1684,7 @@ export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0
       overtimeDay,
       type: typeId,
       allChipsOwned: Boolean(allChipsOwned),
+      debtLockedPool: Boolean(debtLockedPool),
       title: i18nT(loc, `runNode_${typeId}_title`),
       subtitle: i18nT(loc, `runNode_${typeId}_subtitle`),
       riskLabel: i18nT(loc, `runNode_${typeId}_riskLabel`),
@@ -1699,8 +1704,8 @@ export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0
 /**
  * Generate the deterministic Friday Boss node for Day 5 of a Free Run.
  */
-export function buildRunBossNode(seed, usedScenarioIds = [], { locale = 'ru' } = {}) {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function buildRunBossNode(seed, usedScenarioIds = [], { locale = DEFAULT_LOCALE } = {}) {
+  const loc = ensureLocale(locale);
   const rand = makeDeterministicRand(seed, 5 * 131 + 503);
   const def = RUN_NODE_TYPES.friday_boss;
   const candidates = SCENARIO_POOL.filter((sc) => sc.archetype === 'friday_boss_climax' && !sc.offRepo);
@@ -1922,7 +1927,7 @@ export const COMPLICATIONS = [
   },
   {
     id: 'tight-deadline',
-    label: 'Сжатый дедлайн',
+    label: 'Сжатый дедлайн (−2 ч)',
     minStage: 4,
     compatible: (m) => !m.tutorial && m.hoursBudget >= 10,
     apply(m) {
@@ -2271,8 +2276,8 @@ function archetypeToDailySlot(archetype, stageIndex) {
 /**
  * Deterministic Daily Grill descriptor for any YYYY-MM-DD date.
  */
-export function getDailyInfo(dateStr, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function getDailyInfo(dateStr, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const norm = normalizeDailyDate(dateStr);
   const seed = dateToDailySeed(norm);
   const dayNumber = getDailyDayNumber(norm);
@@ -2315,6 +2320,34 @@ export function getDailyInfo(dateStr, locale = 'ru') {
       { stageNum: 2, scenarioId: sc2.id, archetype: arch2, title: i18nT(loc, `sc_${sc2.id}_title`), domain: sc2.domain, domainLabel: i18nT(loc, `domain_${sc2.domain}`) },
     ],
   };
+}
+
+/**
+ * Build deterministic past-N-days Daily Grill Archive entries with localized modifier titles and cleared status.
+ */
+export function buildDailyArchiveEntries(todayIso, playedDates = {}, locale = DEFAULT_LOCALE, days = 7) {
+  const loc = ensureLocale(locale);
+  const normToday = normalizeDailyDate(todayIso);
+  const baseMs = Date.parse(`${normToday}T00:00:00Z`) || Date.now();
+  const count = Math.max(1, Math.min(30, Number(days) || 7));
+  const map = playedDates && typeof playedDates === 'object' ? playedDates : {};
+  const entries = [];
+  for (let i = 1; i <= count; i++) {
+    const dt = new Date(baseMs - i * 86400000);
+    const dateStr = dt.toISOString().slice(0, 10);
+    const info = getDailyInfo(dateStr, loc);
+    const rec = map[dateStr];
+    entries.push({
+      dateStr,
+      shortDate: dateStr.slice(5),
+      dayNumber: info.dayNumber,
+      modifierId: info.modifier.id,
+      modifierTitle: info.modifier.title,
+      cleared: Boolean(rec && rec.won),
+      attempted: Boolean(rec),
+    });
+  }
+  return entries;
 }
 
 /**

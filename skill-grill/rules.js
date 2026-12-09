@@ -41,13 +41,12 @@ import {
   buildTomorrowPlan,
 } from './codex.js';
 import {
-  formatBranches,
-  formatHours,
-  formatTickets,
   formatTokens,
   formatUnit,
 } from './i18n/plural.js';
 import {
+  DEFAULT_LOCALE,
+  ensureLocale,
   getLocaleEntry,
   t as i18nT,
 } from './i18n/index.js';
@@ -173,7 +172,7 @@ export const SKILLS = {
     id: 'implement-spec',
     cmd: '/implement-spec',
     shortCmd: '/implement-spec',
-    label: 'Веер субагентов',
+    label: 'Собрать тикеты ×3',
     group: 'skill',
     suit: 'build',
     modelInvoked: false,
@@ -264,7 +263,7 @@ export const SKILLS = {
     id: 'wizard',
     cmd: '/wizard',
     shortCmd: '/wizard',
-    label: 'Мастер настройки',
+    label: 'Мастер ручных шагов',
     group: 'skill',
     suit: 'detour',
     modelInvoked: true,
@@ -316,7 +315,7 @@ export const SKILLS = {
     id: 'handoff',
     cmd: '/handoff',
     shortCmd: '/handoff',
-    label: 'Передача файла',
+    label: 'Передать контекст',
     group: 'boundary',
     suit: 'boundary',
     modelInvoked: false,
@@ -329,7 +328,7 @@ export const SKILLS = {
     id: 'subagent',
     cmd: 'Subagent',
     shortCmd: 'Subagent',
-    label: 'Вынести в субагент',
+    label: 'Вынести логи и шум',
     group: 'boundary',
     suit: 'boundary',
     modelInvoked: false,
@@ -541,28 +540,28 @@ export const DILEMMAS = {
     title: 'В репо (/grill-with-docs) vs вне репо (/grill-me)',
     left: 'grill-me',
     right: 'grill',
-    summary: 'В репо — /grill-with-docs (GLOSSARY.md + ADR на Полку); вне репо или разово без файлов — /grill-me (сгорит при /clear).',
+    summary: 'В репо /grill-with-docs кладёт GLOSSARY.md на Полку (−25% токенов); /grill-me держится в Стеке и сгорит при /clear.',
   },
   'risk-vs-clear': {
     id: 'risk-vs-clear',
-    title: 'Риск в жёлтой зоне vs очистка',
+    title: 'Риск в Зоне риска vs разгрузка Стека',
     left: 'compact',
     right: 'clear',
-    summary: 'Можно рискнуть в Зоне риска и сэкономить час, либо сбросить Стек через /clear или сжать через /compact.',
+    summary: 'В Зоне риска можно дожать ход, вынести шум в Subagent, сжать /compact в Дневной или /clear в Ночной смене.',
   },
   'debt-vs-speed': {
     id: 'debt-vs-speed',
     title: 'Снять техдолг или пробить фичу',
     left: 'arch',
     right: 'implement',
-    summary: 'Обзор /improve-codebase-architecture + поток снимут налог навсегда; проскок сэкономит часы, но аукнется.',
+    summary: '/improve-codebase-architecture → /grill-with-docs → /implement снимет налог навсегда; проскок ударит по репо.',
   },
   'serial-vs-parallel': {
     id: 'serial-vs-parallel',
     title: 'Поштучный /implement vs веер /implement-spec',
     left: 'implement',
     right: 'implement-spec',
-    summary: 'Поштучный /implement с /clear надёжнее на хрупком репо; /implement-spec быстрее, но требует чёткой SPEC.',
+    summary: '/implement с /clear между тикетами надёжнее без словаря; /implement-spec быстрее, но нужен GLOSSARY.md и свежая SPEC.',
   },
 };
 
@@ -603,7 +602,7 @@ export const RETRO_UPGRADES = [
   {
     id: 'deep_modules',
     name: 'Глубокие модули /codebase-design',
-    effect: 'Режет налог техдолга вдвое (+3k) и лечит репо (+3%) на входе',
+    effect: 'Режет налог техдолга с +6k до +3k (и урон долга вдвое) и лечит +3% Здоровья репо на старте этапа',
     rarity: 'rare',
     perStageUses: null,
     bark: { speaker: 'matt', emotion: 'approve', text: 'Глубокие модули держат репо крепко.' },
@@ -635,7 +634,7 @@ export const RETRO_UPGRADES = [
   {
     id: 'smart_compact',
     name: 'Умный /compact',
-    effect: '/compact сжимает до 34% и режет риск возврата ревью вдвое',
+    effect: '/compact сжимает до 34% вместо 45% и режет риск возврата ревью после сжатия вдвое',
     rarity: 'common',
     perStageUses: null,
     bark: { speaker: 'bot', emotion: 'focus', text: 'Умный /compact удержал детали!' },
@@ -643,7 +642,7 @@ export const RETRO_UPGRADES = [
   {
     id: 'spec_fanout',
     name: 'Веер /implement-spec',
-    effect: '−4k контекста и +2% Здоровья репо за чистую сборку',
+    effect: '−4k токенов на /implement-spec и +2% Здоровья репо за чистую сборку веером',
     rarity: 'rare',
     perStageUses: null,
     bark: { speaker: 'bot', emotion: 'smart', text: 'Веер субагентов теперь ещё чище!' },
@@ -652,7 +651,7 @@ export const RETRO_UPGRADES = [
   {
     id: 'yolo_deploy',
     name: 'YOLO-деплой Дениса',
-    effect: 'Ходы в Зоне риска стоят −4k и дают ×1.5 очков, но промахи бьют ×1.5 по репо',
+    effect: '−4k за ходы в Зоне риска и ×1.5 очков за рисковую сборку, но любые ошибки бьют ×1.5 по репо во всех зонах',
     rarity: 'cursed',
     cursed: true,
     perStageUses: null,
@@ -679,7 +678,7 @@ export const RETRO_UPGRADES = [
   {
     id: 'iron_lint',
     name: 'Железный линт',
-    effect: '0% риска возврата [Standards], но обычный /clear стоит 2 ч',
+    effect: '0% риска возврата [Стандарты], но /clear стоит 2 ч (кроме шагов /wayfinder)',
     rarity: 'cursed',
     cursed: true,
     perStageUses: null,
@@ -774,7 +773,7 @@ function resolveParamValue(loc, val) {
   return String(val);
 }
 
-function resolveMsg(loc, value, fallback = '') {
+function resolveMsg(loc, value, fallback = '', state = null) {
   if (value == null) return fallback;
   if (typeof value === 'string') return value;
   if (typeof value === 'object' && typeof value.key === 'string') {
@@ -785,6 +784,12 @@ function resolveMsg(loc, value, fallback = '') {
         resolvedParams[k] = resolveParamValue(loc, v);
       }
     }
+    if ((value.key === 'notice_clear_lost_compact' || value.key === 'notice_compact_early') && resolvedParams.minK === undefined) {
+      resolvedParams.minK = state ? getCompactMinK(state) : 85;
+    }
+    if ((value.key === 'notice_clear_unneeded' || value.key === 'notice_research_unneeded') && resolvedParams.hours === undefined) {
+      resolvedParams.hours = formatUnit(loc, 'hour', 1);
+    }
     const entry = getLocaleEntry(loc, value.key);
     if (typeof entry !== 'string') {
       return typeof value.fallback === 'string' ? value.fallback : fallback;
@@ -793,7 +798,7 @@ function resolveMsg(loc, value, fallback = '') {
     if (value.shortFallback && value.maxLen != null) {
       const limit = typeof value.maxLen === 'number' ? value.maxLen : value.maxLen[loc];
       if (typeof limit === 'number' && rendered.length > limit) {
-        return resolveMsg(loc, value.shortFallback, rendered);
+        return resolveMsg(loc, value.shortFallback, rendered, state);
       }
     }
     return rendered;
@@ -925,8 +930,12 @@ function resolveMidEventForView(ev, loc) {
       ? (ev.vector === 'Spec' ? 'review_defect_spec' : 'review_defect_standards')
       : (ev.id && MID_STAGE_EVENTS[ev.id] ? ev.id : null)
   );
+  const vectorLabel = ev.vector
+    ? i18nT(loc, ev.vector === 'Spec' ? 'review_vector_spec' : 'review_vector_standards')
+    : undefined;
   return {
     ...clone(ev),
+    ...(vectorLabel ? { vectorLabel } : {}),
     title: ev.titleKey
       ? resolveMsg(loc, { key: ev.titleKey, params: ev.titleParams }, ev.title || '')
       : (inferredKey ? i18nT(loc, `midEvent_${inferredKey}_title`) : (ev.title || '')),
@@ -964,6 +973,18 @@ function resolveTrailEffect(tr, loc) {
 
 function hasChip(S, id) {
   return Boolean(S.shelf && Array.isArray(S.shelf.retroChips) && S.shelf.retroChips.includes(id));
+}
+
+function getCollectedRetroChipSet(S) {
+  const sh = S && S.shelf;
+  const set = new Set();
+  if (sh && Array.isArray(sh.retroChips)) {
+    for (const id of sh.retroChips) set.add(id);
+  }
+  if (sh && Array.isArray(sh.collectedRetroChips)) {
+    for (const id of sh.collectedRetroChips) set.add(id);
+  }
+  return set;
 }
 
 function getSynergyUsesLeft(S, id) {
@@ -1078,8 +1099,8 @@ function getContextZoneCore(contextK, smartMax = ZONE_THRESHOLDS.SMART_MAX) {
   };
 }
 
-export function getContextZone(contextK, smartMax = ZONE_THRESHOLDS.SMART_MAX, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function getContextZone(contextK, smartMax = ZONE_THRESHOLDS.SMART_MAX, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const base = getContextZoneCore(contextK, smartMax);
   return {
     ...base,
@@ -1192,8 +1213,8 @@ function computeShiftId(S) {
   return nightReady ? 'night' : 'day';
 }
 
-export function computeShift(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function computeShift(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const id = computeShiftId(S);
   return {
     id,
@@ -1202,8 +1223,8 @@ export function computeShift(S, locale = 'ru') {
   };
 }
 
-export function getShelfItems(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function getShelfItems(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const sh = S.shelf || {};
   const items = [];
   if (sh.docsAgents) items.push({ id: 'docs-agents', code: 'docs/agents', label: i18nT(loc, 'shelf_docs_agents'), scope: 'repo', status: 'done' });
@@ -1434,6 +1455,7 @@ function stripRunNodeForState(node) {
     overtimeDay: node.overtimeDay || 0,
     type: node.type,
     ...(node.allChipsOwned ? { allChipsOwned: true } : {}),
+    ...(node.debtLockedPool ? { debtLockedPool: true } : {}),
     bonusHoursNext: node.bonusHoursNext || 0,
     rareRetro: Boolean(node.rareRetro),
     scenarioId: node.scenarioId,
@@ -1449,10 +1471,14 @@ function localizeRunNode(node, loc) {
   const def = RUN_NODE_TYPES[typeId] || RUN_NODE_TYPES.product_feature;
   const dayDesc = getRunDayDescriptor(node.day, node.overtimeDay || 0, { isBoss: typeId === 'friday_boss' });
   const dayLabel = resolveMsg(loc, dayDesc, node.dayLabel || '');
-  const useAllChips = Boolean(node.allChipsOwned && (def.grantsChip || def.rareRetro));
+  const grantsChip = Boolean(def.grantsChip || def.rareRetro);
+  const useAllChips = Boolean(node.allChipsOwned && grantsChip);
+  const useDebtLocked = Boolean(!useAllChips && node.debtLockedPool && grantsChip);
   const rewardLabel = useAllChips
     ? i18nT(loc, 'runNode_allChipsReward')
-    : i18nT(loc, `runNode_${typeId}_rewardLabel`);
+    : (useDebtLocked
+      ? i18nT(loc, 'runNode_reward_debt_locked')
+      : i18nT(loc, `runNode_${typeId}_rewardLabel`));
   const scTitleEntry = node.scenarioId ? getLocaleEntry(loc, `sc_${node.scenarioId}_title`) : undefined;
   const domainEntry = node.domain ? getLocaleEntry(loc, `domain_${node.domain}`) : undefined;
   return {
@@ -1558,8 +1584,8 @@ function localizeEpilogueTeamFates(ep, loc) {
   });
 }
 
-export function getActiveSynergies(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function getActiveSynergies(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const owned = (S.shelf && S.shelf.retroChips) || [];
   const triggered = (S.synergyState && S.synergyState.triggeredThisStep) || [];
   return owned.map((id) => {
@@ -1600,7 +1626,7 @@ export function classifyReviewDefect(S) {
   const m = S && S.mission;
   if (!m) return 'spec';
   if (hasChip(S, 'iron_lint')) return 'spec';
-  return (!S.shelf.glossary || (m.mudDebt && !m.archRefactored)) ? 'standards' : 'spec';
+  return (!S.shelf.glossary || getDebtTaxK(S) > 0) ? 'standards' : 'spec';
 }
 
 export function hourCost(S, actionId) {
@@ -1736,7 +1762,7 @@ function resolveBuildFailureDamage(S, raw, actionId, { useRaw = false } = {}) {
 }
 
 function pickRetroChoices(S) {
-  const owned = new Set(S.shelf.retroChips || []);
+  const collected = getCollectedRetroChipSet(S);
   const skippedDebtActive = Boolean(
     S.trail && S.trail.unresolvedDebt > 0 && !(S.shelf && S.shelf.archDebtCleared)
   );
@@ -1745,7 +1771,7 @@ function pickRetroChoices(S) {
   const capriceChoices = (S.mission && S.mission.capriceDone) ? 3 : 2;
   const wantCount = Math.min(3, Math.max(2, personaChoices, capriceChoices));
   const available = RETRO_UPGRADES.filter((u) => {
-    if (owned.has(u.id)) return false;
+    if (collected.has(u.id)) return false;
     if (u.cursed && !allowCursed) return false;
     // Q7: Do NOT offer deep_modules right after player skipped tech debt!
     if (u.id === 'deep_modules' && skippedDebtActive) return false;
@@ -1783,6 +1809,7 @@ export function hasOpenWork(S) {
   if (m.uiFog && !m.prototypeReturned) return true;
   if (m.multiTicket && !m.ticketsDone) return true;
   if (m.humanWall && !m.wizardDone) return true;
+  if (m.mudDebt && !m.archPlanned && !m.archRefactored) return true;
   return false;
 }
 
@@ -1833,8 +1860,8 @@ function canSubagentHelp(S) {
   return false;
 }
 
-export function getActiveDilemmas(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function getActiveDilemmas(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const m = S.mission;
   if (!m || m.retroWindow || m.pendingReviewChoice || (S.run && S.run.active && S.run.phase !== 'stage')) {
     return [];
@@ -1863,6 +1890,12 @@ export function getStagePrepProgress(S) {
     return { done: 0, total: 0 };
   }
   const checks = [];
+  const needsTrackerSetup = Boolean(
+    !m.offRepo
+    && (m.multiTicket || m.backlogChaos || m.epicScale)
+    && (m.needsSetup || (m.num === 1 && !(S.run && S.run.active)) || !S.shelf.docsAgents)
+  );
+  if (needsTrackerSetup) checks.push(Boolean(S.shelf.docsAgents));
   if (m.jargonFog || m.hadJargon) checks.push(Boolean(m.jargonCleared));
   if (m.backlogChaos) checks.push(Boolean(m.triaged));
   if (m.bugActive) checks.push(Boolean(m.bugFixed));
@@ -1898,7 +1931,7 @@ function getHiddenQueuedCount(S, visibleIds) {
   return pending.filter((id) => known.has(id) && !visible.has(id)).length;
 }
 
-function getCardReadinessBadge(S, id, loc = 'ru') {
+function getCardReadinessBadge(S, id, loc = DEFAULT_LOCALE) {
   const m = S && S.mission;
   if (!m || m.retroWindow || (S.boss && S.boss.active)) return null;
   if (S.settings && S.settings.hideBadgesFromAct1) return null;
@@ -1956,8 +1989,8 @@ function getCardReadinessBadge(S, id, loc = 'ru') {
   return null;
 }
 
-export function getActiveSymptoms(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function getActiveSymptoms(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const m = S.mission;
   if (!m || m.retroWindow || (S.run && S.run.active && S.run.phase !== 'stage')) return [];
   const list = [];
@@ -1968,7 +2001,9 @@ export function getActiveSymptoms(S, locale = 'ru') {
   if (m.jargonFog && !m.jargonCleared) list.push({ id: 'jargon', label: i18nT(loc, 'core_symptom_jargon') });
   if (m.backlogChaos && !m.triaged) list.push({ id: 'backlog', label: i18nT(loc, 'core_symptom_backlog') });
   if (m.bugActive && !m.bugFixed) list.push({ id: 'bug', label: i18nT(loc, 'core_symptom_bug') });
-  if (m.externalUnknown && !m.researched) list.push({ id: 'api', label: i18nT(loc, 'core_symptom_api') });
+  if (m.externalUnknown && !m.researched) {
+    list.push({ id: 'api', label: i18nT(loc, m.offRepo ? 'core_symptom_external_facts' : 'core_symptom_api') });
+  }
   if (m.stakeholderBlocked && !m.questionnaireDone) list.push({ id: 'stakeholder', label: i18nT(loc, 'core_symptom_stakeholder') });
   if (m.epicScale && !m.wayfound) list.push({ id: 'epic', label: i18nT(loc, 'core_symptom_epic') });
   if (m.mudDebt && !m.archRefactored) list.push({ id: 'mud', label: i18nT(loc, 'core_symptom_mud', { k: getDebtTaxK(S) || 6 }) });
@@ -2074,10 +2109,10 @@ export function legalActionIds(S) {
     const salvageActs = S.shelf.retroChips.length >= getMaxRetroSlots(S)
       ? ['retro-salvage-hours', 'retro-salvage-heal']
       : [];
-    if (m.retroCleared) {
-      return ['retro-log', ...salvageActs, 'clear'];
-    }
     const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
+    if (m.retroCleared) {
+      return [...(choices.length > 0 ? ['retro-log'] : []), ...salvageActs, 'clear'];
+    }
     const retroActs = [];
     if (choices.length >= 1) retroActs.push('retro-a');
     if (choices.length >= 2) retroActs.push('retro-b');
@@ -2309,8 +2344,8 @@ export function recommendAction(S, legal) {
 
 // --- R14: Explicit Hint Request (NEVER automatic!) ---
 
-export function requestHint(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function requestHint(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const legal = legalActionIds(S);
   const actionId = recommendAction(S, legal);
   if (S.boss && S.boss.active) {
@@ -2318,6 +2353,7 @@ export function requestHint(S, locale = 'ru') {
     const atk = localizeBossAttack(rawAtk, loc, { hideSpoilerBadges: false });
     const isSuper = actionId === 'boss_super';
     const isGuard = actionId === 'boss_guard';
+    const isFeint = Boolean(atk && atk.isFeint);
     return {
       actionId,
       speaker: 'bot',
@@ -2326,7 +2362,12 @@ export function requestHint(S, locale = 'ru') {
       text: isSuper
         ? i18nT(loc, 'boss_hint_super', { dmg: BOSS_MOVES.boss_super.superDmg })
         : isGuard
-          ? i18nT(loc, 'boss_hint_feint', { attackName: atk.name })
+          ? (isFeint
+            ? i18nT(loc, 'boss_hint_feint', { attackName: atk.name })
+            : i18nT(loc, 'boss_hint_cd_trap', {
+                dmg: BOSS_MOVES.boss_guard.guardDmg,
+                superGain: BOSS_MOVES.boss_guard.guardSuperGain,
+              }))
           : i18nT(loc, 'boss_hint_counter', { attackName: atk.name, counterLabel: atk.counterLabel }),
     };
   }
@@ -2552,8 +2593,8 @@ function applyWeeklyTrailToStage(S, nextMission) {
   nextMission.turnBudget = nextMission.hoursBudget;
 }
 
-export function computeRank(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function computeRank(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   if (!S) return { rank: 'B', score: 0, label: i18nT(loc, 'core_rank_B') };
   const health = S.repoHealth ?? 100;
   const bad = S.badMoves || 0;
@@ -2864,8 +2905,10 @@ function advanceStage(S, tookRetro) {
       S.lastStamp = r.isOvertime
         ? msg('stamp_overtime_day_cleared', { n: r.day })
         : msg('stamp_friday_boss_cleared');
-      S.lastConsequence = msg('notice_overtime_choice');
-      S.lastBark = barkDesc('lena', 'happy', 'bark_overtime_choice');
+      if (S.lastNotice !== 'retroDebtLocked' && S.lastNotice !== 'runOvertimeCleared') {
+        S.lastConsequence = msg('notice_overtime_choice');
+        S.lastBark = barkDesc('lena', 'happy', 'bark_overtime_choice');
+      }
       syncMirrors(S);
       return;
     }
@@ -2874,7 +2917,9 @@ function advanceStage(S, tookRetro) {
     r.day += 1;
     S.stage += 1;
     if (r.day < 5) {
-      const fork = buildRunDayFork(S.seed, r.day, r.usedScenarioIds, 0).map(stripRunNodeForState);
+      const allChipsOwned = getCollectedRetroChipSet(S).size >= RETRO_UPGRADES.length;
+      const debtLockedPool = !allChipsOwned && pickRetroChoices(S).length === 0;
+      const fork = buildRunDayFork(S.seed, r.day, r.usedScenarioIds, 0, { allChipsOwned, debtLockedPool }).map(stripRunNodeForState);
       r.currentChoices = fork;
       const nextEntry = r.mapDays.find((d) => d.day === r.day);
       if (nextEntry) nextEntry.choices = fork;
@@ -3164,7 +3209,7 @@ function completeMissionRelease(S, actionId, {
       if (hasChip(S, 'deep_modules')) markSynergyTriggered(S, 'deep_modules');
       S.repoHealth = clamp(S.repoHealth - debtDmg, 0, S.maxRepoHealth);
       S.trail.unresolvedDebt += 1;
-      debtOutcome = 'skipped';
+      debtOutcome = m.archSurveyed ? 'unplanned' : 'skipped';
     }
   }
 
@@ -3248,8 +3293,9 @@ function completeMissionRelease(S, actionId, {
     return;
   }
 
-  if (S.run && S.run.active && S.run.day > 5 && pickRetroChoices(S).length === 0) {
-    S.repoHealth = clamp(S.repoHealth + 12, 0, S.maxRepoHealth);
+  const allChipsCollected = getCollectedRetroChipSet(S).size >= RETRO_UPGRADES.length;
+  if (S.run && S.run.active && S.run.day > 5 && allChipsCollected) {
+    S.repoHealth = clamp(S.repoHealth + 15, 0, S.maxRepoHealth);
     S.score += 50;
     recordOutcome(S, actionId, true, 'runOvertimeCleared', msg('stamp_overtime_day_cleared', { n: S.run.day }), {
       consequence: msg('notice_overtime_all_chips'),
@@ -3287,9 +3333,40 @@ function completeMissionRelease(S, actionId, {
     return;
   }
 
+  const nextRetroChoices = pickRetroChoices(S);
+  if (nextRetroChoices.length === 0) {
+    if (allChipsCollected) {
+      S.repoHealth = clamp(S.repoHealth + 15, 0, S.maxRepoHealth);
+      S.score += 50;
+      recordOutcome(S, actionId, true, 'runOvertimeCleared', msg('stamp_overtime_day_cleared', { n: (S.run && S.run.day) || m.num }), {
+        consequence: msg('notice_overtime_all_chips'),
+        speaker: 'lena',
+        emotion: 'happy',
+        bark: msg('bark_all_chips_collected'),
+        cascade,
+        subagents,
+      });
+    } else {
+      S.score += 25;
+      const debtStamp = (S.run && S.run.active && S.run.day > 5)
+        ? msg('stamp_overtime_day_cleared', { n: S.run.day })
+        : msg('stamp_retro_debt_locked');
+      recordOutcome(S, actionId, true, 'retroDebtLocked', debtStamp, {
+        consequence: msg('notice_retro_debt_locked'),
+        speaker: 'matt',
+        emotion: 'explain',
+        bark: msg('bark_retro_debt_locked'),
+        cascade,
+        subagents,
+      });
+    }
+    advanceStage(S, false);
+    return;
+  }
+
   m.retroWindow = true;
   m.retroCleared = false;
-  m.retroChoices = pickRetroChoices(S);
+  m.retroChoices = nextRetroChoices;
 
   const notice = denisHackFinish
     ? 'denisHackOffRepo'
@@ -3312,7 +3389,7 @@ function completeMissionRelease(S, actionId, {
   const pickReactiveCloseBark = () => {
     if (onTheEdge) return barkDesc('denis', 'cocky', 'bark_close_on_the_edge');
     if (debtOutcome === 'cleared') return barkDesc('denis', 'respect', 'bark_close_debt_cleared');
-    if (debtOutcome === 'skipped') return barkDesc('denis', 'cocky', 'bark_close_debt_skipped');
+    if (debtOutcome === 'skipped' || debtOutcome === 'unplanned') return barkDesc('denis', 'cocky', 'bark_close_debt_skipped');
     if ((S.trail.unresolvedDebt || 0) > 0 && m.num >= 8) {
       return barkDesc('denis', 'panic', 'bark_close_debt_regret');
     }
@@ -3342,14 +3419,16 @@ function completeMissionRelease(S, actionId, {
     consequence = msg('notice_hack_make_pretty_off_repo');
   } else if (offRepoFinish) {
     consequence = msg('notice_grill_me_off_repo');
+  } else if (debtOutcome === 'unplanned') {
+    consequence = msg('notice_close_debt_unplanned');
+  } else if (debtOutcome === 'skipped') {
+    consequence = msg('notice_close_debt_skipped');
   } else if (onTheEdge) {
     consequence = msg('notice_close_on_the_edge');
   } else if (fixedReview) {
     consequence = msg('notice_close_fixed_review');
   } else if (debtOutcome === 'cleared') {
     consequence = msg('notice_close_debt_cleared');
-  } else if (debtOutcome === 'skipped') {
-    consequence = msg('notice_close_debt_skipped');
   } else if (bugOnlyFinish) {
     consequence = msg('notice_close_bug_only');
   } else if (riskyBuild) {
@@ -3490,8 +3569,8 @@ export const BOSS_MOVES = {
   },
 };
 
-function localizeBossMove(id, locale = 'ru', { disguised = false } = {}) {
-  const loc = locale === 'en' ? 'en' : 'ru';
+function localizeBossMove(id, locale = DEFAULT_LOCALE, { disguised = false } = {}) {
+  const loc = ensureLocale(locale);
   const base = BOSS_MOVES[id];
   if (!base) return null;
   const cmdEntry = getLocaleEntry(loc, `boss_move_${id}_cmd`);
@@ -3512,8 +3591,8 @@ function localizeBossMove(id, locale = 'ru', { disguised = false } = {}) {
   };
 }
 
-function localizeBossAttack(atk, locale = 'ru', { hideSpoilerBadges = false } = {}) {
-  const loc = locale === 'en' ? 'en' : 'ru';
+function localizeBossAttack(atk, locale = DEFAULT_LOCALE, { hideSpoilerBadges = false } = {}) {
+  const loc = ensureLocale(locale);
   if (!atk) return null;
   const base = BOSS_ATTACKS.find((a) => a.id === atk.id) || atk;
   const isHardcoreFeint = Boolean(hideSpoilerBadges && base.isFeint);
@@ -3527,9 +3606,9 @@ function localizeBossAttack(atk, locale = 'ru', { hideSpoilerBadges = false } = 
   };
 }
 
-function resolveBossMessage(key, params = {}, locale = 'ru', fallback = '') {
+function resolveBossMessage(key, params = {}, locale = DEFAULT_LOCALE, fallback = '') {
   if (!key) return fallback || '';
-  const loc = locale === 'en' ? 'en' : 'ru';
+  const loc = ensureLocale(locale);
   const resolved = { ...(params || {}) };
   if (resolved.attackId) {
     const atk = localizeBossAttack({ id: resolved.attackId }, loc, { hideSpoilerBadges: false });
@@ -3644,8 +3723,8 @@ function drawNextBossAttack(seed, b, prevId = null, { enteredPhase2 = false } = 
   return clone(byId(chosenId) || pool[0]);
 }
 
-export function buildBossCertificateJson(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function buildBossCertificateJson(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const b = (S && S.boss) || {};
   const hardcore = Boolean(S && S.hardcoreQualified && S.settings && S.settings.hideBadgesFromAct1);
   return JSON.stringify({
@@ -3729,6 +3808,7 @@ function startBossState(seed, _tools, options = {}) {
       archCandidates: [],
       archDebtCleared: true,
       retroChips: [],
+      collectedRetroChips: [],
       spec: true,
       tickets: true,
       ticketsTotal: 1,
@@ -4241,6 +4321,7 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
       archCandidates: [],
       archDebtCleared: false,
       retroChips: carriedChips,
+      collectedRetroChips: carriedChips.slice(),
       denisBombs: [],
       spec: false,
       tickets: false,
@@ -4383,6 +4464,7 @@ function startRunState(seed, _tools, options = {}) {
       archCandidates: [],
       archDebtCleared: false,
       retroChips: startChips.slice(),
+      collectedRetroChips: startChips.slice(),
       denisBombs: [],
       spec: false,
       tickets: false,
@@ -4538,6 +4620,7 @@ function startDailyState(dateStr, _tools, options = {}) {
       archCandidates: [],
       archDebtCleared: false,
       retroChips: [],
+      collectedRetroChips: [],
       denisBombs: [],
       spec: false,
       tickets: false,
@@ -4637,8 +4720,8 @@ export function formatDailyMoveStrip(S) {
 /**
  * Spoiler-free 3-line share card for «Гриль дня» / Daily Grill.
  */
-export function buildDailyShareText(S, shareUrl = '', locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function buildDailyShareText(S, shareUrl = '', locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const d = (S && S.daily) || { dayNumber: 1, dateStr: '2026-12-08', modifier: null };
   const localizedMod = d.modifier ? localizeDailyModifier(d.modifier, loc) : null;
   const modTitle = (localizedMod && localizedMod.title) || i18nT(loc, 'daily_share_fallback_mod');
@@ -4654,8 +4737,8 @@ export function buildDailyShareText(S, shareUrl = '', locale = 'ru') {
   return `${line1}\n${line2}\n${line3}`;
 }
 
-function resolveViewForHelper(stateOrView, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+function resolveViewForHelper(stateOrView, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   if (!stateOrView || typeof stateOrView !== 'object') return null;
   if (stateOrView.resources && stateOrView.campaign && stateOrView.locale === loc) {
     return stateOrView;
@@ -4694,8 +4777,8 @@ function resolveViewForHelper(stateOrView, locale = 'ru') {
  * Pure zero-DOM data builder for all 4 Release Pass PNG card variants
  * (Ship Week, Free Run, Daily Grill, Dark Matt KO) in 'ru' or 'en'.
  */
-export function buildReleasePassData(stateOrView, locale = 'ru', opts = {}) {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function buildReleasePassData(stateOrView, locale = DEFAULT_LOCALE, opts = {}) {
+  const loc = ensureLocale(locale);
   const view = resolveViewForHelper(stateOrView, loc) || {};
   const isBoss = Boolean(view.boss && view.boss.active);
   const isDaily = Boolean(!isBoss && view.daily && view.daily.active);
@@ -4790,6 +4873,37 @@ export function buildReleasePassData(stateOrView, locale = 'ru', opts = {}) {
     readyStatus: i18nT(loc, 'sharePngReady'),
     failedStatus: i18nT(loc, 'sharePngFailed'),
   };
+}
+
+export function evaluateOutcomeTrophies(view, { dailyWins = 0, dailyStreak = 0 } = {}) {
+  if (!view || (view.status !== 'won' && view.status !== 'lost')) return [];
+  const earned = [];
+  const isBoss = Boolean(view.boss && view.boss.active);
+  const isDaily = Boolean(view.daily && view.daily.active);
+  const isRun = Boolean(view.run && view.run.active);
+  const isPractice = Boolean(view.campaign && view.campaign.practiceMode);
+  const eligibleForSRank = view.status === 'won' && (isDaily || isRun || (!isBoss && !isPractice));
+  if (eligibleForSRank && view.rank && view.rank.rank === 'S') earned.push('s_rank');
+  if (view.trail && (view.trail.onTheEdgeCount || 0) >= 3) earned.push('on_the_edge');
+  if (isBoss) {
+    if (view.status === 'won') {
+      earned.push('boss_ko');
+      if (view.boss.vibecodeTriggered) earned.push('survived_vibecode');
+      if (view.boss.hardcoreQualified) earned.push('no_badges_clear');
+    }
+  } else if (isDaily) {
+    if (dailyWins >= 3 || dailyStreak >= 3) earned.push('daily_streak_3');
+  } else if (isRun) {
+    if (view.status === 'won') earned.push('run_winner');
+    if ((view.run.completedNodes || []).length >= 8) earned.push('overtime_8');
+  } else if (view.status === 'won' && !isPractice) {
+    const tornadoHits = (view.trail && view.trail.tornadoHits) || 0;
+    if (tornadoHits === 0) earned.push('zen_master');
+    if (view.campaign && view.campaign.hardcoreQualified) earned.push('no_badges_clear');
+    if (view.campaign && view.campaign.epilogue && view.campaign.epilogue.id === 'architect') earned.push('architect_pure');
+    if (view.campaign && view.campaign.epilogue && view.campaign.epilogue.id === 'king_of_duct_tape') earned.push('king_duct_tape');
+  }
+  return earned;
 }
 
 // --- Cross-Language Duels (?challenge=<b64> & ?duel=<b64> alias) ---
@@ -5047,8 +5161,8 @@ export function isDuelMatchingView(duel, stateOrView) {
   return false;
 }
 
-export function buildDuelBannerData(duel, stateOrView, locale = 'ru', opts = {}) {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function buildDuelBannerData(duel, stateOrView, locale = DEFAULT_LOCALE, opts = {}) {
+  const loc = ensureLocale(locale);
   const view = resolveViewForHelper(stateOrView, loc);
   if (!duel || !view || !isDuelMatchingView(duel, view)) {
     return {
@@ -5126,8 +5240,34 @@ export function buildDuelBannerData(duel, stateOrView, locale = 'ru', opts = {})
   };
 }
 
-export function buildDuelVerdictData(duel, stateOrView, locale = 'ru', opts = {}) {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function buildDuelShareText(stateOrView, shareUrl = '', locale = DEFAULT_LOCALE, opts = {}) {
+  const loc = ensureLocale(locale);
+  const view = resolveViewForHelper(stateOrView, loc) || {};
+  const isRun = Boolean(view.run && view.run.active);
+  const myScore = Math.round((view.rank && view.rank.score) ?? (view.campaign && view.campaign.score) ?? 0);
+  if (isRun) {
+    const myDays = Array.isArray(view.run.completedNodes) ? view.run.completedNodes.length : 0;
+    return i18nT(loc, 'duelShareRun', {
+      seed: view.run.seed,
+      days: formatUnit(loc, 'day', myDays),
+      score: myScore,
+      url: shareUrl || '',
+    }).trim();
+  }
+  const modTitle = (view.daily && view.daily.modifier && view.daily.modifier.title)
+    || i18nT(loc, 'daily_share_fallback_mod');
+  return i18nT(loc, 'duelShareDaily', {
+    n: (view.daily && view.daily.dayNumber) || (opts && opts.dayNumber) || 1,
+    mod: modTitle,
+    score: myScore,
+    rank: (view.rank && view.rank.rank) || 'A',
+    hp: Math.round((view.resources && view.resources.repoHealth) ?? 100),
+    url: shareUrl || '',
+  }).trim();
+}
+
+export function buildDuelVerdictData(duel, stateOrView, locale = DEFAULT_LOCALE, opts = {}) {
+  const loc = ensureLocale(locale);
   const view = resolveViewForHelper(stateOrView, loc);
   if (!duel || !view || !isDuelMatchingView(duel, view)) {
     return {
@@ -5160,26 +5300,7 @@ export function buildDuelVerdictData(duel, stateOrView, locale = 'ru', opts = {}
     : i18nT(loc, 'duelVerdictBehind', { my: myScore, target: targetScore });
 
   const shareUrl = opts.url || '';
-  let shareMessage = '';
-  if (isRun) {
-    shareMessage = i18nT(loc, 'duelShareRun', {
-      seed: view.run.seed,
-      days: formatUnit(loc, 'day', myDays),
-      score: myScore,
-      url: shareUrl,
-    }).trim();
-  } else {
-    const modTitle = (view.daily && view.daily.modifier && view.daily.modifier.title)
-      || i18nT(loc, 'daily_share_fallback_mod');
-    shareMessage = i18nT(loc, 'duelShareDaily', {
-      n: (view.daily && view.daily.dayNumber) || duel.dayNumber || 1,
-      mod: modTitle,
-      score: myScore,
-      rank: (view.rank && view.rank.rank) || 'A',
-      hp: Math.round((view.resources && view.resources.repoHealth) ?? 100),
-      url: shareUrl,
-    }).trim();
-  }
+  const shareMessage = buildDuelShareText(view, shareUrl, loc, { dayNumber: duel.dayNumber });
 
   return {
     visible: true,
@@ -5215,8 +5336,11 @@ const SHIELD_REASON_KEY_BY_NOTICE = {
   useImplementForSingle: 'shield_reason_use_implement_single',
 };
 
-function buildTutorialShieldConsequence(noticeType, actionId) {
-  const reasonKey = SHIELD_REASON_KEY_BY_NOTICE[noticeType] || 'shield_reason_generic';
+function buildTutorialShieldConsequence(noticeType, actionId, stateBefore = null) {
+  let reasonKey = SHIELD_REASON_KEY_BY_NOTICE[noticeType] || 'shield_reason_generic';
+  if (noticeType === 'tacticalTornado' && stateBefore && !isReadyForClear(stateBefore)) {
+    reasonKey = 'shield_reason_tactical_tornado_day';
+  }
   const reasonParams = noticeType === 'needSetup'
     ? { cmd: (SKILLS[actionId] && SKILLS[actionId].shortCmd) || actionId }
     : undefined;
@@ -5252,7 +5376,7 @@ function applyWithTeaching(S, act) {
       ok: S.ok,
       lastNotice: S.lastNotice,
       lastStamp: msg('stamp_tutorial_shield'),
-      lastConsequence: buildTutorialShieldConsequence(noticeType, act.id),
+      lastConsequence: buildTutorialShieldConsequence(noticeType, act.id, before),
       lastBark: barkDesc('matt', 'explain', 'bark_tutorial_shield'),
       lastCascade: S.lastCascade,
       events: S.events,
@@ -5365,7 +5489,7 @@ function applyAction(S, act) {
         score: S.score + S.run.completedNodes.length * 40 + S.repoHealth,
       };
       recordOutcome(S, id, true, 'runFinished', msg('stamp_run_finished'), {
-        consequence: msg('notice_run_finished', { days: S.run.record.daysCleared, hp: S.repoHealth }),
+        consequence: msg('notice_run_finished', { days: { unit: 'day', n: S.run.record.daysCleared }, hp: S.repoHealth }),
         speaker: S.epilogue.speaker,
         emotion: S.epilogue.emotion,
         bark: S.epilogue.barkKey ? msg(S.epilogue.barkKey) : S.epilogue.bark,
@@ -5379,8 +5503,9 @@ function applyAction(S, act) {
       S.run.isOvertime = true;
       S.stage += 1;
       S.totalStages = S.run.day;
-      const allChipsOwned = (S.shelf.retroChips || []).length >= RETRO_UPGRADES.length;
-      const fork = buildRunDayFork(S.seed, S.run.day, S.run.usedScenarioIds, S.run.overtimeDay, { allChipsOwned }).map(stripRunNodeForState);
+      const allChipsOwned = getCollectedRetroChipSet(S).size >= RETRO_UPGRADES.length;
+      const debtLockedPool = !allChipsOwned && pickRetroChoices(S).length === 0;
+      const fork = buildRunDayFork(S.seed, S.run.day, S.run.usedScenarioIds, S.run.overtimeDay, { allChipsOwned, debtLockedPool }).map(stripRunNodeForState);
       S.run.currentChoices = fork;
       S.run.mapDays.push({
         day: S.run.day,
@@ -5585,6 +5710,12 @@ function applyAction(S, act) {
 
     const installRetroChip = (chipObj) => {
       if (!chipObj || S.shelf.retroChips.includes(chipObj.id)) return null;
+      if (!Array.isArray(S.shelf.collectedRetroChips)) {
+        S.shelf.collectedRetroChips = (S.shelf.retroChips || []).slice();
+      }
+      if (!S.shelf.collectedRetroChips.includes(chipObj.id)) {
+        S.shelf.collectedRetroChips.push(chipObj.id);
+      }
       const maxSlots = getMaxRetroSlots(S);
       if (S.shelf.retroChips.length < maxSlots) {
         S.shelf.retroChips.push(chipObj.id);
@@ -5660,7 +5791,8 @@ function applyAction(S, act) {
     }
 
     if (id === 'clear') {
-      if (!m.retroCleared) {
+      const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
+      if (!m.retroCleared && choices.length > 0) {
         S.stack = [];
         m.retroCleared = true;
         recordOutcome(S, id, true, 'retroClearToLog', msg('stamp_retro_clear_to_log'), {
@@ -5785,10 +5917,17 @@ function applyAction(S, act) {
       });
     } else if (prevK >= 50) {
       const subagentFits = hadHeavyNoise && knownSkills(m.num || 1).has('subagent');
-      const compactFits = !subagentFits && hasOpenWork(S) && prevK >= 85 && knownSkills(m.num || 1).has('compact');
+      const minK = getCompactMinK(S);
+      const noCompactMod = Boolean(S.daily && S.daily.active && S.daily.modifier && S.daily.modifier.id === 'no_compact');
+      const compactFits = !subagentFits && !noCompactMod && hasOpenWork(S) && prevK >= minK && knownSkills(m.num || 1).has('compact');
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 8), 0, S.maxRepoHealth);
       recordOutcome(S, id, false, compactFits ? 'clearLostThreadCompact' : 'clearLostThread', msg('stamp_clear_lost_thread'), {
-        consequence: msg(subagentFits ? 'notice_clear_lost_subagent' : (compactFits ? 'notice_clear_lost_compact' : 'notice_clear_lost_continue')),
+        consequence: msg(
+          subagentFits
+            ? 'notice_clear_lost_subagent'
+            : (compactFits ? 'notice_clear_lost_compact' : 'notice_clear_lost_continue'),
+          compactFits ? { minK } : undefined,
+        ),
         speaker: subagentFits ? 'bot' : 'matt',
         emotion: subagentFits ? 'strained' : 'explain',
         bark: msg(subagentFits ? 'bark_clear_lost_subagent' : (compactFits ? 'bark_clear_lost_compact' : 'bark_clear_lost_continue')),
@@ -5796,7 +5935,9 @@ function applyAction(S, act) {
     } else {
       S.repoHealth = clamp(S.repoHealth - 5, 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'clearUnneeded', msg('stamp_clear_unneeded'), {
-        consequence: msg('notice_clear_unneeded'),
+        consequence: hCost === 0
+          ? msg('notice_clear_unneeded_free')
+          : msg('notice_clear_unneeded', { hours: { unit: 'hour', n: hCost } }),
         speaker: 'bot',
         emotion: 'smart',
         bark: msg('bark_clear_unneeded'),
@@ -6206,7 +6347,7 @@ function applyAction(S, act) {
       });
       S.score += 24;
       if (!maybeCompleteOffRepo(S, id)) {
-        recordOutcome(S, id, true, 'researchDone', msg('stamp_research_done'), {
+        recordOutcome(S, id, true, 'researchDone', msg(m.offRepo ? 'stamp_research_done_off_repo' : 'stamp_research_done'), {
           consequence: msg(m.offRepo ? 'notice_research_done_off_repo' : 'notice_research_done', { cost }),
           speaker: 'bot',
           emotion: 'smart',
@@ -6219,7 +6360,9 @@ function applyAction(S, act) {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_research_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'researchUnneeded', msg('stamp_research_unneeded'), {
-        consequence: msg('notice_research_unneeded'),
+        consequence: hCost === 0
+          ? msg('notice_research_unneeded_free')
+          : msg('notice_research_unneeded', { hours: { unit: 'hour', n: hCost } }),
         speaker: 'matt',
         emotion: 'calm',
         bark: msg('bark_research_unneeded'),
@@ -6382,7 +6525,7 @@ function applyAction(S, act) {
       m.planningInWindow = true;
       const otherBlocker = firstBlocker(m);
       const destMsg = otherBlocker
-        ? msg('notice_wayfinder_cleared_blocker', { blocker: { key: otherBlocker.stampKey, lower: true } })
+        ? msg('notice_wayfinder_cleared_blocker', { blocker: { key: otherBlocker.blockerNameKey } })
         : msg(wf.destination === 'inplace' ? 'notice_wayfinder_cleared_inplace' : 'notice_wayfinder_cleared_spec');
       recordOutcome(S, id, true, 'wayfinderCleared', msg('stamp_wayfinder_cleared'), {
         consequence: destMsg,
@@ -6468,7 +6611,7 @@ function applyAction(S, act) {
 
   if (id === 'grill-me') {
     if (m.externalUnknown && !m.researched) {
-      pushStackBlock(S, { kind: 'noise', msgKey: 'stack_grill_no_api', tokensK: cost, noise: true });
+      pushStackBlock(S, { kind: 'noise', msgKey: m.offRepo ? 'stack_grill_no_facts' : 'stack_grill_no_api', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 14), 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'needResearch', msg('stamp_need_research'), {
         consequence: msg('notice_need_research_grill_me'),
@@ -6777,10 +6920,33 @@ function openReviewDefectChoice(S, actionId, sourceMeta) {
   const isStandards = classifyReviewDefect(S) === 'standards';
   const template = isStandards ? MID_STAGE_EVENTS.review_defect_standards : MID_STAGE_EVENTS.review_defect_spec;
   const fixHours = S.hoursLeft >= 2 && m.windowCompacted ? 2 : 1;
+  const vectorKey = isStandards ? 'review_vector_standards' : 'review_vector_spec';
   const titleKey = isStandards ? 'review_defect_standards_title' : 'review_defect_spec_title';
-  const textKey = isStandards ? 'review_defect_standards_text' : 'review_defect_spec_text';
   const textParams = { hours: { unit: 'hour', n: fixHours } };
-  const barkKey = isStandards ? 'review_defect_standards_bark' : 'review_defect_spec_bark';
+  let textKey;
+  let barkKey;
+  if (isStandards) {
+    const debtCause = Boolean(S.shelf && S.shelf.glossary && getDebtTaxK(S) > 0);
+    textKey = debtCause ? 'review_defect_standards_debt_text' : 'review_defect_standards_text';
+    barkKey = debtCause ? 'review_defect_standards_debt_bark' : 'review_defect_standards_bark';
+  } else {
+    const windowNoisy = Boolean(
+      (sourceMeta && sourceMeta.riskyBuild)
+      || m.windowCompacted
+      || (actionId === 'implement-spec' && m.specCompacted),
+    );
+    const hasTsIgnore = Boolean(S.shelf && Array.isArray(S.shelf.denisBombs) && S.shelf.denisBombs.includes('hack_ts_ignore'));
+    if (windowNoisy) {
+      textKey = 'review_defect_spec_text';
+      barkKey = 'review_defect_spec_bark';
+    } else if (hasTsIgnore) {
+      textKey = 'review_defect_spec_ts_ignore_text';
+      barkKey = 'review_defect_spec_ts_ignore_bark';
+    } else {
+      textKey = 'review_defect_spec_fragile_text';
+      barkKey = 'review_defect_spec_fragile_bark';
+    }
+  }
 
   m.pendingReviewChoice = {
     id: 'review_defect',
@@ -6807,7 +6973,7 @@ function openReviewDefectChoice(S, actionId, sourceMeta) {
     barkKey,
   };
 
-  recordOutcome(S, actionId, true, 'reviewDefectChoice', msg('stamp_review_defect', { vector: template.vector.toUpperCase() }), {
+  recordOutcome(S, actionId, true, 'reviewDefectChoice', msg('stamp_review_defect', { vector: { key: vectorKey, upper: true } }), {
     consequence: msg(textKey, textParams),
     speaker: template.speaker,
     emotion: template.emotion,
@@ -6866,8 +7032,26 @@ function triggerTacticalTornado(S, actionId, attemptedCost) {
     noise: true,
   });
   trimStackToCap(S, ZONE_THRESHOLDS.HARD_CAP);
+  const legal = new Set(legalActionIds(S));
+  const clearWipesPlan = Boolean(
+    S.mission && S.mission.grilled && S.mission.grillSource === 'stack' && !(S.shelf && S.shelf.spec)
+  );
+  const compactSafe = legal.has('compact') && hasOpenWork(S) && hourCost(S, 'compact') < S.hoursLeft;
+  const clearSafe = legal.has('clear') && !clearWipesPlan && hourCost(S, 'clear') < S.hoursLeft;
+  const clearWipePlayable = legal.has('clear') && clearWipesPlan && hourCost(S, 'clear') < S.hoursLeft;
+  const tornadoNoticeKey = shielded
+    ? (compactSafe
+      ? 'notice_tactical_tornado_shield'
+      : (clearSafe
+        ? 'notice_tactical_tornado_shield_early'
+        : (clearWipePlayable ? 'notice_tactical_tornado_shield_wipe' : 'notice_tactical_tornado_shield_tight')))
+    : (compactSafe
+      ? 'notice_tactical_tornado'
+      : (clearSafe
+        ? 'notice_tactical_tornado_early'
+        : (clearWipePlayable ? 'notice_tactical_tornado_wipe' : 'notice_tactical_tornado_tight')));
   recordOutcome(S, actionId, false, 'tacticalTornado', msg(shielded ? 'stamp_tactical_tornado_shield' : 'stamp_tactical_tornado'), {
-    consequence: msg(shielded ? 'notice_tactical_tornado_shield' : 'notice_tactical_tornado'),
+    consequence: msg(tornadoNoticeKey),
     speaker: shielded ? 'matt' : 'bot',
     emotion: shielded ? 'approve' : 'tornado',
     bark: msg(shielded ? 'synergy_tdd_seams_bark' : 'bark_tactical_tornado'),
@@ -6882,6 +7066,7 @@ function firstBlocker(m) {
     return {
       notice: 'needTriage',
       stampKey: 'stamp_need_triage',
+      blockerNameKey: 'blocker_name_need_triage',
       dmg: 14,
       speaker: 'matt',
       emotion: 'skeptic',
@@ -6893,6 +7078,7 @@ function firstBlocker(m) {
     return {
       notice: 'needDiagnose',
       stampKey: 'stamp_need_diagnose',
+      blockerNameKey: 'blocker_name_need_diagnose',
       dmg: 16,
       speaker: 'bot',
       emotion: 'strained',
@@ -6904,6 +7090,7 @@ function firstBlocker(m) {
     return {
       notice: 'needResearch',
       stampKey: 'stamp_need_research',
+      blockerNameKey: 'blocker_name_need_research',
       dmg: 16,
       speaker: 'bot',
       emotion: 'strained',
@@ -6915,6 +7102,7 @@ function firstBlocker(m) {
     return {
       notice: 'needQuestionnaire',
       stampKey: 'stamp_need_questionnaire',
+      blockerNameKey: 'blocker_name_need_questionnaire',
       dmg: 16,
       speaker: 'lena',
       emotion: 'skeptic',
@@ -6926,6 +7114,7 @@ function firstBlocker(m) {
     return {
       notice: 'needWayfinder',
       stampKey: 'stamp_need_wayfinder',
+      blockerNameKey: 'blocker_name_need_wayfinder',
       dmg: 16,
       speaker: 'matt',
       emotion: 'skeptic',
@@ -6937,6 +7126,7 @@ function firstBlocker(m) {
     return {
       notice: 'misalignment',
       stampKey: 'stamp_misalignment',
+      blockerNameKey: 'blocker_name_misalignment',
       dmg: 18,
       cause: 'misalignment',
       speaker: 'lena',
@@ -6949,6 +7139,7 @@ function firstBlocker(m) {
     return {
       notice: 'uiFogBlocked',
       stampKey: 'stamp_ui_fog_blocked',
+      blockerNameKey: 'blocker_name_ui_fog_blocked',
       dmg: 14,
       speaker: 'lena',
       emotion: 'skeptic',
@@ -7069,7 +7260,7 @@ function resolveDebriefCmd(actionId, loc, legacyFallback = '') {
   return legacyFallback || String(actionId);
 }
 
-function formatDebriefEntries(rawLog, loc) {
+function formatDebriefEntries(rawLog, loc, state = null) {
   if (!Array.isArray(rawLog)) return [];
   return rawLog.map((e) => {
     if (!e || typeof e !== 'object') {
@@ -7084,7 +7275,7 @@ function formatDebriefEntries(rawLog, loc) {
       };
     }
     const legacyLabel = typeof e.label === 'string' ? e.label : '';
-    return {
+    const out = {
       action: e.action || '',
       actionCmd: resolveDebriefCmd(e.action, loc, legacyLabel),
       ok: Boolean(e.ok),
@@ -7093,6 +7284,10 @@ function formatDebriefEntries(rawLog, loc) {
       recCmd: e.rec ? resolveDebriefCmd(e.rec, loc, '') : '',
       rolledBack: Boolean(e.rolledBack),
     };
+    if (e.consequence !== undefined) {
+      out.consequence = resolveMsg(loc, e.consequence, '', state);
+    }
+    return out;
   });
 }
 
@@ -7115,14 +7310,29 @@ function buildTutorialShelfTrack(S, loc) {
   };
 }
 
-export function getViewModel(S, locale = 'ru') {
-  const loc = locale === 'en' ? 'en' : 'ru';
+export function countClearedOvertimeDays(run) {
+  if (!run || typeof run !== 'object') return 0;
+  const mapDays = Array.isArray(run.mapDays) ? run.mapDays : [];
+  if (mapDays.some((d) => d && (Number(d.overtimeDay) || 0) > 0)) {
+    return mapDays.filter((d) => d && d.completed && (Number(d.overtimeDay) || 0) > 0).length;
+  }
+  const completedNodes = Array.isArray(run.completedNodes) ? run.completedNodes : [];
+  const fromNodes = completedNodes.filter((n) => n && ((Number(n.overtimeDay) || 0) > 0 || (Number(n.day) || 0) > 5)).length;
+  return Math.max(fromNodes, Math.max(0, completedNodes.length - 5));
+}
+
+export function getViewModel(S, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const m = S.mission;
   const actMeta = ACTS.find((a) => a.act === m.act) || ACTS[0];
   const playedSet = new Set(Array.isArray(S.playedSkills) ? S.playedSkills : []);
   const hideBadges = Boolean(S.settings && S.settings.hideBadgesFromAct1);
   const shelfChipsCount = (S.shelf && Array.isArray(S.shelf.retroChips)) ? S.shelf.retroChips.length : 0;
   const retroSlotCount = (m && m.retroWindow && shelfChipsCount >= getMaxRetroSlots(S)) ? shelfChipsCount : 0;
+  const activeRetroChoices = m && m.retroWindow
+    ? (Array.isArray(m.retroChoices) && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S))
+    : (Array.isArray(m && m.retroChoices) ? m.retroChoices : []);
+  const retroOfferCount = activeRetroChoices.length;
   const describeAction = (id, extra = {}) => {
     const meta = SKILLS[id] || { id, cmd: id, shortCmd: id, label: id, group: 'skill', suit: 'flow', modelInvoked: false };
     const introLvl = SKILL_INTRO_STAGE[id];
@@ -7154,14 +7364,27 @@ export function getViewModel(S, locale = 'ru') {
     const resolvedShortCmd = typeof shortEntry === 'string'
       ? shortEntry
       : (meta.shortCmd && meta.shortCmd.startsWith('/') ? meta.shortCmd : resolvedCmd);
-    const isRetroPick = id === 'retro-a' || id === 'retro-b' || id === 'retro-c' || id === 'retro-log';
+    const isRetroOption = id === 'retro-a' || id === 'retro-b' || id === 'retro-c';
+    const isRetroPick = isRetroOption || id === 'retro-log';
+    const effectiveRetroCount = retroOfferCount > 0 ? retroOfferCount : 2;
+    let resolvedWhen = typeof whenEntry === 'string' ? whenEntry : (meta.when || '');
+    let resolvedNotWhen = typeof notEntry === 'string' ? notEntry : (meta.notWhen || '');
+    if (isRetroOption) {
+      if (retroOfferCount === 1) {
+        resolvedWhen = i18nT(loc, 'learn_retro_single_when');
+        resolvedNotWhen = i18nT(loc, 'learn_retro_single_not');
+      } else {
+        resolvedWhen = typeof whenEntry === 'string' ? i18nT(loc, `learn_${id}_when`, { n: effectiveRetroCount }) : resolvedWhen;
+        resolvedNotWhen = typeof notEntry === 'string' ? i18nT(loc, `learn_${id}_not`, { n: effectiveRetroCount }) : resolvedNotWhen;
+      }
+    }
     return {
       ...meta,
       cmd: resolvedCmd,
       shortCmd: resolvedShortCmd,
       label: dynamicLabel,
-      when: typeof whenEntry === 'string' ? whenEntry : (meta.when || ''),
-      notWhen: typeof notEntry === 'string' ? notEntry : (meta.notWhen || ''),
+      when: resolvedWhen,
+      notWhen: resolvedNotWhen,
       tokenCost: tokenCost(S, id),
       hourCost: hourCost(S, id),
       reviewRisk: getReviewRisk(S, id),
@@ -7272,6 +7495,7 @@ export function getViewModel(S, locale = 'ru') {
       phase: S.run ? S.run.phase : 'stage',
       day: S.run ? S.run.day : 0,
       overtimeDay: S.run ? S.run.overtimeDay : 0,
+      overtimeCleared: S.run ? countClearedOvertimeDays(S.run) : 0,
       isOvertime: Boolean(S.run && S.run.isOvertime),
       mapDays: S.run ? (S.run.mapDays || []).map((d) => localizeRunMapDay(d, loc)) : [],
       currentChoices: S.run && S.run.phase === 'map' ? (S.run.currentChoices || []).map((n) => localizeRunNode(n, loc)) : [],
@@ -7368,7 +7592,7 @@ export function getViewModel(S, locale = 'ru') {
       activeDilemmas: getActiveDilemmas(S, loc),
       retroWindow: m.retroWindow,
       retroCleared: m.retroCleared,
-      retroChoices: (m.retroChoices || []).map((cid) => localizeRetroChip(RETRO_UPGRADES.find((u) => u.id === cid), loc)).filter(Boolean),
+      retroChoices: activeRetroChoices.map((cid) => localizeRetroChip(RETRO_UPGRADES.find((u) => u.id === cid), loc)).filter(Boolean),
       ticketsTotal: m.ticketsTotal,
       ticketsRemaining: m.ticketsRemaining,
     },
@@ -7390,7 +7614,7 @@ export function getViewModel(S, locale = 'ru') {
         ? bossFeedback.consequence
         : (typeof S.lastConsequence === 'string' && isLegacyOpening && resolvedIntro
           ? resolvedIntro.text
-          : resolveMsg(loc, S.lastConsequence, ''));
+          : resolveMsg(loc, S.lastConsequence, '', S));
       const bark = bossFeedback
         ? bossFeedback.bark
         : (S.lastBark && !S.lastBark.msgKey && typeof S.lastBark.text === 'string' && isLegacyOpening && resolvedIntro
@@ -7419,8 +7643,8 @@ export function getViewModel(S, locale = 'ru') {
           : i18nT(loc, 'debriefTitle', { n: m ? m.num : 1 });
       return {
         title,
-        entries: formatDebriefEntries(S.levelLog, loc),
-        runEntries: formatDebriefEntries(S.runLog, loc),
+        entries: formatDebriefEntries(S.levelLog, loc, S),
+        runEntries: formatDebriefEntries(S.runLog, loc, S),
       };
     })(),
     actions: {
@@ -7546,6 +7770,7 @@ export const GAME_RULES = {
   decodeDuelPayload,
   parseDuelFromSearch,
   buildDuelUrl,
+  buildDuelShareText,
   isDuelMatchingView,
   buildDuelBannerData,
   buildDuelVerdictData,

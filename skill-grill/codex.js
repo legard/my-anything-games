@@ -1,7 +1,7 @@
 // «Кодекс скиллов» (Field Guide), дерево 5 границ фазы и персональный «План на завтра».
 // Pure ES module (no DOM). Synchronized with design/knowledge.json (K1–K16) and research/03-upstream-skills-drift.md.
 
-import { normalizeLocale, onLocaleRegistered, t } from './i18n/index.js';
+import { DEFAULT_LOCALE, ensureLocale, onLocaleRegistered, t } from './i18n/index.js';
 
 const CODEX_CATEGORY_IDS = ['flow', 'build', 'diag', 'boundary'];
 
@@ -20,9 +20,9 @@ const SKILL_CODEX_META = [
   // --- Build & Review (build) ---
   { id: 'implement', cmd: '/implement', category: 'build', modelInvoked: false, requiresSetup: false, knowledgeIds: ['K7'] },
   { id: 'implement-spec', cmd: '/implement-spec', category: 'build', modelInvoked: false, requiresSetup: true, knowledgeIds: ['K7'] },
-  { id: 'tdd', cmd: '/tdd', category: 'build', modelInvoked: true, requiresSetup: false, knowledgeIds: ['K8'] },
-  { id: 'code-review', cmd: '/code-review', category: 'build', modelInvoked: true, requiresSetup: true, knowledgeIds: ['K8'] },
-  { id: 'pr', cmd: '/pr', category: 'build', modelInvoked: true, requiresSetup: false, knowledgeIds: ['K8'] },
+  { id: 'tdd', cmd: '/tdd', category: 'build', modelInvoked: false, cascadeOnly: true, requiresSetup: false, knowledgeIds: ['K8'] },
+  { id: 'code-review', cmd: '/code-review', category: 'build', modelInvoked: false, cascadeOnly: true, requiresSetup: true, knowledgeIds: ['K8'] },
+  { id: 'pr', cmd: '/pr', category: 'build', modelInvoked: false, cascadeOnly: true, requiresSetup: false, knowledgeIds: ['K8'] },
   { id: 'retro', cmd: '/retro', category: 'build', modelInvoked: false, requiresSetup: false, knowledgeIds: ['K10'] },
 
   // --- Diagnosis & Debt (diag) ---
@@ -53,6 +53,17 @@ export const DEFAULT_CODEX_SEEN = Object.freeze([]);
 
 const CODEX_VALID_ID_SET = new Set(SKILL_CODEX_META.map((m) => m.id));
 export const CODEX_BOUNDARY_ID_SET = new Set(PHASE_BOUNDARY_META.map((b) => b.id));
+export const CASCADE_ONLY_SKILL_IDS = new Set([
+  'tdd',
+  'code-review',
+  'pr',
+  'grilling',
+  'domain-modeling',
+  'regression-test',
+  'codebase-design',
+]);
+const NON_SHELF_CODEX_IDS = new Set(['clear', 'compact', 'handoff', 'subagent', 'continue', 'wait-what', 'grill-me']);
+const COPY_EXAMPLE_CODEX_IDS = new Set(['continue', 'subagent']);
 
 export function normalizeSkillId(rawId) {
   if (typeof rawId !== 'string' || !rawId) return '';
@@ -138,26 +149,22 @@ export function collectCodexUnlocks(state, actId = '') {
   return out;
 }
 
-function resolveCodexLocale(locale) {
-  return normalizeLocale(locale) || 'ru';
-}
-
-export function formatCodexProgress(seenIds, locale = 'ru') {
-  const loc = resolveCodexLocale(locale);
+export function formatCodexProgress(seenIds, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const seen = sanitizeCodexSeen(seenIds).length;
   return t(loc, 'codexProgress', { seen, total: SKILL_CODEX_META.length });
 }
 
-export function getCodexCategories(locale = 'ru') {
-  const loc = resolveCodexLocale(locale);
+export function getCodexCategories(locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   return CODEX_CATEGORY_IDS.map((id) => ({
     id,
     label: t(loc, `codex_categories.${id}`),
   }));
 }
 
-export function getPhaseBoundaryTree(locale = 'ru') {
-  const loc = resolveCodexLocale(locale);
+export function getPhaseBoundaryTree(locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   return PHASE_BOUNDARY_META.map((step) => ({
     order: step.order,
     id: step.id,
@@ -169,16 +176,16 @@ export function getPhaseBoundaryTree(locale = 'ru') {
   }));
 }
 
-export function getSkillFlavor(skillId, locale = 'ru') {
-  const loc = resolveCodexLocale(locale);
+export function getSkillFlavor(skillId, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const canonicalId = normalizeSkillId(skillId);
   const exists = SKILL_CODEX_META.some((m) => m.id === canonicalId);
   if (!exists) return '';
   return t(loc, `codex_cards.${canonicalId}.flavor`);
 }
 
-export function getCodex(locale = 'ru') {
-  const loc = resolveCodexLocale(locale);
+export function getCodex(locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const categories = getCodexCategories(loc);
   const catLabelById = Object.fromEntries(categories.map((c) => [c.id, c.label]));
 
@@ -188,8 +195,11 @@ export function getCodex(locale = 'ru') {
     title: t(loc, `codex_cards.${meta.id}.title`),
     category: meta.category,
     categoryLabel: catLabelById[meta.category] || meta.category,
-    modelInvoked: meta.modelInvoked,
+    modelInvoked: Boolean(meta.modelInvoked),
+    cascadeOnly: Boolean(meta.cascadeOnly) || CASCADE_ONLY_SKILL_IDS.has(meta.id),
     requiresSetup: meta.requiresSetup,
+    writesToShelf: !NON_SHELF_CODEX_IDS.has(meta.id),
+    copiesExample: COPY_EXAMPLE_CODEX_IDS.has(meta.id),
     knowledgeIds: meta.knowledgeIds.slice(),
     symptom: t(loc, `codex_cards.${meta.id}.symptom`),
     shelfEffect: t(loc, `codex_cards.${meta.id}.shelfEffect`),
@@ -213,12 +223,15 @@ export function getCodex(locale = 'ru') {
     seenBadge: t(loc, 'codexSeenBadge'),
     unseenBadge: t(loc, 'codexUnseenBadge'),
     modelInvokedBadge: t(loc, 'codexModelInvokedBadge'),
+    cascadeBadge: t(loc, 'codexCascadeBadge'),
     setupBadge: t(loc, 'codexSetupBadge'),
     fieldSymptom: t(loc, 'codexFieldSymptom'),
     fieldShelf: t(loc, 'codexFieldShelf'),
+    fieldResult: t(loc, 'codexFieldResult'),
     fieldAvoid: t(loc, 'codexFieldAvoid'),
     fieldPrompt: t(loc, 'codexFieldPrompt'),
     copyCmdBtn: t(loc, 'copyCmdBtn'),
+    copyExampleBtn: t(loc, 'copyExampleBtn'),
     copiedCmdBtn: t(loc, 'copiedCmdBtn'),
     copyFailedBtn: t(loc, 'copyFailedBtn'),
     boundaryTreeSummary: t(loc, 'boundaryTreeSummary'),
@@ -236,11 +249,11 @@ export function getCodex(locale = 'ru') {
 
 // Backward-compatible default exports (refreshed in place whenever a locale catalog registers,
 // so cold browser module evaluation never retains raw translation keys).
-const DEFAULT_CODEX_RU = getCodex('ru');
-export const CODEX_CATEGORIES = DEFAULT_CODEX_RU.categories;
-export const SKILL_CODEX = DEFAULT_CODEX_RU.cards;
-export const PHASE_BOUNDARY_TREE = DEFAULT_CODEX_RU.boundaryTree;
-export const SKILL_FLAVOR = DEFAULT_CODEX_RU.flavors;
+const DEFAULT_CODEX = getCodex(DEFAULT_LOCALE);
+export const CODEX_CATEGORIES = DEFAULT_CODEX.categories;
+export const SKILL_CODEX = DEFAULT_CODEX.cards;
+export const PHASE_BOUNDARY_TREE = DEFAULT_CODEX.boundaryTree;
+export const SKILL_FLAVOR = DEFAULT_CODEX.flavors;
 
 const CODEX_BY_ID = Object.fromEntries(SKILL_CODEX.map((c) => [c.id, c]));
 
@@ -259,7 +272,7 @@ function syncArrayInPlace(target, next) {
 }
 
 export function refreshDefaultCodexExports() {
-  const fresh = getCodex('ru');
+  const fresh = getCodex(DEFAULT_LOCALE);
   syncArrayInPlace(CODEX_CATEGORIES, fresh.categories);
   syncArrayInPlace(SKILL_CODEX, fresh.cards);
   syncArrayInPlace(PHASE_BOUNDARY_TREE, fresh.boundaryTree);
@@ -339,8 +352,8 @@ const PATTERN_PICKS = {
  * Build personalized «План на завтра» / Tomorrow's Plan based on real run mistake history
  * (`S.runLog` / `S.levelLog` / `S.trail`) or a raw mistake log array.
  */
-export function buildTomorrowPlan(input, locale = 'ru') {
-  const loc = resolveCodexLocale(locale);
+export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
   const isLogArray = Array.isArray(input);
   const S = isLogArray ? null : input;
   const fullLog = isLogArray
@@ -386,6 +399,7 @@ export function buildTomorrowPlan(input, locale = 'ru') {
       symptom: card.symptom,
       shelfEffect: card.shelfEffect,
       promptExample: card.promptExample,
+      copiesExample: Boolean(card.copiesExample),
     };
   });
 
@@ -408,7 +422,7 @@ export function buildAgentsMdSnippet(planOrState, stateOrLocale = {}, localeArg)
   } else if (stateOrLocale && typeof stateOrLocale === 'object') {
     state = stateOrLocale;
   }
-  const loc = resolveCodexLocale(locInput);
+  const loc = ensureLocale(locInput);
 
   let plan = planOrState;
   const looksLikePlan = planOrState && typeof planOrState === 'object' && Array.isArray(planOrState.recommendations);
