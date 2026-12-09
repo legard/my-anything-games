@@ -768,7 +768,7 @@ export const SCENARIO_POOL = [
     title: 'Случайный дедлок при записи',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'Транзакция встаёт колом под нагрузкой, но локально не ловится. Не чини вслепую — поймай красный цикл!',
+    missionText: 'Транзакция встаёт колом под нагрузкой, но локально не ловится. Не чини вслепую — поймай падающий тест!',
     bark: 'Дедлок прячется под нагрузкой!',
     stackBlocks: [
       { kind: 'logs', label: 'Снимки блокировок БД', tokensK: 56, noise: true, jargon: false },
@@ -1221,7 +1221,7 @@ export const SCENARIO_POOL = [
     title: 'Пропавшие события в полночь UTC',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: 'Ровно в полночь витрина теряет 12% покупок. Поймай сбой по часовому поясу и закрой регрессией без /clear!',
+    missionText: 'Ровно в полночь витрина теряет 12% покупок. Поймай сбой часового пояса и закрой тестом без /clear!',
     bark: 'Полночь съедает выручку в отчёте!',
     stackBlocks: [
       { kind: 'logs', label: 'Логи ночной выгрузки данных', tokensK: 34, noise: true, jargon: false },
@@ -2172,7 +2172,7 @@ export const DAILY_MODIFIERS = [
     id: 'no_compact',
     title: 'Без /compact',
     desc: 'Команда /compact отключена на весь вызов — держи Умную зону чистым /clear и Subagent.',
-    culprit: 'Мэтт: «Выкрутил ручку /compact ради чистоты бенчмарка — выкручивайся.»',
+    culprit: 'Мэтт: «Выдернул рубильник /compact ради чистоты бенчмарка — выкручивайся».',
   },
   {
     id: 'single_implement',

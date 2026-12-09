@@ -310,19 +310,24 @@
   "tourSkip": "Skip",
   "tourSteps": [
     {
+      "target": "#mission-callout",
+      "title": "1. Stage Mission & Resources",
+      "text": "This card states what you must ship before the shift ends. Keep an eye on Hours to Ship and Repo Health in the top bar."
+    },
+    {
+      "target": "#stack-space",
+      "title": "2. Bot's Context Stack",
+      "text": "Temporary chat memory in tokens: 0–100k is Smart Zone, 145k+ triggers Tactical Tornado. Running /clear wipes the Stack to 0k."
+    },
+    {
+      "target": "#shelf-space",
+      "title": "3. Repo Shelf",
+      "text": "Persistent project files and Retro Chips. Everything saved to the Repo Shelf survives /clear and carries across shifts."
+    },
+    {
       "target": "#objects",
-      "title": "1. Skills & the “?” Rule",
-      "text": "Each / card is a Skill for Bot (adds +Nk tokens to the Stack). Tap “?” on any card or phase boundary on the right to see when to run it."
-    },
-    {
-      "target": "#board",
-      "title": "2. Bot's Context Stack vs Repo Shelf",
-      "text": "Bot's Context Stack is temporary chat memory in tokens (above 100k tokens Bot degrades; /clear resets it to 0k). Repo Shelf keeps files that survive /clear."
-    },
-    {
-      "target": "#mast",
-      "title": "3. Tutorial Shield & Help",
-      "text": "On Stage 1, Tutorial Shield rolls back the first mistake of each type for free. Need help? Use “Ask Matt” (P), “Codex”, or “Rules ?”."
+      "title": "4. Skill Hand & Phase Boundaries",
+      "text": "Play / skill cards on the left (+Nk tokens) and phase boundaries on the right (/clear, /compact…). Stage 1 Tutorial Shield rolls back the first mistake of each type; Ask Matt (P) and “?” help anytime."
     }
   ],
   "closeBtn": "Close",
@@ -1005,7 +1010,7 @@
   "bark_clear_wayfinder": "Fresh window for the next branch.",
   "bark_clear_wiped_grill_me": "Total amnesia! Mind explaining it again?",
   "bark_clear_clean_act2_0": "Hey past me! The Shelf is our journal!",
-  "bark_clear_clean_act2_1": "Weird… didn't Lena say that Stripe line?",
+  "bark_clear_clean_act2_1": "Weird… didn't Lena say that legacy line?",
   "bark_clear_clean_act2_2": "Clean Stack, Shelf intact — let's roll!",
   "bark_clear_clean_act2_3": "Seventh Bot this week, Shelf still stands!",
   "bark_clear_clean_act1_0": "Fresh mind — 0k, let's roll!",

@@ -1020,6 +1020,34 @@ let activeComic = null; // { stripId, archetype, panels, currentIdx, isRewatch }
 
 // Active 4-step interactive spotlight tour state
 let activeTour = null; // { steps, currentIdx }
+let tourSavedMobileShelfOpen = null;
+
+function restoreTourMobileShelf({ sync = false } = {}) {
+  if (tourSavedMobileShelfOpen === null) return false;
+  const prev = tourSavedMobileShelfOpen;
+  tourSavedMobileShelfOpen = null;
+  if (mobileShelfExpanded !== prev) {
+    mobileShelfExpanded = prev;
+    if (sync && kernel.S) syncDOM();
+    return true;
+  }
+  return false;
+}
+
+function syncTourMobileShelfForStep(step) {
+  const isMob = window.innerWidth <= 780;
+  if (step && step.target === '#shelf-space' && isMob) {
+    if (!mobileShelfExpanded) {
+      if (tourSavedMobileShelfOpen === null) {
+        tourSavedMobileShelfOpen = false;
+      }
+      mobileShelfExpanded = true;
+      if (kernel.S) syncDOM();
+    }
+  } else {
+    restoreTourMobileShelf({ sync: true });
+  }
+}
 
 function isTourSeen() {
   try {
@@ -1208,6 +1236,7 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
     }
   }
   if (kernel.S) syncDOM();
+  if (activeTour) positionTourElements();
   if (prevPinnedInfo && !activeModal && !activeComic && !activeTour) {
     if (prevPinnedInfo.actId) {
       let refreshedAnchor = null;
@@ -1654,6 +1683,7 @@ function startDailyGrill(dateStr = null, { keepDuel = false } = {}) {
   activeModal = null;
   activeComic = null;
   activeTour = null;
+  restoreTourMobileShelf();
   ui.comicOverlay.hidden = true;
   ui.tourOverlay.hidden = true;
   hintData = null;
@@ -1687,6 +1717,7 @@ function startBossFight(customSeed = null) {
   activeModal = null;
   activeComic = null;
   activeTour = null;
+  restoreTourMobileShelf();
   ui.comicOverlay.hidden = true;
   ui.tourOverlay.hidden = true;
   hintData = null;
@@ -1760,6 +1791,7 @@ function startFreeRun(customSeed = null, personaId = null, { allowDuelPersona = 
   activeModal = null;
   activeComic = null;
   activeTour = null;
+  restoreTourMobileShelf();
   ui.comicOverlay.hidden = true;
   ui.tourOverlay.hidden = true;
   hintData = null;
@@ -1908,7 +1940,7 @@ function buildComicPanels(stripId, archetypeId = 'architect') {
   };
 }
 
-function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false } = {}) {
+function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false, fromGallery = false } = {}) {
   const data = buildComicPanels(stripId, archetypeId);
   if (!data || !data.panels.length) return;
   unlockStrip(stripId);
@@ -1916,6 +1948,7 @@ function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false 
     ...data,
     archetypeId,
     isRewatch,
+    fromGallery: Boolean(fromGallery),
     currentIdx: isRewatch ? data.panels.length - 1 : 0,
   };
   soundEngine.playCue('comic');
@@ -1924,10 +1957,24 @@ function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false 
   syncDialogFocusAndInert();
 }
 
+function shouldAutoStartSpotlightTour(closedStripId, wasRewatch, wasFromGallery, view) {
+  if (closedStripId !== 'strip_act1_open') return false;
+  if (wasRewatch || wasFromGallery) return false;
+  if (isTourSeen()) return false;
+  if (fastMode || query.has('level') || query.has('challenge') || query.has('duel')) return false;
+  if (query.get('mode') === 'daily' || query.get('mode') === 'run' || query.get('mode') === 'boss') return false;
+  if (query.get('codex') === '1') return false;
+  if (!view || !view.campaign || view.campaign.practiceMode) return false;
+  if ((view.run && view.run.active) || (view.daily && view.daily.active)) return false;
+  if (view.campaign.stageNum !== 1) return false;
+  return canRunBoardTour(view);
+}
+
 function closeComicStrip() {
   if (!activeComic) return;
   const closedStripId = activeComic.stripId;
   const wasRewatch = Boolean(activeComic.isRewatch);
+  const wasFromGallery = Boolean(activeComic.fromGallery);
   markStripSeen(closedStripId);
   activeComic = null;
   ui.comicOverlay.hidden = true;
@@ -1936,10 +1983,14 @@ function closeComicStrip() {
   if (closedStripId === 'strip_boss_matt_intro' && !wasRewatch) {
     soundEngine.playCue('boss_round');
   }
+  const view = kernel.S ? getViewModel(kernel.S, currentLocale) : null;
+  if (shouldAutoStartSpotlightTour(closedStripId, wasRewatch, wasFromGallery, view)) {
+    startSpotlightTour();
+  }
 }
 
 // =========================================================
-// INTERACTIVE 3-STEP SPOTLIGHT TOUR (MATT)
+// INTERACTIVE 4-STEP SPOTLIGHT TOUR (MATT)
 // =========================================================
 function canRunBoardTour(view) {
   if (!view || view.status !== 'playing') return false;
@@ -1979,9 +2030,13 @@ function closeSpotlightTour() {
   if (!activeTour) return;
   markTourSeen();
   activeTour = null;
+  restoreTourMobileShelf();
   ui.tourOverlay.hidden = true;
   syncAudioMood();
   syncDOM();
+  if (window.innerWidth <= 780 && window.scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
 }
 
 function advanceTourStep(delta = 1) {
@@ -2009,6 +2064,7 @@ function positionTourElements() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const pad = 6;
+  const margin = 8;
 
   let r = null;
   if (target && !target.hidden) {
@@ -2034,21 +2090,23 @@ function positionTourElements() {
   ui.tourSpotlight.style.width = `${Math.round(spotW)}px`;
   ui.tourSpotlight.style.height = `${Math.round(spotH)}px`;
 
-  // Measure card and position safely inside viewport
-  const cardW = Math.min(410, vw - 16);
-  const cardH = Math.min(vh - 16, ui.tourCard.offsetHeight || 195);
+  // Measure rendered card and clamp strictly inside viewport with 8px margin
+  const measuredW = ui.tourCard.offsetWidth || Math.min(410, vw - margin * 2);
+  const measuredH = ui.tourCard.offsetHeight || 195;
+  const cardW = Math.min(measuredW, vw - margin * 2);
+  const cardH = Math.min(measuredH, vh - margin * 2);
   let cardLeft = spotLeft + spotW / 2 - cardW / 2;
-  cardLeft = Math.max(8, Math.min(vw - cardW - 8, cardLeft));
+  cardLeft = Math.max(margin, Math.min(vw - cardW - margin, cardLeft));
 
   let cardTop;
-  if (spotBottom + 14 + cardH <= vh - 8) {
+  if (spotBottom + 14 + cardH <= vh - margin) {
     cardTop = spotBottom + 14;
-  } else if (spotTop - 14 - cardH >= 8) {
+  } else if (spotTop - 14 - cardH >= margin) {
     cardTop = spotTop - 14 - cardH;
   } else {
-    // Tall highlighted area (e.g. #board): dock safely inside viewport bottom
-    cardTop = Math.max(8, vh - cardH - 10);
+    cardTop = spotTop >= vh - spotBottom ? margin : Math.max(margin, vh - cardH - margin);
   }
+  cardTop = Math.max(margin, Math.min(vh - cardH - margin, cardTop));
 
   ui.tourCard.style.left = `${Math.round(cardLeft)}px`;
   ui.tourCard.style.top = `${Math.round(cardTop)}px`;
@@ -2063,6 +2121,8 @@ function renderTourStep() {
   const total = activeTour.steps.length;
   const cur = activeTour.currentIdx;
 
+  syncTourMobileShelfForStep(step);
+
   ui.tourOverlay.hidden = false;
   renderPortraitInto(ui.tourPortrait, 'matt', 'explain');
   ui.tourCounter.textContent = t('tourStepOf', { n: cur + 1, total });
@@ -2071,8 +2131,8 @@ function renderTourStep() {
   ui.tourPrev.disabled = cur <= 0;
   ui.tourNext.textContent = cur >= total - 1 ? t('tourDone') : t('tourNext');
 
-  const target = document.querySelector(step.target);
-  if (target && window.innerWidth <= 900 && typeof target.scrollIntoView === 'function') {
+  const target = step && step.target ? document.querySelector(step.target) : null;
+  if (target && typeof target.scrollIntoView === 'function') {
     target.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
   positionTourElements();
@@ -3212,7 +3272,7 @@ function renderComicsModal(view) {
       btn.addEventListener('click', () => {
         soundEngine.playClick();
         setModal(null);
-        openComicStrip(id, { archetypeId: epilogueArch, isRewatch: seenStrips.has(id) });
+        openComicStrip(id, { archetypeId: epilogueArch, isRewatch: seenStrips.has(id), fromGallery: true });
       });
     } else {
       btn.disabled = true;
@@ -4295,6 +4355,7 @@ function syncDOM() {
   }
   if (activeTour && !tourAvailable) {
     activeTour = null;
+    restoreTourMobileShelf();
     ui.tourOverlay.hidden = true;
   }
 
@@ -5401,6 +5462,7 @@ function resetAllProgress() {
   activeDuelChallenge = null;
   pendingRetroReplaceChoice = null;
   mobileShelfExpanded = false;
+  tourSavedMobileShelfOpen = null;
   activeTour = null;
   activeComic = null;
   activeModal = null;
@@ -5450,13 +5512,21 @@ ui.tourPrev.addEventListener('click', () => advanceTourStep(-1));
 ui.tourNext.addEventListener('click', () => advanceTourStep(1));
 ui.tourSkip.addEventListener('click', () => { soundEngine.playClick(); closeSpotlightTour(); });
 
-window.addEventListener('resize', () => {
+window.addEventListener('scroll', () => {
   if (activeTour) positionTourElements();
+}, { passive: true });
+
+window.addEventListener('resize', () => {
+  if (activeTour) {
+    syncTourMobileShelfForStep(activeTour.steps[activeTour.currentIdx]);
+    positionTourElements();
+  }
   const nowMobile = window.innerWidth <= 780;
   if (nowMobile !== lastWasMobileViewport) {
     lastWasMobileViewport = nowMobile;
     const prevActive = document.activeElement;
     if (kernel.S) syncDOM();
+    if (activeTour) positionTourElements();
     if (
       prevActive instanceof HTMLElement
       && prevActive.isConnected
