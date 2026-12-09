@@ -108,7 +108,7 @@ export const SKILLS = {
     id: 'grill',
     cmd: '/grill-with-docs',
     shortCmd: '/grill-with-docs',
-    label: 'Прожарка + доки',
+    label: 'Прожарка + доки в репо',
     group: 'skill',
     suit: 'flow',
     modelInvoked: false,
@@ -121,7 +121,7 @@ export const SKILLS = {
     id: 'grill-me',
     cmd: '/grill-me',
     shortCmd: '/grill-me',
-    label: 'Быстрая прожарка',
+    label: 'Прожарка вне репо',
     group: 'skill',
     suit: 'flow',
     modelInvoked: false,
@@ -538,10 +538,10 @@ export const SKILLS = {
 export const DILEMMAS = {
   'grill-vs-docs': {
     id: 'grill-vs-docs',
-    title: 'Стек сейчас или Полка на неделю',
+    title: 'В репо (/grill-with-docs) vs вне репо (/grill-me)',
     left: 'grill-me',
     right: 'grill',
-    summary: '/grill-me быстрее и дешевле, но сгорит при /clear; /grill-with-docs кладёт GLOSSARY.md на Полку.',
+    summary: 'В репо — /grill-with-docs (GLOSSARY.md + ADR на Полку); вне репо или разово без файлов — /grill-me (сгорит при /clear).',
   },
   'risk-vs-clear': {
     id: 'risk-vs-clear',
@@ -700,11 +700,11 @@ export const SYNERGIES = RETRO_UPGRADES;
 
 // Progressive skill introduction by stage number (1..10), synced with design/levels.json.
 export const INTRODUCES = {
-  1: ['setup', 'grill', 'grill-me', 'to-spec', 'to-tickets', 'implement', 'implement-spec', 'clear'],
+  1: ['setup', 'grill', 'to-spec', 'to-tickets', 'implement', 'implement-spec', 'clear'],
   2: ['triage'],
   3: ['diagnose', 'subagent'],
   4: ['handoff', 'prototype', 'compact'],
-  5: ['research', 'wait-what'],
+  5: ['grill-me', 'research', 'wait-what'],
   6: ['arch'],
   7: ['wayfinder'],
   8: ['questionnaire', 'wizard'],
@@ -1964,6 +1964,7 @@ export function getActiveSymptoms(S, locale = 'ru') {
   if (!S.shelf.docsAgents && (m.multiTicket || m.backlogChaos || m.epicScale)) {
     list.push({ id: 'no-setup', label: i18nT(loc, 'core_symptom_no-setup') });
   }
+  if (m.offRepo && !m.grilled) list.push({ id: 'off-repo', label: i18nT(loc, 'core_symptom_off-repo') });
   if (m.jargonFog && !m.jargonCleared) list.push({ id: 'jargon', label: i18nT(loc, 'core_symptom_jargon') });
   if (m.backlogChaos && !m.triaged) list.push({ id: 'backlog', label: i18nT(loc, 'core_symptom_backlog') });
   if (m.bugActive && !m.bugFixed) list.push({ id: 'bug', label: i18nT(loc, 'core_symptom_bug') });
@@ -2085,7 +2086,7 @@ export function legalActionIds(S) {
   }
 
   if (!S.shelf.docsAgents && m.num === 1 && !(S.run && S.run.active)) {
-    const openingPool = ['setup', 'grill', 'grill-me', 'to-spec'].filter((id) => known.has(id));
+    const openingPool = ['setup', ...(m.grilled ? [] : ['grill']), 'to-spec'].filter((id) => known.has(id));
     const orderedOpening = pinSlots(openingPool);
     const openingBoundaries = S.contextK > 95 ? boundaries : ['clear'];
     return filterAffordable([...orderedOpening, ...openingBoundaries, 'wait']);
@@ -2127,7 +2128,7 @@ export function legalActionIds(S) {
       pushReq('implement');
       pushReq('implement-spec');
       if (m.denisDecoy === 'triage-own-tickets' && known.has('triage')) pushReq('triage');
-    } else if (!m.multiTicket && !m.bugOnly) {
+    } else if (!m.multiTicket && !m.bugOnly && !m.offRepo) {
       pushReq('implement');
     }
   }
@@ -2137,6 +2138,7 @@ export function legalActionIds(S) {
 
   const pushFill = (id) => {
     if (dailyMod === 'single_implement' && id === 'implement-spec') return;
+    if ((id === 'grill' || id === 'grill-me') && m.grilled && !(m.archSurveyed && !m.archPlanned)) return;
     if (id && known.has(id) && !cards.includes(id) && cards.length < targetSize) cards.push(id);
   };
 
@@ -2153,7 +2155,7 @@ export function legalActionIds(S) {
     S.seed,
     stageSalt + 3,
   );
-  if (!m.multiTicket && !m.bugOnly && known.has('implement')) pushFill('implement');
+  if (!m.multiTicket && !m.bugOnly && !m.offRepo && known.has('implement')) pushFill('implement');
   pushFill(foreignOnramps[0]);
   shuffleDeterministic(FLOW_IDS, S.seed, stageSalt + 5).forEach(pushFill);
   foreignOnramps.slice(1).forEach(pushFill);
@@ -2259,6 +2261,7 @@ export function recommendAction(S, legal) {
   }
   if (m.uiFog && !m.prototypeReturned && has('handoff')) return 'handoff';
 
+  if (m.offRepo && !m.grilled && has('grill-me')) return safeExec('grill-me');
   if (!m.grilled && has('grill')) return safeExec('grill');
   if (!m.grilled && has('grill-me')) return safeExec('grill-me');
 
@@ -2306,35 +2309,6 @@ export function recommendAction(S, legal) {
 
 // --- R14: Explicit Hint Request (NEVER automatic!) ---
 
-const HINT_REASONS = {
-  setup: 'Настрой репо через /setup-matt-pocock-skills — трекерным скиллам нужны docs/agents.',
-  grill: 'Прожарь задачу через /grill-with-docs — GLOSSARY.md и ADR лягут на Полку на всю неделю.',
-  'grill-me': '/grill-me быстрее, но сгорит при /clear. Для репо лучше /grill-with-docs.',
-  'wait-what': 'Бот запутался в жаргоне — перескажи блок простым языком через /wait-what (+6k).',
-  triage: 'Чужой бэклог сырой — прогони /triage до сборки.',
-  diagnose: 'Лови плавающий баг целиком в одном окне через /diagnosing-bugs без /clear посередине.',
-  research: 'Вынеси разведку незнакомого API в фон через /research — всего 8k в основном Стеке.',
-  arch: 'Сделай обзор через /improve-codebase-architecture, а кандидата прогони через /grill-with-docs.',
-  questionnaire: 'Не гадай за коллегу — отправь /to-questionnaire, ответы вернутся материалом в поток.',
-  wizard: 'Ключи и секреты выдают только человеку — запусти интерактивный /wizard.',
-  wayfinder: 'Разложи крупную задачу картой /wayfinder: карта — одна сессия, развилки — по одной после /clear.',
-  handoff: 'Уведи ветку макета через /handoff в $TMPDIR, а потом верни выводы обратно.',
-  prototype: 'Проверь спорный UI или логику на выбросной ветке через /prototype.',
-  'to-spec': 'Зафиксируй спеку и чистые швы на Полке через /to-spec в том же окне.',
-  'to-tickets': 'Нарежь спеку на вертикальные срезы через /to-tickets.',
-  'implement-spec': 'Спека и глоссарий на Полке — запускай веер субагентов /implement-spec без /clear родителя.',
-  implement: 'Собери тикет через /implement — с чистым окном /code-review пройдёт без возврата.',
-  clear: 'Артефакты уже на Полке — очисти Стек через /clear, чтобы Бот вернулся в Умную зону.',
-  compact: 'Фаза ещё не закрыта, а Стек подбирается к торнадо — сожми хвост через /compact.',
-  subagent: 'Вынеси тяжёлые логи или ревью в Subagent — в основной Стек вернётся выжимка +4k.',
-  'retro-a': 'Окно ещё открыто — возьми синергию /retro до очистки, пока доступен выбор из двух.',
-  'retro-log': 'Окно уже очищено, но /retro всё ещё прочитает лог сессии и даст синергию среды.',
-  review_fix: 'Есть запас часов — почини дефект ревью чисто и сбереги Здоровье репо.',
-  review_push: 'Часы на исходе — пропихни PR сейчас, пожертвовав частью Здоровья репо.',
-  choose_node_0: 'Сравни риск и награду обеих веток карты и выбери узел дня.',
-  finish_run: 'Пятница-босс побеждён! Зафиксируй рекорд или рискни пойти в Овертайм.',
-};
-
 export function requestHint(S, locale = 'ru') {
   const loc = locale === 'en' ? 'en' : 'ru';
   const legal = legalActionIds(S);
@@ -2356,7 +2330,10 @@ export function requestHint(S, locale = 'ru') {
           : i18nT(loc, 'boss_hint_counter', { attackName: atk.name, counterLabel: atk.counterLabel }),
     };
   }
-  const reasonEntry = getLocaleEntry(loc, `hint_${actionId}`);
+  const hintKey = (actionId === 'grill-me' && S.mission && S.mission.offRepo)
+    ? 'hint_grill-me_off_repo'
+    : `hint_${actionId}`;
+  const reasonEntry = getLocaleEntry(loc, hintKey);
   const text = typeof reasonEntry === 'string' ? reasonEntry : i18nT(loc, 'hint_default');
   return {
     actionId,
@@ -2458,14 +2435,15 @@ export function evaluateTags(S, actionId) {
     return out;
   }
   if (actionId === 'grill') {
-    if (m.externalUnknown && !m.researched) out.push('K11:violate');
+    if (m.offRepo) out.push('K2:violate');
+    else if (m.externalUnknown && !m.researched) out.push('K11:violate');
     else if (!m.grilled || (m.archSurveyed && !m.archPlanned)) out.push('K2:follow');
     else out.push('K2:violate');
     return out;
   }
   if (actionId === 'grill-me') {
     if (m.externalUnknown && !m.researched) out.push('K11:violate');
-    else if (!m.grilled) out.push('K2:tradeoff');
+    else if (!m.grilled) out.push(m.offRepo ? 'K2:follow' : 'K2:tradeoff');
     else out.push('K2:violate');
     return out;
   }
@@ -2524,7 +2502,7 @@ function applyWeeklyTrailToStage(S, nextMission) {
   const trail = S.trail || {};
   nextMission.trailEffects = [];
 
-  if (!S.shelf.glossary && trail.skippedGlossary && nextMission.num >= 5 && !nextMission.jargonFog) {
+  if (!S.shelf.glossary && trail.skippedGlossary && nextMission.num >= 5 && !nextMission.jargonFog && !nextMission.offRepo) {
     nextMission.jargonFog = true;
     nextMission.jargonCleared = false;
     nextMission.startStack.push({
@@ -2553,7 +2531,7 @@ function applyWeeklyTrailToStage(S, nextMission) {
       msgKey: halved ? 'core_trail_debt_tax_halved' : 'core_trail_debt_tax',
       msgParams: { taxK, riskAdd },
     });
-    if (nextMission.num === 10 && !nextMission.bugActive && !(S.run && S.run.active)) {
+    if (nextMission.num === 10 && !nextMission.bugActive && !nextMission.offRepo && !(S.run && S.run.active)) {
       nextMission.bugActive = true;
       nextMission.bugFixed = false;
       nextMission.redLoopBuilt = false;
@@ -2780,6 +2758,8 @@ function makeRunMapMission(day, overtimeDay = 0) {
     smartZoneOverride: isOt ? getOvertimeSmartMax(overtimeDay) : null,
     tutorial: false,
     tutorialShieldUsed: false,
+    tutorialShieldedNotices: [],
+    offRepo: false,
     multiTicket: false,
     needsGrill: false,
     bugOnly: false,
@@ -3064,7 +3044,7 @@ function maybeTriggerMidStageEvent(S, lastActionId) {
   const overtimeForceJargon = Boolean(
     m.overtimeGuaranteedEvent
     && m.midEventsFired.length === 0
-    && (m.humanWall || m.bugOnly || lastOtEvent === 'oauth_wall')
+    && (m.humanWall || m.bugOnly || m.offRepo || lastOtEvent === 'oauth_wall')
   );
   const jargonChance = hasPrettyBomb ? 0.95 : (dailyMod === 'jargon_storm' ? 0.9 : Math.min(0.85, (inRun ? 0.34 : 0.22) * curseMult));
   if (
@@ -3111,6 +3091,7 @@ function maybeTriggerMidStageEvent(S, lastActionId) {
     known.has('wizard')
     && !m.humanWall
     && !m.bugOnly
+    && !m.offRepo
     && (m.grilled || m.specDone || (overtimeForceOauth && S.turn >= 1))
     && !m.midEventsFired.includes('oauth_wall')
     && (overtimeForceOauth || roll2 < oauthChance)
@@ -3128,6 +3109,25 @@ function maybeTriggerMidStageEvent(S, lastActionId) {
   }
 }
 
+function maybeCompleteOffRepo(S, actionId, {
+  baseScore = 46,
+  diffBonus = 6,
+  reviewClean = true,
+  denisHackFinish = false,
+} = {}) {
+  const m = S.mission;
+  if (!m || !m.offRepo || !m.grilled || hasOpenWork(S)) return false;
+  completeMissionRelease(S, actionId, {
+    subagents: 1,
+    baseScore,
+    diffBonus,
+    offRepoFinish: true,
+    denisHackFinish,
+    reviewClean,
+  });
+  return true;
+}
+
 // --- Stage Completion (Synergies, Honest /pr, Dilemma 3, Free Run / Campaign) ---
 
 function completeMissionRelease(S, actionId, {
@@ -3135,12 +3135,14 @@ function completeMissionRelease(S, actionId, {
   baseScore = 44,
   diffBonus = 6,
   bugOnlyFinish = false,
+  offRepoFinish = false,
+  denisHackFinish = false,
   riskyBuild = false,
   reviewClean = true,
   fixedReview = false,
 } = {}) {
   const m = S.mission;
-  m.prMerged = true;
+  if (!offRepoFinish) m.prMerged = true;
   m.ticketsRemaining = 0;
   m.activeMidEvent = null;
   if (S.shelf.tickets) S.shelf.ticketsDoneCount = S.shelf.ticketsTotal;
@@ -3192,25 +3194,28 @@ function completeMissionRelease(S, actionId, {
   }
 
   // Active Synergies on clean build/review/PR! (Round 11: do NOT let spec_fanout mute reactive cast barks!)
+  // Off-repo pitches never run build/code-review/PR pipelines, so skip those synergies.
   let synBark = null;
-  if (reviewClean && S.shelf.glossary && hasChip(S, 'double_review')) {
-    markSynergyTriggered(S, 'double_review');
-    const noiseIdx = S.stack.findIndex((b) => b.noise);
-    if (noiseIdx >= 0) S.stack.splice(noiseIdx, 1);
-    synBark = barkDesc('matt', 'approve', 'synergy_double_review_bark');
-  }
-  if (reviewClean && m.publishPr && hasChip(S, 'clean_pr')) {
-    markSynergyTriggered(S, 'clean_pr');
-    S.nextStageBonusHours = (S.nextStageBonusHours || 0) + 1;
-    S.repoHealth = clamp(S.repoHealth + 3, 0, S.maxRepoHealth);
-    synBark = barkDesc('lena', 'happy', 'synergy_clean_pr_bark');
-  }
-  if (reviewClean && actionId === 'implement-spec' && hasChip(S, 'spec_fanout')) {
-    markSynergyTriggered(S, 'spec_fanout');
-    S.repoHealth = clamp(S.repoHealth + 2, 0, S.maxRepoHealth);
+  if (!offRepoFinish) {
+    if (reviewClean && S.shelf.glossary && hasChip(S, 'double_review')) {
+      markSynergyTriggered(S, 'double_review');
+      const noiseIdx = S.stack.findIndex((b) => b.noise);
+      if (noiseIdx >= 0) S.stack.splice(noiseIdx, 1);
+      synBark = barkDesc('matt', 'approve', 'synergy_double_review_bark');
+    }
+    if (reviewClean && m.publishPr && hasChip(S, 'clean_pr')) {
+      markSynergyTriggered(S, 'clean_pr');
+      S.nextStageBonusHours = (S.nextStageBonusHours || 0) + 1;
+      S.repoHealth = clamp(S.repoHealth + 3, 0, S.maxRepoHealth);
+      synBark = barkDesc('lena', 'happy', 'synergy_clean_pr_bark');
+    }
+    if (reviewClean && actionId === 'implement-spec' && hasChip(S, 'spec_fanout')) {
+      markSynergyTriggered(S, 'spec_fanout');
+      S.repoHealth = clamp(S.repoHealth + 2, 0, S.maxRepoHealth);
+    }
   }
 
-  const baseHeal = bugOnlyFinish ? 3 : (subagents >= 3 ? 4 : 3);
+  const baseHeal = (bugOnlyFinish || offRepoFinish) ? 3 : (subagents >= 3 ? 4 : 3);
   S.repoHealth = clamp(S.repoHealth + baseHeal, 0, S.maxRepoHealth);
   let stagePts = baseScore + m.difficulty * diffBonus;
   if (onTheEdge) stagePts = Math.round(stagePts * 1.5);
@@ -3218,7 +3223,11 @@ function completeMissionRelease(S, actionId, {
   S.score += stagePts;
 
   let cascade;
-  if (bugOnlyFinish) {
+  if (denisHackFinish) {
+    cascade = [];
+  } else if (offRepoFinish) {
+    cascade = ['grilling'];
+  } else if (bugOnlyFinish) {
     cascade = ['diagnosing-bugs', 'regression-test'];
   } else {
     cascade = m.publishPr ? ['tdd', 'code-review', 'pr'] : ['tdd', 'code-review'];
@@ -3282,14 +3291,22 @@ function completeMissionRelease(S, actionId, {
   m.retroCleared = false;
   m.retroChoices = pickRetroChoices(S);
 
-  const notice = bugOnlyFinish
-    ? 'bugFixedRetro'
-    : (subagents >= 3 ? 'prMergedParallel' : 'prMergedSingle');
-  const stamp = onTheEdge
-    ? msg('stamp_on_the_edge')
-    : (bugOnlyFinish
-      ? msg('stamp_bug_closed_retro')
-      : (m.publishPr ? msg('stamp_tdd_review_pr') : msg('stamp_tdd_branch_ready')));
+  const notice = denisHackFinish
+    ? 'denisHackOffRepo'
+    : (offRepoFinish
+      ? 'grillMeOffRepo'
+      : (bugOnlyFinish
+        ? 'bugFixedRetro'
+        : (subagents >= 3 ? 'prMergedParallel' : 'prMergedSingle')));
+  const stamp = denisHackFinish
+    ? msg('stamp_hack_make_pretty_off_repo')
+    : (offRepoFinish
+      ? msg('stamp_grill_me_off_repo')
+      : (onTheEdge
+        ? msg('stamp_on_the_edge')
+        : (bugOnlyFinish
+          ? msg('stamp_bug_closed_retro')
+          : (m.publishPr ? msg('stamp_tdd_review_pr') : msg('stamp_tdd_branch_ready')))));
 
   // Round 11 (Q3-A): Reactive table-memory team barks driven by S.trail & S.repoHealth!
   const pickReactiveCloseBark = () => {
@@ -3321,7 +3338,11 @@ function completeMissionRelease(S, actionId, {
   };
 
   let consequence;
-  if (onTheEdge) {
+  if (denisHackFinish) {
+    consequence = msg('notice_hack_make_pretty_off_repo');
+  } else if (offRepoFinish) {
+    consequence = msg('notice_grill_me_off_repo');
+  } else if (onTheEdge) {
     consequence = msg('notice_close_on_the_edge');
   } else if (fixedReview) {
     consequence = msg('notice_close_fixed_review');
@@ -3339,7 +3360,11 @@ function completeMissionRelease(S, actionId, {
     consequence = msg('notice_close_single');
   }
 
-  const barkObj = pickReactiveCloseBark() || synBark;
+  const barkObj = denisHackFinish
+    ? barkDesc('denis', 'cocky', 'bark_hack_make_pretty_off_repo')
+    : (offRepoFinish
+      ? barkDesc('matt', 'approve', 'bark_grill_me_off_repo')
+      : (pickReactiveCloseBark() || synBark));
 
   recordOutcome(S, actionId, true, notice, stamp, {
     consequence,
@@ -4141,7 +4166,10 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
   const recentScenarios = Array.isArray(options.recentScenarios) ? options.recentScenarios.slice() : [];
   const queue = options.variedEnv
     ? buildVariedEnvQueue(tierCfg, random, { recentScenarios })
-    : buildCampaignQueue(tierCfg, random, { campaignRunCount, recentScenarios });
+    : buildCampaignQueue(tierCfg, random, {
+        campaignRunCount,
+        recentScenarios,
+      });
 
   const idx = clamp(startStageIndex, 0, queue.length - 1);
   const practiceMode = Boolean(options.practiceMode || idx > 0);
@@ -5166,7 +5194,36 @@ export function buildDuelVerdictData(duel, stateOrView, locale = 'ru', opts = {}
   };
 }
 
-// --- Tutorial Wrapper (Fix #41: ONLY 1st mistake rolled back; tutorialShieldUsed tracked!) ---
+// --- Tutorial Wrapper (R19: 1st mistake of each unique type rolled back; repeats penalized) ---
+
+const SHIELD_REASON_KEY_BY_NOTICE = {
+  needSetup: 'shield_reason_need_setup',
+  setupAlready: 'shield_reason_setup_already',
+  misalignment: 'shield_reason_misalignment',
+  alreadyGrilled: 'shield_reason_already_grilled',
+  specUnneeded: 'shield_reason_spec_unneeded',
+  needSpecFirst: 'shield_reason_need_spec_first',
+  needTicketsFirst: 'shield_reason_need_tickets_first',
+  needSpecAndTickets: 'shield_reason_need_spec_and_tickets',
+  needClearBetweenTickets: 'shield_reason_need_clear_between_tickets',
+  clearUnneeded: 'shield_reason_clear_unneeded',
+  clearTooEarly: 'shield_reason_clear_too_early',
+  clearLostThread: 'shield_reason_clear_lost_thread',
+  clearLostThreadCompact: 'shield_reason_clear_lost_thread',
+  clearWipedGrillMe: 'shield_reason_clear_wiped_grill_me',
+  tacticalTornado: 'shield_reason_tactical_tornado',
+  useImplementForSingle: 'shield_reason_use_implement_single',
+};
+
+function buildTutorialShieldConsequence(noticeType, actionId) {
+  const reasonKey = SHIELD_REASON_KEY_BY_NOTICE[noticeType] || 'shield_reason_generic';
+  const reasonParams = noticeType === 'needSetup'
+    ? { cmd: (SKILLS[actionId] && SKILLS[actionId].shortCmd) || actionId }
+    : undefined;
+  return msg('notice_tutorial_shield_wrap', {
+    reason: msg(reasonKey, reasonParams),
+  });
+}
 
 function applyWithTeaching(S, act) {
   const m = S.mission;
@@ -5175,7 +5232,10 @@ function applyWithTeaching(S, act) {
   const levelNum = m ? m.num : 1;
   const legal = legalActionIds(S);
   const rec = recommendAction(S, legal);
-  const canShield = Boolean(m && m.tutorial && !m.tutorialShieldUsed && act.id !== 'wait');
+  const shieldedNotices = Array.isArray(m && m.tutorialShieldedNotices)
+    ? m.tutorialShieldedNotices
+    : [];
+  const canShield = Boolean(m && m.tutorial && act.id !== 'wait');
   const before = canShield ? clone(S) : null;
   S.rolledBack = false;
   if (!S.synergyState) S.synergyState = { usesThisStage: {}, triggeredThisStep: [] };
@@ -5183,26 +5243,29 @@ function applyWithTeaching(S, act) {
 
   applyAction(S, act);
 
-  if (before && !S.ok) {
-    // Fix #41: ONLY the very first mistake on Stage 1 gets rolled back for free!
+  const noticeType = S.lastNotice || act.id || 'unknown';
+  const alreadyShielded = shieldedNotices.includes(noticeType);
+  if (before && !S.ok && !alreadyShielded) {
+    const nextShielded = shieldedNotices.concat(noticeType);
     const keep = {
       lastAction: S.lastAction,
       ok: S.ok,
       lastNotice: S.lastNotice,
-      lastStamp: S.lastStamp,
-      lastConsequence: S.lastConsequence,
-      lastBark: S.lastBark,
+      lastStamp: msg('stamp_tutorial_shield'),
+      lastConsequence: buildTutorialShieldConsequence(noticeType, act.id),
+      lastBark: barkDesc('matt', 'explain', 'bark_tutorial_shield'),
       lastCascade: S.lastCascade,
       events: S.events,
       badMoves: S.badMoves,
     };
     for (const key of Object.keys(S)) delete S[key];
     Object.assign(S, before, keep, { lastCause: '', rolledBack: true, repeatMiss: false });
+    S.mission.tutorialShieldedNotices = nextShielded;
     S.mission.tutorialShieldUsed = true;
     syncMirrors(S);
   } else {
     S.rolledBack = false;
-    S.repeatMiss = false;
+    S.repeatMiss = Boolean(before && !S.ok && alreadyShielded);
   }
 
   if (
@@ -5437,22 +5500,29 @@ function applyAction(S, act) {
     if (hack.id === 'hack_copypaste') {
       if (m.externalUnknown && !m.researched) {
         m.researched = true;
-        S.shelf.researchDoc = true;
+        if (!m.offRepo) S.shelf.researchDoc = true;
       } else if (m.stakeholderBlocked && !m.questionnaireDone) {
         m.questionnaireDone = true;
-        S.shelf.questionnaireDoc = true;
+        if (!m.offRepo) S.shelf.questionnaireDoc = true;
       } else if (m.humanWall && !m.wizardDone) {
         m.wizardDone = true;
         S.shelf.wizardScript = true;
       }
-      recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_copypaste'), {
-        consequence: msg('notice_hack_copypaste'),
-        speaker: 'denis',
-        emotion: 'cocky',
-        bark: msg(`denisHack_${hack.id}_bark`),
-      });
       if (m.bugOnly && m.bugFixed && (!m.humanWall || m.wizardDone)) {
+        recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_copypaste'), {
+          consequence: msg('notice_hack_copypaste'),
+          speaker: 'denis',
+          emotion: 'cocky',
+          bark: msg(`denisHack_${hack.id}_bark`),
+        });
         completeMissionRelease(S, 'wizard', { bugOnlyFinish: true, baseScore: 30, diffBonus: 4, reviewClean: false });
+      } else if (!maybeCompleteOffRepo(S, id, { baseScore: 30, diffBonus: 4, reviewClean: false, denisHackFinish: true })) {
+        recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_copypaste'), {
+          consequence: msg('notice_hack_copypaste'),
+          speaker: 'denis',
+          emotion: 'cocky',
+          bark: msg(`denisHack_${hack.id}_bark`),
+        });
       }
       checkLossCause(S);
       return;
@@ -5468,14 +5538,16 @@ function applyAction(S, act) {
         m.specDone = true;
         S.shelf.spec = true;
       }
-      recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_make_pretty'), {
-        consequence: msg('notice_hack_make_pretty'),
-        speaker: 'denis',
-        emotion: 'cocky',
-        bark: msg(`denisHack_${hack.id}_bark`),
-      });
-      if (m.overtimeGuaranteedEvent && (!Array.isArray(m.midEventsFired) || m.midEventsFired.length === 0)) {
-        maybeTriggerMidStageEvent(S, 'grill');
+      if (!maybeCompleteOffRepo(S, id, { baseScore: 30, diffBonus: 4, reviewClean: false, denisHackFinish: true })) {
+        recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_make_pretty'), {
+          consequence: msg('notice_hack_make_pretty'),
+          speaker: 'denis',
+          emotion: 'cocky',
+          bark: msg(`denisHack_${hack.id}_bark`),
+        });
+        if (m.overtimeGuaranteedEvent && (!Array.isArray(m.midEventsFired) || m.midEventsFired.length === 0)) {
+          maybeTriggerMidStageEvent(S, 'grill');
+        }
       }
       checkLossCause(S);
       return;
@@ -5918,12 +5990,14 @@ function applyAction(S, act) {
       }
       pushStackBlock(S, { kind: 'task', msgKey: 'stack_wait_what_recap', tokensK: cost, noise: false });
       S.score += 22;
-      recordOutcome(S, id, true, 'waitWhatDone', msg('stamp_wait_what_done', { cost }), {
-        consequence: msg('notice_wait_what_done', { cost }),
-        speaker: 'bot',
-        emotion: 'smart',
-        bark: msg('bark_wait_what_done'),
-      });
+      if (!maybeCompleteOffRepo(S, id)) {
+        recordOutcome(S, id, true, 'waitWhatDone', msg('stamp_wait_what_done', { cost }), {
+          consequence: msg('notice_wait_what_done', { cost }),
+          speaker: 'bot',
+          emotion: 'smart',
+          bark: msg('bark_wait_what_done'),
+        });
+      }
     } else {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_wait_what_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
@@ -5978,6 +6052,19 @@ function applyAction(S, act) {
       speaker: 'matt',
       emotion: 'skeptic',
       bark: msg('bark_need_setup'),
+    });
+    checkLossCause(S);
+    return;
+  }
+
+  // Off-repo tasks have no repository docs — explain /grill-me before generic planning gates.
+  if (id === 'grill' && m.offRepo) {
+    pushStackBlock(S, { kind: 'noise', msgKey: 'stack_off_repo_no_docs', tokensK: Math.min(cost, 8), noise: true });
+    recordOutcome(S, id, false, 'offRepoUseGrillMe', msg('stamp_off_repo_use_grill_me'), {
+      consequence: msg('notice_off_repo_use_grill_me'),
+      speaker: 'matt',
+      emotion: 'explain',
+      bark: msg('bark_off_repo_use_grill_me'),
     });
     checkLossCause(S);
     return;
@@ -6048,7 +6135,7 @@ function applyAction(S, act) {
           diffBonus: 6,
           bugOnlyFinish: true,
         });
-      } else {
+      } else if (!maybeCompleteOffRepo(S, id)) {
         const wallLeft = Boolean(m.bugOnly && m.humanWall && !m.wizardDone);
         recordOutcome(S, id, true, 'bugFixedInWindow', msg('stamp_bug_fixed'), {
           consequence: msg(wallLeft ? 'notice_bug_fixed_wall' : 'notice_bug_fixed'),
@@ -6110,17 +6197,24 @@ function applyAction(S, act) {
     if (m.externalUnknown && !m.researched) {
       m.researched = true;
       m.planningInWindow = true;
-      S.shelf.researchDoc = true;
-      pushStackBlock(S, { kind: 'research', msgKey: 'stack_research_done', tokensK: cost, noise: false });
-      S.score += 24;
-      recordOutcome(S, id, true, 'researchDone', msg('stamp_research_done'), {
-        consequence: msg('notice_research_done', { cost }),
-        speaker: 'bot',
-        emotion: 'smart',
-        bark: msg('bark_research_done'),
-        cascade: ['research'],
+      if (!m.offRepo) S.shelf.researchDoc = true;
+      pushStackBlock(S, {
+        kind: 'research',
+        msgKey: m.offRepo ? 'stack_research_done_off_repo' : 'stack_research_done',
+        tokensK: cost,
+        noise: false,
       });
-      maybeTriggerMidStageEvent(S, id);
+      S.score += 24;
+      if (!maybeCompleteOffRepo(S, id)) {
+        recordOutcome(S, id, true, 'researchDone', msg('stamp_research_done'), {
+          consequence: msg(m.offRepo ? 'notice_research_done_off_repo' : 'notice_research_done', { cost }),
+          speaker: 'bot',
+          emotion: 'smart',
+          bark: msg('bark_research_done'),
+          cascade: ['research'],
+        });
+        maybeTriggerMidStageEvent(S, id);
+      }
     } else {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_research_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
@@ -6140,16 +6234,18 @@ function applyAction(S, act) {
     if (m.stakeholderBlocked && !m.questionnaireDone) {
       m.questionnaireDone = true;
       m.planningInWindow = true;
-      S.shelf.questionnaireDoc = true;
+      if (!m.offRepo) S.shelf.questionnaireDoc = true;
       pushStackBlock(S, { kind: 'task', msgKey: 'stack_questionnaire_done', tokensK: cost, noise: false });
       S.score += 24;
-      recordOutcome(S, id, true, 'questionnaireDone', msg('stamp_questionnaire_done'), {
-        consequence: msg('notice_questionnaire_done'),
-        speaker: 'lena',
-        emotion: 'happy',
-        bark: msg('bark_questionnaire_done'),
-      });
-      maybeTriggerMidStageEvent(S, id);
+      if (!maybeCompleteOffRepo(S, id)) {
+        recordOutcome(S, id, true, 'questionnaireDone', msg('stamp_questionnaire_done'), {
+          consequence: msg('notice_questionnaire_done'),
+          speaker: 'lena',
+          emotion: 'happy',
+          bark: msg('bark_questionnaire_done'),
+        });
+        maybeTriggerMidStageEvent(S, id);
+      }
     } else {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_questionnaire_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
@@ -6307,7 +6403,7 @@ function applyAction(S, act) {
     return;
   }
 
-  // --- Dilemma 1: /grill-with-docs (Shelf) vs /grill-me (Stack only, BOTH legal!) ---
+  // --- Dilemma 1: /grill-with-docs (in-repo, Shelf) vs /grill-me (off-repo / stateless Stack) ---
   if (id === 'grill') {
     if (m.externalUnknown && !m.researched) {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_grill_no_api', tokensK: cost, noise: true });
@@ -6380,6 +6476,22 @@ function applyAction(S, act) {
         emotion: 'skeptic',
         bark: msg('bark_need_research'),
       });
+    } else if (!m.grilled && m.offRepo) {
+      m.grilled = true;
+      m.grillSource = 'stack';
+      m.planningInWindow = true;
+      S.trail.grillMeUsed += 1;
+      pushStackBlock(S, { kind: 'grill', msgKey: 'stack_grill_me_off_repo', tokensK: cost, noise: false, ephemeral: true });
+      if (!maybeCompleteOffRepo(S, id)) {
+        S.score += 26;
+        recordOutcome(S, id, true, 'grillMeOffRepo', msg('stamp_grill_me_off_repo'), {
+          consequence: msg('notice_grill_me_off_repo_next'),
+          speaker: 'matt',
+          emotion: 'approve',
+          bark: msg('bark_grill_me_off_repo'),
+          cascade: ['grilling'],
+        });
+      }
     } else if (!m.grilled) {
       m.grilled = true;
       m.grillSource = 'stack';
@@ -6487,7 +6599,7 @@ function applyAction(S, act) {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_spec_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'specUnneeded', msg('stamp_spec_unneeded'), {
-        consequence: msg(m.specDone ? 'notice_spec_unneeded_done' : 'notice_spec_unneeded_single'),
+        consequence: msg(m.offRepo ? 'notice_spec_unneeded_off_repo' : (m.specDone ? 'notice_spec_unneeded_done' : 'notice_spec_unneeded_single')),
         speaker: 'matt',
         emotion: 'calm',
         bark: msg('bark_spec_unneeded'),
@@ -6894,6 +7006,7 @@ export function observe(S) {
     retroChips: S.shelf.retroChips.slice(),
     missionKind: m.kind,
     scenarioId: m.scenarioId,
+    offRepo: Boolean(m.offRepo),
     multiTicket: m.multiTicket,
     bugOnly: m.bugOnly,
     publishPr: m.publishPr,
@@ -6983,6 +7096,25 @@ function formatDebriefEntries(rawLog, loc) {
   });
 }
 
+function buildTutorialShelfTrack(S, loc) {
+  const m = S.mission;
+  if (!m || !m.tutorial || (S.run && S.run.active) || (S.daily && S.daily.active) || (S.boss && S.boss.active)) {
+    return null;
+  }
+  const sh = S.shelf || {};
+  return {
+    lead: i18nT(loc, 'shelfTrackLead'),
+    ariaLabel: i18nT(loc, 'shelfTrackAria'),
+    steps: [
+      { id: 'docs-agents', code: 'docs/agents', label: i18nT(loc, 'shelfTrack_docs_agents'), done: Boolean(sh.docsAgents) },
+      { id: 'glossary', code: 'GLOSSARY', label: i18nT(loc, 'shelfTrack_glossary'), done: Boolean(sh.glossary) },
+      { id: 'spec', code: 'SPEC', label: i18nT(loc, 'shelfTrack_spec'), done: Boolean(sh.spec) },
+      { id: 'tickets', code: 'TICKETS', label: i18nT(loc, 'shelfTrack_tickets'), done: Boolean(sh.tickets) },
+      { id: 'pr', code: 'PR', label: i18nT(loc, 'shelfTrack_pr'), done: Boolean(m.prMerged || m.retroWindow) },
+    ],
+  };
+}
+
 export function getViewModel(S, locale = 'ru') {
   const loc = locale === 'en' ? 'en' : 'ru';
   const m = S.mission;
@@ -6994,7 +7126,14 @@ export function getViewModel(S, locale = 'ru') {
   const describeAction = (id, extra = {}) => {
     const meta = SKILLS[id] || { id, cmd: id, shortCmd: id, label: id, group: 'skill', suit: 'flow', modelInvoked: false };
     const introLvl = SKILL_INTRO_STAGE[id];
-    const isNew = Boolean(!hideBadges && !(S.run && S.run.active) && introLvl === m.num && !playedSet.has(id));
+    const isNew = Boolean(
+      !hideBadges
+      && !(S.run && S.run.active)
+      && !(S.daily && S.daily.active)
+      && introLvl >= 2
+      && introLvl === m.num
+      && !playedSet.has(id),
+    );
     const cmdEntry = getLocaleEntry(loc, `act_${id}_cmd`);
     const shortEntry = getLocaleEntry(loc, `act_${id}_short`);
     const labelEntry = getLocaleEntry(loc, `act_${id}_ru`);
@@ -7007,6 +7146,9 @@ export function getViewModel(S, locale = 'ru') {
         cur: Math.min(wf.total, wf.resolved + 1),
         total: wf.total,
       });
+    }
+    if (id === 'handoff' && m && isReadyForHandoffBack(m)) {
+      dynamicLabel = i18nT(loc, 'handoffReturnLabel');
     }
     const resolvedCmd = typeof cmdEntry === 'string' ? cmdEntry : meta.cmd;
     const resolvedShortCmd = typeof shortEntry === 'string'
@@ -7202,7 +7344,10 @@ export function getViewModel(S, locale = 'ru') {
       domainLabel: resolveMissionDomainLabel(m, loc),
       intro: resolveMissionIntro(m, loc),
       tutorial: m.tutorial,
-      tutorialShieldUsed: Boolean(m.tutorialShieldUsed),
+      tutorialShieldUsed: Boolean(m.tutorialShieldUsed || (Array.isArray(m.tutorialShieldedNotices) && m.tutorialShieldedNotices.length > 0)),
+      tutorialShieldedNotices: Array.isArray(m.tutorialShieldedNotices) ? Array.from(m.tutorialShieldedNotices) : [],
+      shelfTrack: buildTutorialShelfTrack(S, loc),
+      offRepo: Boolean(m.offRepo),
       multiTicket: m.multiTicket,
       bugOnly: Boolean(m.bugOnly),
       publishPr: m.publishPr,
@@ -7252,6 +7397,7 @@ export function getViewModel(S, locale = 'ru') {
           ? { speaker: S.lastBark.speaker || resolvedIntro.speaker, emotion: S.lastBark.emotion || resolvedIntro.emotion, text: resolvedIntro.bark }
           : resolveBark(loc, S.lastBark));
       return {
+        action: S.lastAction || '',
         ok: S.ok,
         notice: S.lastNotice,
         stamp,

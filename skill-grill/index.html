@@ -31,9 +31,9 @@
 
         <div id="settings" class="tools" data-ga-hud>
           <button type="button" class="ga-button tool-btn tool-mode" id="modes-btn" data-i18n="modesBtn" data-i18n-title="modesBtnTitle" title="Выбрать режим: Кампания, Свободный забег, Гриль дня">Режимы ▾</button>
-          <button type="button" class="ga-button tool-btn tool-codex" id="codex-btn" data-i18n="codexBtn" data-i18n-title="codexBtnTitle" title="Открыть Кодекс скиллов (25 карточек)">Кодекс</button>
+          <button type="button" class="ga-button tool-btn tool-codex" id="codex-btn" data-i18n="codexBtn" data-i18n-title="codexBtnTitle" title="Открыть Кодекс скиллов (20 скиллов + 5 границ фазы)">Кодекс</button>
           <button type="button" class="ga-button tool-btn tool-matt" id="hint-btn" aria-keyshortcuts="P" data-i18n-title="hintBtnTitle" title="Попросить совет Мэтта (клавиша P)">Спросить Мэтта</button>
-          <button type="button" class="ga-button tool-btn" id="guide-btn" aria-keyshortcuts="?" data-i18n="guideBtn" data-i18n-title="guideBtnTitle" title="Правила и скиллы (?)">Правила ?</button>
+          <button type="button" class="ga-button tool-btn" id="guide-btn" aria-keyshortcuts="?" data-i18n="guideBtn" data-i18n-title="guideBtnTitle" title="Правила игры (?)">Правила ?</button>
           <button type="button" class="ga-button tool-btn tool-lang" id="locale-btn" data-ga-locale-switch="en" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
           <button type="button" class="ga-button tool-btn" id="pause" aria-keyshortcuts="Escape" data-i18n="pauseBtn" data-i18n-title="pauseBtnTitle" title="Меню и настройки (Esc)">Меню</button>
         </div>
@@ -53,6 +53,7 @@
             </div>
             <h2 class="mission-title" id="mission-title"></h2>
             <p class="mission-text" id="mission-text"></p>
+            <div class="jit-cue-banner" id="jit-cue-banner" hidden role="status" aria-live="polite"></div>
             <div class="daily-mod-banner" id="daily-mod-banner" hidden></div>
             <div class="mid-event-banner" id="mid-event-banner" hidden></div>
             <div class="mission-symptoms" id="mission-symptoms" hidden></div>
@@ -188,18 +189,18 @@
 
         <article id="shelf-space" class="space-panel shelf-panel">
           <button type="button" class="mobile-shelf-toggle" id="mobile-shelf-toggle" hidden aria-expanded="false"></button>
-          <div class="shelf-collapsible" id="shelf-collapsible">
-            <div class="space-header">
-              <div class="space-heading">
-                <h2 id="shelf-heading" data-i18n="shelfTitle">Полка репозитория</h2>
-                <span class="space-sub" id="shelf-sub" data-i18n="shelfSubtitle">Постоянные файлы — переживают /clear</span>
-              </div>
-              <div class="shelf-badges">
-                <span class="prep-pill" id="shelf-prep-badge" hidden></span>
-                <span class="debt-pill" id="shelf-debt-badge" hidden></span>
-              </div>
+          <div class="space-header shelf-space-header">
+            <div class="space-heading">
+              <h2 id="shelf-heading" data-i18n="shelfTitle">Полка репозитория</h2>
+              <span class="space-sub" id="shelf-sub" data-i18n="shelfSubtitle">Постоянные файлы — переживают /clear</span>
             </div>
-
+            <div class="shelf-badges">
+              <span class="prep-pill" id="shelf-prep-badge" hidden></span>
+              <span class="debt-pill" id="shelf-debt-badge" hidden></span>
+            </div>
+          </div>
+          <div class="shelf-track" id="shelf-track" hidden></div>
+          <div class="shelf-collapsible" id="shelf-collapsible">
             <div class="shelf-items" id="shelf-items" data-i18n-aria="shelfItemsAria" aria-label="Артефакты на Полке репозитория"></div>
 
             <div class="shelf-chips-bar">
@@ -220,6 +221,14 @@
             </div>
             <span class="tray-hint" id="deck-hint">Наведи на карту — правило</span>
           </div>
+          <p id="hand-skill-intro" class="hand-skill-intro" hidden></p>
+          <aside id="hand-feedback" class="hand-feedback" data-tone="neutral" data-rolled-back="false" aria-live="polite" hidden>
+            <div class="hf-head">
+              <span class="hf-stamp" id="hand-feedback-stamp"></span>
+            </div>
+            <p class="hf-text" id="hand-feedback-text"></p>
+            <div class="hf-cascade" id="hand-feedback-cascade" hidden></div>
+          </aside>
           <div class="hand-cards" id="hand-cards"></div>
           <div id="retro-salvage-bar" class="retro-salvage-bar" hidden></div>
           <div id="denis-hack-pocket" class="denis-hack-pocket" hidden></div>
@@ -240,14 +249,14 @@
     <div id="modal-backdrop" class="modal-backdrop" hidden aria-hidden="true"></div>
     <div id="mobile-toast" class="mobile-feedback-toast" hidden role="status" aria-live="polite"></div>
 
-    <!-- Interactive 5-Step Spotlight Tour by Matt -->
+    <!-- Interactive 3-Step Spotlight Tour by Matt -->
     <section id="tour-overlay" class="tour-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
       <div class="tour-spotlight" id="tour-spotlight" aria-hidden="true"></div>
       <div class="tour-card" id="tour-card">
         <div class="tour-head">
           <div class="portrait-frame portrait-sm" id="tour-portrait" aria-hidden="true"></div>
           <div class="tour-head-copy">
-            <span class="tour-counter" id="tour-counter">Шаг 1 из 5</span>
+            <span class="tour-counter" id="tour-counter">Шаг 1 из 3</span>
             <h2 class="tour-title" id="tour-title"></h2>
           </div>
           <button type="button" class="ga-button tab-btn tool-lang end-locale-btn" id="tour-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
@@ -423,10 +432,13 @@
       <div class="modes-grid" id="modes-grid"></div>
     </section>
 
-    <!-- Round 07: Skill Codex Modal (25 Field Guide Cards + 5 Phase Boundaries Tree) -->
+    <!-- Round 07: Skill Codex Modal (20 Skills + 5 Phase Boundaries) -->
     <section id="codex-modal" class="ga-menu modal-card codex-modal" hidden role="dialog" aria-modal="true" aria-labelledby="codex-modal-title">
       <div class="guide-header">
-        <h2 id="codex-modal-title" data-i18n="codexModalTitle">Кодекс скиллов · 25 карточек</h2>
+        <div class="codex-title-group">
+          <h2 id="codex-modal-title" data-i18n="codexModalTitle">Кодекс скиллов · 20 скиллов + 5 границ фазы</h2>
+          <span id="codex-progress" class="codex-progress" aria-live="polite">Открыто 0/25</span>
+        </div>
         <div class="guide-tabs">
           <button type="button" class="ga-button tab-btn tool-lang" id="codex-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Переключить язык на английский (EN)" aria-label="Переключить язык: сейчас русский"><span class="lang-opt is-active" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
           <button type="button" class="ga-button tab-btn" id="codex-comics-btn" data-i18n="comicsBtn">Комиксы</button>
@@ -436,11 +448,11 @@
       <div class="codex-toolbar">
         <div class="codex-tabs" id="codex-tabs" role="tablist"></div>
         <label class="codex-show-all" for="codex-show-all">
-          <input type="checkbox" id="codex-show-all" checked>
+          <input type="checkbox" id="codex-show-all">
           <span data-i18n="codexShowAll">Показать все 25</span>
         </label>
       </div>
-      <p class="codex-model-note">💡 <span data-i18n="codexModelInvokedNote">model-invoked — авто-скилл: агент умеет вызывать его сам, но ты можешь сыграть картой вручную.</span></p>
+      <p class="codex-model-note">💡 <span data-i18n="codexModelInvokedNote">авто-скилл (model-invoked) — агент умеет вызывать его сам, но ты можешь сыграть картой вручную.</span></p>
       <div class="codex-scroll" id="codex-scroll">
         <div class="codex-grid" id="codex-grid"></div>
       </div>
@@ -504,17 +516,13 @@
       <div id="levels-grid" class="levels-grid"></div>
     </section>
 
-    <!-- Rules & Skills Guide Modal (100% honest mattpocock/skills) -->
-    <section id="guide" class="ga-menu modal-card" hidden role="dialog" aria-modal="true" data-i18n-aria="guideAria" aria-label="Правила игры и скиллы Мэтта">
+    <!-- Unified Rules Guide Modal (physics, resources, glossary, shortcuts + link to Skill Codex) -->
+    <section id="guide" class="ga-menu modal-card" hidden role="dialog" aria-modal="true" data-i18n-aria="guideAria" aria-label="Правила игры · Скилл-Гриль">
       <div class="guide-header">
         <h2 data-i18n="guideTitle">Правила · Скилл-Гриль</h2>
-        <div class="guide-tabs" role="tablist">
-          <button type="button" class="ga-button tab-btn" data-primary id="tab-rules" role="tab" aria-selected="true" data-i18n="guideTabRules">Физика и дилеммы</button>
-          <button type="button" class="ga-button tab-btn" id="tab-skills" role="tab" aria-selected="false" data-i18n="guideTabSkills">Скиллы Мэтта</button>
-        </div>
       </div>
 
-      <div id="panel-rules" class="guide-grid" role="tabpanel">
+      <div id="panel-rules" class="guide-grid">
         <div class="guide-col">
           <h3 data-i18n="guideRulesH1">Два пространства и две смены</h3>
           <ul>
@@ -531,7 +539,7 @@
           </ul>
           <h3 data-i18n="guideRulesH3">Словарик новичка</h3>
           <ul class="glossary-compact">
-            <li data-i18n-html="guideRulesS3Li1"><code>model-invoked</code> — скилл, который агент умеет вызывать сам, но ты можешь сыграть его картой вручную.</li>
+            <li data-i18n-html="guideRulesS3Li1"><code>авто-скилл (model-invoked)</code> — скилл, который агент умеет вызывать сам, но ты можешь сыграть его картой вручную.</li>
             <li data-i18n-html="guideRulesS3Li2"><b>Шум</b> — лишние логи и обрывки в Контексте Бота: выше <code>100k</code> повышает шанс возврата от <code>/code-review</code>.</li>
             <li data-i18n-html="guideRulesS3Li3"><b>Швы (seams)</b> — чистые стыки между модулями для быстрых тестов.</li>
             <li data-i18n-html="guideRulesS3Li4"><code>ADR</code> — короткая запись на Полке о том, почему выбрано архитектурное решение.</li>
@@ -544,7 +552,7 @@
         <div class="guide-col">
           <h3 data-i18n="guideRulesH4">Четыре тактические дилеммы</h3>
           <ol>
-            <li data-i18n-html="guideRulesS4Li1"><code>/grill-me</code> (быстрее, живёт в Стеке до <code>/clear</code>) vs <code>/grill-with-docs</code> (кладёт <code>GLOSSARY.md</code> + ADR на Полку).</li>
+            <li data-i18n-html="guideRulesS4Li1">В рабочем репо — <code>/grill-with-docs</code> (<code>grilling</code> + <code>domain-modeling</code> → <code>GLOSSARY.md</code> и ADR на Полку); вне репо или разово без файлов — <code>/grill-me</code> (только <code>grilling</code>, сгорит при <code>/clear</code>).</li>
             <li data-i18n-html="guideRulesS4Li2">Рискнуть сборкой в Зоне риска vs <code>/clear</code> (если план на Полке) vs <code>/compact</code> (серый пересказ).</li>
             <li data-i18n-html="guideRulesS4Li3"><code>/improve-codebase-architecture</code> (обзор + провести кандидата через поток, чтобы навсегда снять налог техдолга) vs пробить фичу поверх кома грязи.</li>
             <li data-i18n-html="guideRulesS4Li4">Поштучный <code>/implement</code> (с <code>/clear</code> между тикетами, надёжнее на хрупком репо) vs веер <code>/implement-spec</code> (параллельно, без <code>/clear</code> родителя).</li>
@@ -560,40 +568,10 @@
         </div>
       </div>
 
-      <div id="panel-skills" class="guide-grid" role="tabpanel" hidden>
-        <div class="guide-col">
-          <h3 data-i18n="guideSkillsH1">Основной поток и ретро</h3>
-          <ul>
-            <li data-i18n-html="guideSkillsS1Li1"><code>/setup-matt-pocock-skills</code> — кладёт <code>docs/agents</code> (нужен только трекерным скиллам).</li>
-            <li data-i18n-html="guideSkillsS1Li2"><code>/grill-with-docs</code> / <code>/grill-me</code> — прожарка идеи (только <code>/grill-with-docs</code> кладёт <code>GLOSSARY.md</code> на Полку).</li>
-            <li data-i18n-html="guideSkillsS1Li3"><code>/to-spec</code> → <code>/to-tickets</code> — спека со швами и граф вертикальных срезов.</li>
-            <li data-i18n-html="guideSkillsS1Li4"><code>/implement</code> / <code>/implement-spec</code> — каскад <code>/tdd</code> → <code>/code-review</code> (и <code>/pr</code> только при публикации PR).</li>
-            <li data-i18n-html="guideSkillsS1Li5"><code>/retro</code> — чинит среду агента: до <code>/clear</code> выбор из 2 чипов, после <code>/clear</code> — 1 чип по логу сессии.</li>
-          </ul>
-          <h3 data-i18n="guideSkillsH2">Особые правила</h3>
-          <ul>
-            <li data-i18n-html="guideSkillsS2Li1"><code>/triage</code> — только для чужих входящих issue; тикеты из <code>/to-tickets</code> уже готовы.</li>
-            <li data-i18n-html="guideSkillsS2Li2"><code>/wait-what</code> — пересказ жаргона по <code>GLOSSARY.md</code> (<code>+6k</code>, не сжимает окно и не требует <code>/setup</code>).</li>
-          </ul>
-        </div>
-        <div class="guide-col">
-          <h3 data-i18n-html="guideSkillsH3">Скиллы <code>model-invoked</code> и разведка</h3>
-          <ul>
-            <li data-i18n-html="guideSkillsS3Li1"><code>/diagnosing-bugs</code> <em>(model-invoked)</em> — полный цикл в одном окне (Red-цикл → фикс + регрессионный тест), без <code>/clear</code> посередине.</li>
-            <li data-i18n-html="guideSkillsS3Li2"><code>/research</code> <em>(model-invoked)</em> — фоновый субагент кладёт <code>research.md</code> на Полку (<code>+8k</code>).</li>
-            <li data-i18n-html="guideSkillsS3Li3"><code>/prototype</code> <em>(model-invoked)</em> — макет UI или логики на ветке <code>prototype/</code> в отдельном каталоге через <code>/handoff</code>.</li>
-            <li data-i18n-html="guideSkillsS3Li4"><code>/wizard</code> <em>(model-invoked)</em> — скрипт <code>wizard.sh</code> для ручных шагов OAuth и секретов.</li>
-            <li data-i18n-html="guideSkillsS3Li5"><code>/to-questionnaire</code> — анкета стейкхолдеру вместо гадания.</li>
-            <li data-i18n-html="guideSkillsS3Li6"><code>/wayfinder</code> — многосессионная карта: сессия 1 строит карту и стоп; дальше по 1 развилке за чистую <code>/clear</code>-сессию.</li>
-            <li data-i18n-html="guideSkillsS3Li7"><code>/improve-codebase-architecture</code> — обзор кандидатов на Полку; долг снимается прогоном кандидата через поток.</li>
-          </ul>
-          <p class="guide-note" data-i18n-html="guideSkillsNote"><b>Игровые условности:</b> пороги <code>100k</code> / <code>145k</code>, скидка от <code>GLOSSARY.md</code>, цена <code>+8k</code> / <code>+6k</code>, чипы <code>/retro</code> и «налог техдолга» передают реальные законы <code>mattpocock/skills</code> в наглядных числах.</p>
-        </div>
-      </div>
-
       <div class="guide-scroll-hint" id="guide-scroll-hint" hidden data-i18n="scrollMoreHint">↓ Прокрути правила ниже</div>
       <div class="guide-keys" data-i18n-html="guideKeys">Клавиши: <code>1–5</code> карты (в боссе <code>1–7</code>) · <code>C</code> /clear · <code>H</code> /handoff · <code>S</code> Subagent · <code>K</code> /compact · <code>P</code> совет · <code>Space</code> час / комикс / Ульта · <code>L</code> кампания · <code>?</code> правила · <code>Esc</code> меню.</div>
       <div class="guide-footer">
+        <button type="button" class="ga-button tab-btn" id="guide-codex-btn" data-i18n="guideCodexBtn">Кодекс скиллов</button>
         <button type="button" class="ga-button tab-btn" id="guide-tour-btn" data-i18n="guideTourBtn">Обзор стола</button>
         <button type="button" class="ga-button" data-primary id="guide-close" data-i18n="guideClose">Понятно, в игру!</button>
       </div>

@@ -49,8 +49,103 @@ const PHASE_BOUNDARY_META = [
   { order: 5, id: 'compact', cmd: '/compact' },
 ];
 
+export const DEFAULT_CODEX_SEEN = Object.freeze([]);
+
+const CODEX_VALID_ID_SET = new Set(SKILL_CODEX_META.map((m) => m.id));
+export const CODEX_BOUNDARY_ID_SET = new Set(PHASE_BOUNDARY_META.map((b) => b.id));
+
+export function normalizeSkillId(rawId) {
+  if (typeof rawId !== 'string' || !rawId) return '';
+  return rawId === 'diagnosing-bugs' ? 'diagnose' : rawId;
+}
+
+export function hasAutoSkillCascade(feedback) {
+  if (!feedback || !Array.isArray(feedback.cascade) || feedback.cascade.length === 0) return false;
+  const actionNorm = normalizeSkillId(feedback.action || '');
+  return feedback.cascade.some((rawId) => {
+    const cid = normalizeSkillId(rawId);
+    if (!cid) return false;
+    if (actionNorm && cid === actionNorm) return false;
+    if (CODEX_BOUNDARY_ID_SET.has(cid)) return false;
+    return true;
+  });
+}
+
+function normalizeCodexActionId(rawId) {
+  if (typeof rawId !== 'string' || !rawId) return null;
+  const canonical = normalizeSkillId(rawId);
+  if (canonical === 'retro' || canonical.startsWith('retro-')) return 'retro';
+  return CODEX_VALID_ID_SET.has(canonical) ? canonical : null;
+}
+
+export function sanitizeCodexSeen(rawIds) {
+  if (!Array.isArray(rawIds) && !(rawIds instanceof Set)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of rawIds) {
+    if (typeof raw !== 'string') continue;
+    if (!CODEX_VALID_ID_SET.has(raw) || seen.has(raw)) continue;
+    seen.add(raw);
+    out.push(raw);
+  }
+  return out;
+}
+
+export function collectCodexUnlocks(state, actId = '') {
+  if (typeof actId !== 'string' || !actId) return [];
+  const out = [];
+  const add = (raw) => {
+    const norm = normalizeCodexActionId(raw);
+    if (norm && !out.includes(norm)) out.push(norm);
+  };
+
+  const playedNorm = normalizeCodexActionId(actId);
+  if (playedNorm) add(playedNorm);
+
+  const cascade = state && Array.isArray(state.lastCascade) ? state.lastCascade : [];
+  for (const c of cascade) add(c);
+
+  // Unlock 'continue' strictly after the first consecutive valid non-boundary skill move in the same window.
+  if (
+    playedNorm
+    && playedNorm !== 'retro'
+    && !CODEX_BOUNDARY_ID_SET.has(playedNorm)
+    && state
+    && state.ok !== false
+    && !state.rolledBack
+    && Array.isArray(state.levelLog)
+  ) {
+    const effective = [];
+    for (const entry of state.levelLog) {
+      if (!entry || entry.rolledBack) continue;
+      const entryNorm = normalizeCodexActionId(entry.action);
+      if (!entryNorm) continue;
+      const isBoundary = CODEX_BOUNDARY_ID_SET.has(entryNorm);
+      // A non-rolled-back boundary (/clear, /compact, /handoff, subagent) actually changed/reset
+      // the context window even when penalized (ok: false), so it still breaks a 'continue' streak.
+      if (entry.ok === false && !isBoundary) continue;
+      effective.push(entryNorm);
+    }
+    if (effective.length >= 2) {
+      const last = effective[effective.length - 1];
+      const prev = effective[effective.length - 2];
+      if (last === playedNorm && !CODEX_BOUNDARY_ID_SET.has(prev) && prev !== 'retro') {
+        add('continue');
+      }
+    }
+  }
+
+  return out;
+}
+
 function resolveCodexLocale(locale) {
   return normalizeLocale(locale) || 'ru';
+}
+
+export function formatCodexProgress(seenIds, locale = 'ru') {
+  const loc = resolveCodexLocale(locale);
+  const seen = sanitizeCodexSeen(seenIds).length;
+  return t(loc, 'codexProgress', { seen, total: SKILL_CODEX_META.length });
 }
 
 export function getCodexCategories(locale = 'ru') {
@@ -76,7 +171,7 @@ export function getPhaseBoundaryTree(locale = 'ru') {
 
 export function getSkillFlavor(skillId, locale = 'ru') {
   const loc = resolveCodexLocale(locale);
-  const canonicalId = skillId === 'diagnosing-bugs' ? 'diagnose' : skillId;
+  const canonicalId = normalizeSkillId(skillId);
   const exists = SKILL_CODEX_META.some((m) => m.id === canonicalId);
   if (!exists) return '';
   return t(loc, `codex_cards.${canonicalId}.flavor`);
@@ -111,12 +206,13 @@ export function getCodex(locale = 'ru') {
     modalTitle: t(loc, 'codexModalTitle'),
     showAll: t(loc, 'codexShowAll'),
     tabAll: t(loc, 'codexTabAll'),
+    emptyInitial: t(loc, 'codex_empty_initial'),
     emptyCategory: t(loc, 'codex_empty_category'),
     modelInvokedNote: t(loc, 'codexModelInvokedNote'),
     doneBtn: t(loc, 'codexDoneBtn'),
     seenBadge: t(loc, 'codexSeenBadge'),
     unseenBadge: t(loc, 'codexUnseenBadge'),
-    modelInvokedBadge: 'model-invoked',
+    modelInvokedBadge: t(loc, 'codexModelInvokedBadge'),
     setupBadge: t(loc, 'codexSetupBadge'),
     fieldSymptom: t(loc, 'codexFieldSymptom'),
     fieldShelf: t(loc, 'codexFieldShelf'),
@@ -188,6 +284,7 @@ const NOTICE_TO_PATTERN = {
   setupAlready: 'setup_tracker',
   misalignment: 'grill_docs',
   alreadyGrilled: 'grill_docs',
+  offRepoUseGrillMe: 'grill_docs',
   needResearch: 'research_api',
   researchUnneeded: 'research_api',
   needWaitWhat: 'jargon_clarify',
@@ -347,6 +444,13 @@ export default {
   SKILL_CODEX,
   SKILL_FLAVOR,
   PHASE_BOUNDARY_TREE,
+  DEFAULT_CODEX_SEEN,
+  CODEX_BOUNDARY_ID_SET,
+  normalizeSkillId,
+  hasAutoSkillCascade,
+  sanitizeCodexSeen,
+  collectCodexUnlocks,
+  formatCodexProgress,
   getCodex,
   getCodexCategories,
   getPhaseBoundaryTree,

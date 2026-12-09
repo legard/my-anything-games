@@ -18,6 +18,12 @@ import GAME_RULES, {
 } from './rules.js';
 import { ACTS, COMIC_STRIPS, STAGE_SLOTS, getDailyInfo, normalizeDailyDate } from './scenarios.js';
 import {
+  DEFAULT_CODEX_SEEN,
+  normalizeSkillId,
+  hasAutoSkillCascade,
+  sanitizeCodexSeen,
+  collectCodexUnlocks,
+  formatCodexProgress,
   getCodex,
   getPhaseBoundaryTree,
   getSkillFlavor,
@@ -115,6 +121,7 @@ const ui = {
   newsBark: $('#news-bark'),
   newsConsequence: $('#news-consequence'),
   newsCascade: $('#news-cascade'),
+  jitCueBanner: $('#jit-cue-banner'),
 
   stackSpace: $('#stack-space'),
   botPortrait: $('#bot-portrait'),
@@ -133,6 +140,7 @@ const ui = {
   shelfCollapsible: $('#shelf-collapsible'),
   shelfPrepBadge: $('#shelf-prep-badge'),
   shelfDebtBadge: $('#shelf-debt-badge'),
+  shelfTrack: $('#shelf-track'),
   shelfItems: $('#shelf-items'),
   shelfChipsTitle: $('#shelf-chips-title'),
   shelfChips: $('#shelf-chips'),
@@ -142,6 +150,11 @@ const ui = {
   handQueuePill: $('#hand-queue-pill'),
   dilemmaBanner: $('#dilemma-banner'),
   deckHint: $('#deck-hint'),
+  handSkillIntro: $('#hand-skill-intro'),
+  handFeedback: $('#hand-feedback'),
+  handFeedbackStamp: $('#hand-feedback-stamp'),
+  handFeedbackText: $('#hand-feedback-text'),
+  handFeedbackCascade: $('#hand-feedback-cascade'),
   handCards: $('#hand-cards'),
   retroSalvageBar: $('#retro-salvage-bar'),
   denisHackPocket: $('#denis-hack-pocket'),
@@ -247,6 +260,7 @@ const ui = {
   modesGrid: $('#modes-grid'),
 
   codexModal: $('#codex-modal'),
+  codexProgress: $('#codex-progress'),
   codexClose: $('#codex-close'),
   codexDoneBtn: $('#codex-done-btn'),
   codexComicsBtn: $('#codex-comics-btn'),
@@ -277,12 +291,10 @@ const ui = {
 
   guide: $('#guide'),
   guideClose: $('#guide-close'),
+  guideCodexBtn: $('#guide-codex-btn'),
   guideTourBtn: $('#guide-tour-btn'),
   guideScrollHint: $('#guide-scroll-hint'),
-  tabRules: $('#tab-rules'),
-  tabSkills: $('#tab-skills'),
   panelRules: $('#panel-rules'),
-  panelSkills: $('#panel-skills'),
 
   tourOverlay: $('#tour-overlay'),
   tourLocaleBtn: $('#tour-locale-btn'),
@@ -436,6 +448,7 @@ function loadMetaFromStorage() {
     recentScenarios: sanitizeStringArray(raw.recentScenarios).slice(-18),
     hideBadgesFromAct1: Boolean(raw.hideBadgesFromAct1),
     clearedStages: sanitizeNumberArray(raw.clearedStages),
+    seenCues: sanitizeStringArray(raw.seenCues),
     bossUnlocked: Boolean(raw.bossUnlocked),
     bossDefeated: Boolean(raw.bossDefeated),
     trophies: sanitizeStringArray(raw.trophies),
@@ -445,10 +458,19 @@ function loadMetaFromStorage() {
   };
 }
 
-const DEFAULT_CODEX_SEEN = ['continue', 'setup', 'grill', 'grill-me', 'clear'];
 const runRecord = loadRunRecordFromStorage();
 const dailyHistory = loadDailyHistoryFromStorage();
-const codexSeen = new Set([...DEFAULT_CODEX_SEEN, ...loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN)]);
+
+function loadCodexSeenFromStorage() {
+  const raw = loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN);
+  const clean = sanitizeCodexSeen(raw);
+  if (raw.length !== clean.length) {
+    saveJson(CODEX_SEEN_KEY, clean);
+  }
+  return clean;
+}
+
+const codexSeen = new Set(loadCodexSeenFromStorage());
 let codexActiveCategory = 'all';
 
 function recordDailyOutcome(daily, won, repoHealth) {
@@ -471,15 +493,16 @@ function recordDailyOutcome(daily, won, repoHealth) {
 }
 
 function markCodexSeen(ids) {
+  const cleanIncoming = sanitizeCodexSeen(ids);
   let changed = false;
-  for (const id of ids) {
-    if (typeof id === 'string' && id && !codexSeen.has(id)) {
+  for (const id of cleanIncoming) {
+    if (!codexSeen.has(id)) {
       codexSeen.add(id);
       changed = true;
     }
   }
   if (changed) {
-    const fresh = loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN);
+    const fresh = sanitizeCodexSeen(loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN));
     for (const id of fresh) codexSeen.add(id);
     saveJson(CODEX_SEEN_KEY, [...codexSeen]);
   }
@@ -547,12 +570,20 @@ function updateRunRecord(run, won) {
 
 const meta = loadMetaFromStorage();
 const clearedStages = new Set(meta.clearedStages);
+const seenCues = new Set(meta.seenCues);
 const seenStrips = new Set(loadStringArray(SEEN_STRIPS_KEY, []));
 const unlockedStrips = new Set(['strip_act1_open', ...loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open'])]);
 
 function saveMeta(patch = {}) {
   const fresh = loadMetaFromStorage();
   for (const n of fresh.clearedStages) clearedStages.add(n);
+  const mergedSeenCues = new Set([
+    ...(fresh.seenCues || []),
+    ...(meta.seenCues || []),
+    ...seenCues,
+    ...(Array.isArray(patch.seenCues) ? patch.seenCues : []),
+  ]);
+  for (const c of mergedSeenCues) seenCues.add(c);
   const mergedTrophies = new Set([
     ...(fresh.trophies || []),
     ...(meta.trophies || []),
@@ -562,6 +593,7 @@ function saveMeta(patch = {}) {
     ...fresh,
     ...patch,
     trophies: [...mergedTrophies],
+    seenCues: [...mergedSeenCues],
     campaignRunCount: Math.max(fresh.campaignRunCount, Number(patch.campaignRunCount ?? meta.campaignRunCount) || 0),
     bossUnlocked: Boolean(fresh.bossUnlocked || meta.bossUnlocked || patch.bossUnlocked),
     bossDefeated: Boolean(fresh.bossDefeated || meta.bossDefeated || patch.bossDefeated),
@@ -867,7 +899,8 @@ window.addEventListener('storage', (e) => {
   } else if (e.key === RUN_RECORD_KEY) {
     Object.assign(runRecord, loadRunRecordFromStorage());
   } else if (e.key === CODEX_SEEN_KEY) {
-    for (const id of loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN)) codexSeen.add(id);
+    for (const id of sanitizeCodexSeen(loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN))) codexSeen.add(id);
+    if (activeModal === 'codex') renderCodexModal();
   } else if (e.key === SEEN_STRIPS_KEY) {
     for (const id of loadStringArray(SEEN_STRIPS_KEY, [])) seenStrips.add(id);
   } else if (e.key === UNLOCKED_STRIPS_KEY) {
@@ -879,12 +912,14 @@ window.addEventListener('storage', (e) => {
   } else if (e.key === META_KEY) {
     const fresh = loadMetaFromStorage();
     for (const n of fresh.clearedStages) clearedStages.add(n);
+    for (const c of (fresh.seenCues || [])) seenCues.add(c);
     Object.assign(meta, {
       ...fresh,
       campaignRunCount: Math.max(meta.campaignRunCount, fresh.campaignRunCount),
       bossUnlocked: Boolean(meta.bossUnlocked || fresh.bossUnlocked),
       bossDefeated: Boolean(meta.bossDefeated || fresh.bossDefeated),
       trophies: [...new Set([...(meta.trophies || []), ...(fresh.trophies || [])])],
+      seenCues: [...seenCues],
       clearedStages: [...clearedStages].sort((a, b) => a - b),
     });
     if (kernel.S) syncDOM();
@@ -912,6 +947,74 @@ let endWasVisible = false;
 let victoryRecordedForRun = false;
 let mattPokeCount = 0;
 let lastBossExchangeSeq = -1;
+
+const VALID_JIT_CUES = new Set([
+  'first_night_shift',
+  'first_auto_skill_cascade',
+  'first_risk_zone',
+  'first_retro',
+  'act2_no_badges',
+]);
+let activeJitCues = [];
+let lastObservedShift = null;
+let lastObservedRetro = false;
+
+function markCueSeen(cueId) {
+  if (!VALID_JIT_CUES.has(cueId) || seenCues.has(cueId)) return false;
+  seenCues.add(cueId);
+  saveMeta({ seenCues: [...seenCues] });
+  return true;
+}
+
+function triggerJitCue(cueId) {
+  if (!markCueSeen(cueId)) return;
+  if (!activeJitCues.includes(cueId)) activeJitCues.push(cueId);
+}
+
+function evaluateJitCues(view, { prevShift = null, prevRetro = false } = {}) {
+  if (!view || view.status !== 'playing') return;
+  if ((view.boss && view.boss.active) || (view.run && view.run.active && view.run.phase !== 'stage')) return;
+  const { mission, shift, resources, feedback, campaign, run, daily } = view;
+  const isCampaignOrPractice = !(run && run.active) && !(daily && daily.active);
+
+  if (prevShift === 'day' && shift && shift.id === 'night' && !(mission && mission.retroWindow)) {
+    triggerJitCue('first_night_shift');
+  }
+  if (hasAutoSkillCascade(feedback)) {
+    triggerJitCue('first_auto_skill_cascade');
+  }
+  if (resources && resources.zone && resources.zone.id === 'risk' && !(mission && mission.retroWindow)) {
+    triggerJitCue('first_risk_zone');
+  }
+  if (mission && mission.retroWindow && !prevRetro) {
+    triggerJitCue('first_retro');
+  }
+  if (
+    isCampaignOrPractice
+    && campaign
+    && campaign.act === 2
+    && !campaign.showSymptomBadges
+    && !campaign.hideBadgesFromAct1
+    && !(mission && mission.retroWindow)
+  ) {
+    triggerJitCue('act2_no_badges');
+  }
+}
+
+function syncJitCuesOnView(view, { reset = false } = {}) {
+  activeJitCues = [];
+  if (reset) {
+    lastObservedShift = null;
+    lastObservedRetro = false;
+  }
+  if (!view) return;
+  evaluateJitCues(view, {
+    prevShift: reset ? null : lastObservedShift,
+    prevRetro: reset ? false : lastObservedRetro,
+  });
+  lastObservedShift = view.shift ? view.shift.id : null;
+  lastObservedRetro = Boolean(view.mission && view.mission.retroWindow);
+}
 
 // Active comic strip overlay state
 let activeComic = null; // { stripId, archetype, panels, currentIdx, isRewatch }
@@ -1030,6 +1133,9 @@ function applyStaticI18n() {
 }
 
 async function switchLocale(targetLocale, { persist = true } = {}) {
+  const prevPinnedInfo = (infoPinned && !ui.cardInfo.hidden && infoActId && infoAnchorMeta)
+    ? { actId: infoActId, anchorMeta: infoAnchorMeta }
+    : null;
   const next = SUPPORTED_LOCALES.includes(targetLocale)
     ? targetLocale
     : (currentLocale === 'ru' ? 'en' : 'ru');
@@ -1053,8 +1159,16 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
     ui.confirmText.textContent = t(pendingConfirm.textKey, pendingConfirm.textParams || {});
   }
   if (activeTour) {
-    activeTour.steps = getTourSteps();
-    renderTourStep();
+    const view = kernel.S ? getViewModel(kernel.S, currentLocale) : null;
+    if (!canRunBoardTour(view)) {
+      closeSpotlightTour();
+    } else {
+      activeTour.steps = getTourSteps();
+      if (activeTour.currentIdx >= activeTour.steps.length) {
+        activeTour.currentIdx = Math.max(0, activeTour.steps.length - 1);
+      }
+      renderTourStep();
+    }
   }
   if (activeComic) {
     const rebuilt = buildComicPanels(activeComic.stripId, activeComic.archetypeId);
@@ -1080,6 +1194,33 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
     }
   }
   if (kernel.S) syncDOM();
+  if (prevPinnedInfo && !activeModal && !activeComic && !activeTour) {
+    let refreshedAnchor = null;
+    if (prevPinnedInfo.anchorMeta.type === 'cascade') {
+      const cascadeContainers = [ui.newsCascade, ui.handFeedbackCascade].filter((c) => c && !c.hidden);
+      const visibleContainers = cascadeContainers.filter((c) => c.getBoundingClientRect().width > 0);
+      const searchContainers = visibleContainers.length ? visibleContainers : cascadeContainers;
+      for (const container of searchContainers) {
+        const match = [...container.querySelectorAll('button[data-cascade-id]')]
+          .find((b) => b.dataset.cascadeId === prevPinnedInfo.anchorMeta.id);
+        if (match) {
+          refreshedAnchor = match;
+          break;
+        }
+      }
+    } else if (prevPinnedInfo.anchorMeta.type === 'card-trigger') {
+      const cardBtn = [
+        ...ui.handCards.querySelectorAll('[data-ga-action]'),
+        ...ui.boundaryControls.querySelectorAll('[data-ga-action]'),
+      ].find((b) => b.dataset.gaAction === prevPinnedInfo.anchorMeta.id);
+      refreshedAnchor = cardBtn && cardBtn.parentElement
+        ? cardBtn.parentElement.querySelector('.c-info-trigger')
+        : null;
+    }
+    if (refreshedAnchor) {
+      showCardInfo(prevPinnedInfo.actId, refreshedAnchor, { pin: true });
+    }
+  }
 }
 
 function escapeHtml(str) {
@@ -1754,16 +1895,22 @@ function closeComicStrip() {
   ui.comicOverlay.hidden = true;
   syncAudioMood();
   syncDOM();
-  if (closedStripId === 'strip_act1_open' && !wasRewatch) {
-    maybeAutoStartTour();
-  } else if (closedStripId === 'strip_boss_matt_intro' && !wasRewatch) {
+  if (closedStripId === 'strip_boss_matt_intro' && !wasRewatch) {
     soundEngine.playCue('boss_round');
   }
 }
 
 // =========================================================
-// INTERACTIVE 4-STEP SPOTLIGHT TOUR (MATT)
+// INTERACTIVE 3-STEP SPOTLIGHT TOUR (MATT)
 // =========================================================
+function canRunBoardTour(view) {
+  if (!view || view.status !== 'playing') return false;
+  if (view.boss && view.boss.active) return false;
+  if (view.run && view.run.active && view.run.phase !== 'stage') return false;
+  if (!ui.board || !ui.objects || ui.board.hidden || ui.objects.hidden) return false;
+  return true;
+}
+
 function getTourSteps() {
   const fromCatalog = getLocaleEntry(currentLocale, 'tourSteps');
   if (Array.isArray(fromCatalog) && fromCatalog.length > 0) {
@@ -1774,45 +1921,32 @@ function getTourSteps() {
   }
   return [
     {
-      target: '#mission-callout',
-      title: '1. Задача и пошаговые ходы',
-      text: 'Ты ведёшь задачу от идеи до релиза по шагам. Здесь команда приносит проблему — читай, что болит. В Акте 1 есть теги, дальше — без них.',
-    },
-    {
-      target: '#shift-pill',
-      title: '2. Дневная и Ночная смена',
-      text: 'Днём ты прожариваешь смысл и кладёшь план на Полку. Как план готов, включается Ночная смена — Бот и субагенты собирают код.',
+      target: '#objects',
+      title: '1. Скиллы и кнопка «?»',
+      text: 'Карта с / — это Скилл, инструкция для Бота. Нажми «?» на карте или границе фазы справа, чтобы открыть правило.',
     },
     {
       target: '#board',
-      title: '3. Контекст Бота и Полка репо',
-      text: 'В блоке «Контекст Бота» — память чата (выше 100k Бот устаёт, /clear смывает в 0k). В «Полке репо» — файлы, которые переживут /clear.',
+      title: '2. Контекст Бота vs Полка',
+      text: 'Контекст Бота — временная память чата (выше 100k Бот устаёт, /clear смывает в 0k). Полка хранит файлы, которые переживают /clear.',
     },
     {
       target: '#mast',
-      title: '4. Ресурсы и помощь Мэтта',
-      text: 'Следи за Умной зоной (до 100k), Здоровьем репо и Часами. Запутаешься — жми «Спросить Мэтта» (P) или «Правила ?», сами советы не всплывают.',
-    },
-    {
-      target: '#objects',
-      title: '5. Твои ходы: карты и /clear',
-      text: 'На карте цена в токенах и часах; нажми «?» — увидишь правило. Рядом — /clear и переходы. Первая ошибка на Этапе 1 бесплатна!',
+      title: '3. Учебная страховка и помощь',
+      text: 'На Этапе 1 Учебная страховка бесплатно откатывает первый промах каждого типа. Нужна помощь — жми «Спросить Мэтта» (P), «Кодекс» или «Правила ?».',
     },
   ];
 }
 
-function maybeAutoStartTour() {
-  if (activeTour || activeComic || activeModal) return;
-  if (fastMode || query.has('level') || query.get('mode') === 'run' || query.get('mode') === 'daily' || isTourSeen()) return;
-  const S = kernel.S;
-  if (!S || (S.run && S.run.active) || (S.daily && S.daily.active)) return;
-  const view = getViewModel(S, currentLocale);
-  if (view.campaign.practiceMode || meta.campaignRunCount > 0 || view.campaign.stageNum !== 1) return;
-  startSpotlightTour();
-}
-
 function startSpotlightTour() {
-  const steps = getTourSteps();
+  const view = kernel.S ? getViewModel(kernel.S, currentLocale) : null;
+  if (!canRunBoardTour(view)) return;
+  const steps = getTourSteps().filter((step) => {
+    const el = step && step.target ? document.querySelector(step.target) : null;
+    if (!el || el.hidden) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
   if (!steps.length) return;
   hideCardInfo();
   activeModal = null;
@@ -1846,15 +1980,27 @@ function advanceTourStep(delta = 1) {
 
 function positionTourElements() {
   if (!activeTour) return;
+  const view = kernel.S ? getViewModel(kernel.S, currentLocale) : null;
+  if (!canRunBoardTour(view)) {
+    closeSpotlightTour();
+    return;
+  }
   const step = activeTour.steps[activeTour.currentIdx];
   const target = step ? document.querySelector(step.target) : null;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const pad = 6;
 
-  let r = { top: vh * 0.25, left: 16, width: vw - 32, height: 120, bottom: vh * 0.25 + 120, right: vw - 16 };
-  if (target) {
-    r = target.getBoundingClientRect();
+  let r = null;
+  if (target && !target.hidden) {
+    const rect = target.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      r = rect;
+    }
+  }
+  if (!r) {
+    closeSpotlightTour();
+    return;
   }
 
   const spotTop = Math.max(4, Math.min(vh - 40, r.top - pad));
@@ -1940,6 +2086,9 @@ function maybeOpenStripForCurrentState() {
   const strip = view.campaign.activeStrip;
   if (!strip || !strip.id) return;
   unlockStrip(strip.id);
+
+  // Play-first start: never auto-open strip_act1_open on Stage 1 (it stays unlocked in Comics gallery).
+  if (strip.id === 'strip_act1_open') return;
 
   // Strict anti-boredom auto-show rules: ONLY on first playthrough (checked against run's starting campaignRunCount, F4),
   // never in practice, Free Run, Daily Grill, or fast mode!
@@ -2273,10 +2422,89 @@ function cueKindForOutcome(view, actId) {
 // =========================================================
 let infoOwner = null;
 let infoPinned = false;
+let infoActId = null;
+let infoAnchorMeta = null;
 let suppressHoverUntilMove = false;
 let lastPointerX = null;
 let lastPointerY = null;
 let mobileToastTimer = null;
+
+const CASCADE_MODEL_INVOKED_IDS = new Set([
+  'tdd',
+  'code-review',
+  'pr',
+  'grilling',
+  'domain-modeling',
+  'regression-test',
+  'codebase-design',
+]);
+
+function createInfoTriggerButton(actId, cmd, extraClass = '') {
+  const infoBtn = document.createElement('button');
+  infoBtn.type = 'button';
+  infoBtn.className = extraClass ? `c-info-trigger ${extraClass}` : 'c-info-trigger';
+  infoBtn.textContent = '?';
+  infoBtn.title = t('cardInfoBtnTitle');
+  infoBtn.setAttribute('aria-label', t('cardInfoBtnAria', { cmd }));
+  infoBtn.setAttribute('aria-expanded', 'false');
+  infoBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+  infoBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (infoPinned && infoOwner === infoBtn && !ui.cardInfo.hidden) {
+      hideCardInfo();
+    } else {
+      showCardInfo(actId, infoBtn, { pin: true });
+    }
+  });
+  return infoBtn;
+}
+
+function computeFeedbackTone(feedback) {
+  if (!feedback) return 'neutral';
+  if (feedback.rolledBack) return 'shield';
+  if (!feedback.ok) return 'danger';
+  if (feedback.notice === 'grillMeStackOnly' || feedback.notice === 'compactSaved') return 'tradeoff';
+  return 'success';
+}
+
+function renderCascadeChips(container, cascadeIds) {
+  if (!container) return;
+  const list = Array.isArray(cascadeIds) ? cascadeIds : [];
+  if (!list.length) {
+    container.hidden = true;
+    container.innerHTML = '';
+    return;
+  }
+  container.hidden = false;
+  container.innerHTML = '';
+  for (const c of list) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cascade-chip cascade-chip-btn';
+    btn.dataset.cascadeId = c;
+    btn.textContent = `▸ /${c}`;
+    btn.title = t('cascadeChipAria', { cmd: `/${c}` });
+    btn.setAttribute('aria-label', t('cascadeChipAria', { cmd: `/${c}` }));
+    btn.setAttribute('aria-expanded', 'false');
+    btn.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (infoPinned && infoOwner === btn && !ui.cardInfo.hidden) {
+        hideCardInfo();
+      } else {
+        soundEngine.playClick();
+        showCardInfo(c, btn, { pin: true });
+      }
+    });
+    container.appendChild(btn);
+  }
+}
+
+function isInfoToggleTrigger(el) {
+  return Boolean(el && el.classList && (el.classList.contains('c-info-trigger') || el.classList.contains('cascade-chip-btn')));
+}
 
 function isTouchPrimary() {
   return matchMedia('(hover: none), (pointer: coarse)').matches;
@@ -2289,16 +2517,17 @@ function canUseHoverTooltip(e) {
   return true;
 }
 
-function showCardInfo(actId, anchor, { pin = false } = {}) {
+function showCardInfo(rawActId, anchor, { pin = false } = {}) {
+  const actId = normalizeSkillId(rawActId);
   const when = dict[`learn_${actId}_when`];
   if (!when) return;
   const notWhen = dict[`learn_${actId}_not`] || '';
-  const flavorKey = actId === 'diagnose' ? 'diagnosing-bugs' : actId;
-  const flavor = getSkillFlavor(flavorKey, currentLocale);
+  const flavor = getSkillFlavor(actId, currentLocale);
   const metaSkill = SKILLS[actId];
   const cmd = metaSkill ? metaSkill.cmd : t(`act_${actId}_cmd`);
   const ru = t(`act_${actId}_ru`);
-  const modelNote = metaSkill && metaSkill.modelInvoked
+  const isModelInvoked = Boolean((metaSkill && metaSkill.modelInvoked) || CASCADE_MODEL_INVOKED_IDS.has(actId));
+  const modelNote = isModelInvoked
     ? `<div class="ci-row ci-model"><b>${escapeHtml(t('cardInfoModelLabel'))}</b> ${escapeHtml(t('cardInfoModelDesc'))}</div>`
     : '';
   ui.cardInfo.innerHTML =
@@ -2308,13 +2537,21 @@ function showCardInfo(actId, anchor, { pin = false } = {}) {
     + modelNote
     + (flavor ? `<p class="c-info-flavor">${escapeHtml(flavor)}</p>` : '');
 
-  if (infoOwner && infoOwner.classList && infoOwner.classList.contains('c-info-trigger')) {
+  if (isInfoToggleTrigger(infoOwner)) {
     infoOwner.setAttribute('aria-expanded', 'false');
   }
   ui.cardInfo.hidden = false;
   infoOwner = anchor;
+  infoActId = rawActId;
+  if (anchor && anchor.dataset && anchor.dataset.cascadeId) {
+    infoAnchorMeta = { type: 'cascade', id: anchor.dataset.cascadeId };
+  } else if (anchor && anchor.classList && anchor.classList.contains('c-info-trigger')) {
+    infoAnchorMeta = { type: 'card-trigger', id: actId };
+  } else {
+    infoAnchorMeta = null;
+  }
   if (pin) infoPinned = true;
-  if (anchor && anchor.classList && anchor.classList.contains('c-info-trigger')) {
+  if (isInfoToggleTrigger(anchor)) {
     anchor.setAttribute('aria-expanded', String(infoPinned));
   }
 
@@ -2331,12 +2568,14 @@ function showCardInfo(actId, anchor, { pin = false } = {}) {
 }
 
 function hideCardInfo() {
-  if (infoOwner && infoOwner.classList && infoOwner.classList.contains('c-info-trigger')) {
+  if (isInfoToggleTrigger(infoOwner)) {
     infoOwner.setAttribute('aria-expanded', 'false');
   }
   ui.cardInfo.hidden = true;
   infoOwner = null;
   infoPinned = false;
+  infoActId = null;
+  infoAnchorMeta = null;
 }
 
 function showStackHoverPreview(actId) {
@@ -2384,17 +2623,17 @@ function hideMobileToast() {
 }
 
 function maybeShowMobileToast(view) {
-  if (view.boss && view.boss.active) {
-    ui.mobileToast.hidden = true;
+  if (window.innerWidth <= 780 || (view.boss && view.boss.active)) {
+    hideMobileToast();
     return;
   }
   const newsRect = ui.news.getBoundingClientRect();
   const newsOffscreen = newsRect.bottom < 24 || newsRect.top > window.innerHeight - 24;
-  if (window.innerWidth > 780 && !newsOffscreen) return;
+  if (!newsOffscreen) return;
 
   const { feedback, resources } = view;
   const isTradeoff = feedback.notice === 'grillMeStackOnly' || feedback.notice === 'compactSaved';
-  const tone = !feedback.ok ? 'danger' : isTradeoff ? 'tradeoff' : 'success';
+  const tone = feedback.rolledBack ? 'shield' : (!feedback.ok ? 'danger' : isTradeoff ? 'tradeoff' : 'success');
   const safeHealthToast = Math.max(0, Math.min(100, Math.round(Number(resources.repoHealth) || 0)));
   ui.mobileToast.dataset.tone = tone;
   ui.mobileToast.innerHTML =
@@ -2456,25 +2695,10 @@ function syncOutcomeRecords(view) {
   }
 }
 
-function recordCodexFromView(view, actId = '') {
-  const seen = [];
-  if (actId) {
-    if (actId.startsWith('retro')) seen.push('retro');
-    else seen.push(actId);
-  }
-  if (kernel.S && kernel.S.turn > 0) seen.push('continue');
-  for (const a of (view.actions.all || [])) {
-    if (a.id.startsWith('retro')) seen.push('retro');
-    else seen.push(a.id);
-  }
-  if (view.mission && view.mission.retroWindow) seen.push('retro');
-  if (view.synergies && view.synergies.length > 0) seen.push('retro');
-  if (view.feedback && Array.isArray(view.feedback.cascade)) {
-    for (const c of view.feedback.cascade) {
-      if (c === 'tdd' || c === 'code-review' || c === 'pr') seen.push(c);
-    }
-  }
-  markCodexSeen(seen);
+function recordCodexFromStep(S, actId = '') {
+  if (!S || !actId) return;
+  const unlocked = collectCodexUnlocks(S, actId);
+  if (unlocked.length > 0) markCodexSeen(unlocked);
 }
 
 // =========================================================
@@ -2540,14 +2764,14 @@ function stepAction(actIdOrObj, extra = null) {
   } else if (view.status === 'playing' && prevShift === 'day' && S.shift === 'night') {
     setTimeout(() => soundEngine.playCue('shift_night'), 140);
   }
-  if (actId === 'clear') {
+  if (actId === 'clear' && !view.feedback.rolledBack) {
     triggerStackFx('fx-clear');
     spawnBurst(['#ffffff', '#8ed9c5', '#20584d'], 18);
-  } else if (actId === 'compact') {
+  } else if (actId === 'compact' && !view.feedback.rolledBack) {
     triggerStackFx('fx-compact');
   } else if (actId === 'implement-spec' && view.feedback.ok) {
     spawnBurst(['#ffe174', '#38b69a', '#842950'], 24);
-  } else if (view.feedback.notice === 'tacticalTornado') {
+  } else if (view.feedback.notice === 'tacticalTornado' && !view.feedback.rolledBack) {
     triggerStackFx('fx-tornado');
     spawnBurst(['#d94238', '#ffe174', '#1b1713'], 26);
     ui.stage.classList.remove('fx-hitstop');
@@ -2561,7 +2785,6 @@ function stepAction(actIdOrObj, extra = null) {
     spawnBurst(['#ffe174', '#842950', '#20584d', '#e3a94b'], 28);
   }
 
-  recordCodexFromView(view, actId);
   if (!view.run.active && !(view.daily && view.daily.active) && S.stage !== prevStage) {
     markStageCleared(prevStage + 1);
     levelEntrySnapshot = G.snapshot();
@@ -2743,7 +2966,6 @@ function setModal(next) {
     lastFocusedEl = document.activeElement;
   }
   activeModal = next;
-  if (activeModal === 'guide') setGuideTab('rules');
   syncDOM();
   if (activeModal === 'guide') updateGuideScrollHint();
 }
@@ -2855,7 +3077,7 @@ function renderComicsModal(view) {
       btn.addEventListener('click', () => {
         soundEngine.playClick();
         setModal(null);
-        openComicStrip(id, { archetypeId: epilogueArch, isRewatch: true });
+        openComicStrip(id, { archetypeId: epilogueArch, isRewatch: seenStrips.has(id) });
       });
     } else {
       btn.disabled = true;
@@ -3053,6 +3275,9 @@ function renderTrophiesModal() {
 function renderCodexModal() {
   const codex = getCodex(currentLocale);
   const showAll = ui.codexShowAll.checked;
+  if (ui.codexProgress) {
+    ui.codexProgress.textContent = formatCodexProgress(codexSeen, currentLocale);
+  }
   ui.codexTabs.innerHTML = '';
 
   const tabs = [
@@ -3084,7 +3309,8 @@ function renderCodexModal() {
 
   ui.codexGrid.innerHTML = '';
   if (!list.length) {
-    ui.codexGrid.innerHTML = `<div class="shelf-empty">${escapeHtml(codex.labels.emptyCategory)}</div>`;
+    const emptyMsg = codexSeen.size === 0 ? codex.labels.emptyInitial : codex.labels.emptyCategory;
+    ui.codexGrid.innerHTML = `<div class="shelf-empty codex-empty">${escapeHtml(emptyMsg)}</div>`;
     return;
   }
 
@@ -3326,7 +3552,6 @@ function syncDOM() {
   const isDaily = Boolean(daily && daily.active);
   const isBoss = Boolean(boss && boss.active);
   const dailyStageNum = isDaily ? Math.min(daily.stagesCleared + 1, daily.totalStages) : 1;
-  recordCodexFromView(view);
   syncOutcomeRecords(view);
 
   // Stage theme attributes: Day/Night shift + Context Zone + Run Map mode
@@ -3559,10 +3784,7 @@ function syncDOM() {
   // Tutorial & Weekly Trail notes
   const notes = [];
   if (mission.tutorial && !mission.retroWindow) {
-    const shieldUsed = Boolean(
-      mission.tutorialShieldUsed
-      || (S.mission && Array.isArray(S.mission.tutorialMisses) && S.mission.tutorialMisses.length > 0)
-    );
+    const shieldUsed = Boolean(mission.tutorialShieldUsed);
     notes.push(`<span class="note-pill${shieldUsed ? ' trail-warn' : ''}">${escapeHtml(t(shieldUsed ? 'tutorialShieldUsedNote' : 'tutorialNote'))}</span>`);
   }
   if (!campaign.showSymptomBadges && !mission.retroWindow) {
@@ -3579,16 +3801,64 @@ function syncDOM() {
     ui.missionNotes.innerHTML = '';
   }
 
-  // 3. Feedback / Consequences Strip (#news) — R14 Matt Hint overrides only when explicitly toggled
+  // One-time non-blocking JIT event cues (strictly R14-safe, re-resolved on live RU <-> EN switch)
+  if (ui.jitCueBanner) {
+    const showJit = !isBoss && !inRunMapNow && view.status === 'playing' && activeJitCues.length > 0;
+    ui.jitCueBanner.hidden = !showJit;
+    ui.jitCueBanner.innerHTML = '';
+    if (showJit) {
+      for (const cueId of activeJitCues) {
+        const item = document.createElement('div');
+        item.className = `jit-cue-item${cueId === 'first_retro' ? ' is-retro-intro' : ''}`;
+        item.dataset.jitCue = cueId;
+        item.innerHTML =
+          `<span class="jit-cue-tag">💡 ${escapeHtml(t(`jit_${cueId}_tag`))}</span>`
+          + `<span class="jit-cue-text">${escapeHtml(t(`jit_${cueId}`))}</span>`;
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'jit-cue-close';
+        closeBtn.textContent = '×';
+        closeBtn.setAttribute('aria-label', t('jitCueDismissAria'));
+        closeBtn.addEventListener('click', () => {
+          activeJitCues = activeJitCues.filter((id) => id !== cueId);
+          syncDOM();
+        });
+        item.appendChild(closeBtn);
+        ui.jitCueBanner.appendChild(item);
+      }
+    }
+  }
+
+  // 3. Feedback / Consequences Strip (#news) + Mobile Persistent Hand Feedback (#hand-feedback)
+  const canShowHandFeedback = Boolean(!isBoss && (!run.active || run.phase === 'stage'));
+  const syncHandFeedback = (visible, tone, rolledBack, stamp, text, cascadeIds = []) => {
+    if (!ui.handFeedback) return;
+    if (!visible || !canShowHandFeedback || (!stamp && !text)) {
+      ui.handFeedback.hidden = true;
+      ui.handFeedback.dataset.tone = 'neutral';
+      ui.handFeedback.dataset.rolledBack = 'false';
+      if (ui.handFeedbackStamp) ui.handFeedbackStamp.textContent = '';
+      if (ui.handFeedbackText) ui.handFeedbackText.textContent = '';
+      renderCascadeChips(ui.handFeedbackCascade, []);
+      return;
+    }
+    ui.handFeedback.hidden = false;
+    ui.handFeedback.dataset.tone = tone;
+    ui.handFeedback.dataset.rolledBack = rolledBack ? 'true' : 'false';
+    if (ui.handFeedbackStamp) ui.handFeedbackStamp.textContent = stamp || '';
+    if (ui.handFeedbackText) ui.handFeedbackText.textContent = text || '';
+    renderCascadeChips(ui.handFeedbackCascade, cascadeIds);
+  };
   if (hintData) {
     ui.news.removeAttribute('data-ga-confirmed');
     ui.news.dataset.tone = 'hint';
+    ui.news.dataset.rolledBack = 'false';
     renderPortraitInto(ui.newsPortrait, hintData.speaker, hintData.emotion);
     ui.newsStamp.textContent = t('mattHintStamp');
     ui.newsBark.textContent = hintData.bark;
     ui.newsConsequence.textContent = hintData.text;
-    ui.newsCascade.hidden = true;
-    ui.newsCascade.innerHTML = '';
+    renderCascadeChips(ui.newsCascade, []);
+    syncHandFeedback(true, 'hint', false, t('mattHintStamp'), hintData.text, []);
   } else {
     const isIntroDuplicate = !mission.retroWindow && (
       feedback.notice === 'opening'
@@ -3598,6 +3868,7 @@ function syncDOM() {
     if (isIntroDuplicate) {
       ui.news.removeAttribute('data-ga-confirmed');
       ui.news.dataset.tone = 'neutral';
+      ui.news.dataset.rolledBack = 'false';
       renderPortraitInto(ui.newsPortrait, 'matt', 'calm');
       if (isDaily) {
         ui.newsStamp.textContent = t('dailyBadge', { n: daily.dayNumber });
@@ -3627,27 +3898,24 @@ function syncDOM() {
           ? t('stageStartConsequence', { n: campaign.stageNum })
           : t('stageStartNoBadges', { n: campaign.stageNum });
       }
-      ui.newsCascade.hidden = true;
-      ui.newsCascade.innerHTML = '';
+      renderCascadeChips(ui.newsCascade, []);
+      syncHandFeedback(false, 'neutral', false, '', '', []);
     } else {
       const bark = feedback.bark || { speaker: bot.emotion === 'tornado' ? 'bot' : 'matt', emotion: bot.emotion === 'tornado' ? 'tornado' : 'calm', text: '' };
-      const isTradeoff = feedback.notice === 'grillMeStackOnly' || feedback.notice === 'compactSaved';
-      ui.news.dataset.tone = !feedback.ok ? 'danger' : isTradeoff ? 'tradeoff' : 'success';
+      const isShield = Boolean(feedback.rolledBack);
+      const tone = computeFeedbackTone(feedback);
+      ui.news.dataset.tone = tone;
+      ui.news.dataset.rolledBack = isShield ? 'true' : 'false';
       if (S.lastAction) ui.news.setAttribute('data-ga-confirmed', `${S.turn}:${S.lastAction}`);
       else ui.news.removeAttribute('data-ga-confirmed');
       renderPortraitInto(ui.newsPortrait, bark.speaker, bark.emotion);
-      ui.newsStamp.textContent = feedback.stamp || (isDaily ? t('dailyBadge', { n: daily.dayNumber }) : run.active ? t('runBadgeDay', { n: run.day }) : t('stageStampShort', { n: campaign.stageNum }));
+      const resolvedStamp = feedback.stamp || (isDaily ? t('dailyBadge', { n: daily.dayNumber }) : run.active ? t('runBadgeDay', { n: run.day }) : t('stageStampShort', { n: campaign.stageNum }));
+      const resolvedConseq = feedback.consequence || '';
+      ui.newsStamp.textContent = resolvedStamp;
       ui.newsBark.textContent = bark.text || '';
-      ui.newsConsequence.textContent = feedback.consequence || '';
-      if (feedback.cascade && feedback.cascade.length > 0) {
-        ui.newsCascade.hidden = false;
-        ui.newsCascade.innerHTML = feedback.cascade
-          .map((c) => `<span class="cascade-chip">▸ /${escapeHtml(c)}</span>`)
-          .join('');
-      } else {
-        ui.newsCascade.hidden = true;
-        ui.newsCascade.innerHTML = '';
-      }
+      ui.newsConsequence.textContent = resolvedConseq;
+      renderCascadeChips(ui.newsCascade, feedback.cascade);
+      syncHandFeedback(true, tone, isShield, resolvedStamp, resolvedConseq || (bark.text || ''), feedback.cascade);
     }
   }
 
@@ -3722,6 +3990,27 @@ function syncDOM() {
     ui.shelfDebtBadge.hidden = true;
   }
 
+  if (ui.shelfTrack) {
+    const track = mission.shelfTrack;
+    if (track && Array.isArray(track.steps) && track.steps.length) {
+      ui.shelfTrack.hidden = false;
+      ui.shelfTrack.setAttribute('aria-label', track.ariaLabel || '');
+      const stepsHtml = track.steps.map((stp, idx) => {
+        const sep = idx > 0 ? '<span class="shelf-track-sep" aria-hidden="true">→</span>' : '';
+        const glyph = stp.done ? '✓' : '○';
+        return `${sep}<span class="shelf-track-step ${stp.done ? 'is-done' : 'is-pending'}" data-track-id="${escapeHtml(stp.id)}" title="${escapeHtml(`${stp.code} — ${stp.label}`)}">`
+          + `<span class="shelf-track-dot" aria-hidden="true">${glyph}</span>`
+          + `<span class="shelf-track-code">${escapeHtml(stp.code)}</span>`
+          + `</span>`;
+      }).join('');
+      ui.shelfTrack.innerHTML = `<span class="shelf-track-lead">${escapeHtml(track.lead || '')}</span>`
+        + `<div class="shelf-track-steps">${stepsHtml}</div>`;
+    } else {
+      ui.shelfTrack.hidden = true;
+      ui.shelfTrack.innerHTML = '';
+    }
+  }
+
   const fileArtifacts = shelf.filter((item) => !item.id.startsWith('chip-'));
 
   ui.shelfItems.innerHTML = '';
@@ -3769,8 +4058,10 @@ function syncDOM() {
       ui.mobileShelfToggle.textContent = t('mobileShelfToggleLabel', { summary, arrow: mobileShelfExpanded ? '▴' : '▾' });
       ui.mobileShelfToggle.setAttribute('aria-expanded', String(mobileShelfExpanded));
       ui.shelfCollapsible.classList.toggle('is-collapsed', !mobileShelfExpanded);
+      ui.shelfSpace?.classList.toggle('is-mobile-collapsed', !mobileShelfExpanded);
     } else {
       ui.shelfCollapsible.classList.remove('is-collapsed');
+      ui.shelfSpace?.classList.remove('is-mobile-collapsed');
     }
   }
   if (!synList.length) {
@@ -3801,6 +4092,16 @@ function syncDOM() {
   ui.runMapPanel.hidden = isBoss || !inRunMap;
   ui.board.hidden = isBoss || inRunMap;
   ui.objects.hidden = isBoss || inRunMap;
+
+  const tourAvailable = canRunBoardTour(view);
+  if (ui.guideTourBtn) {
+    ui.guideTourBtn.hidden = !tourAvailable;
+    ui.guideTourBtn.disabled = !tourAvailable;
+  }
+  if (activeTour && !tourAvailable) {
+    activeTour = null;
+    ui.tourOverlay.hidden = true;
+  }
 
   if (isBoss) {
     renderBossArena(view);
@@ -4051,6 +4352,15 @@ function renderDeck(view) {
     }
   }
 
+  if (ui.handSkillIntro) {
+    const goodMoves = kernel.S ? (Number(kernel.S.goodMoves) || 0) : 0;
+    const showSkillIntro = Boolean(mission.tutorial && !mission.retroWindow && isPlaying && goodMoves < 2);
+    ui.handSkillIntro.hidden = !showSkillIntro;
+    if (showSkillIntro) {
+      ui.handSkillIntro.textContent = t('handSkillIntro');
+    }
+  }
+
   // Hand cards (F6: pinned 1..5 slots in normal play so surviving cards never jump!)
   ui.handCards.innerHTML = '';
   const handList = mission.retroWindow
@@ -4174,24 +4484,7 @@ function renderDeck(view) {
     slot.appendChild(btn);
 
     if (dict[`learn_${act.id}_when`]) {
-      const infoBtn = document.createElement('button');
-      infoBtn.type = 'button';
-      infoBtn.className = 'c-info-trigger';
-      infoBtn.textContent = '?';
-      infoBtn.title = t('cardInfoBtnTitle');
-      infoBtn.setAttribute('aria-label', t('cardInfoBtnAria', { cmd: act.cmd }));
-      infoBtn.setAttribute('aria-expanded', 'false');
-      infoBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
-      infoBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        if (infoPinned && infoOwner === infoBtn && !ui.cardInfo.hidden) {
-          hideCardInfo();
-        } else {
-          showCardInfo(act.id, infoBtn, { pin: true });
-        }
-      });
-      slot.appendChild(infoBtn);
+      slot.appendChild(createInfoTriggerButton(act.id, act.cmd));
     }
 
     ui.handCards.appendChild(slot);
@@ -4265,6 +4558,10 @@ function renderDeck(view) {
     ui.boundaryControls.innerHTML = `<div class="phase-empty">${escapeHtml(t('phaseEmpty'))}</div>`;
   } else {
     for (const b of actions.boundaries) {
+      const slot = document.createElement('div');
+      slot.className = 'boundary-slot';
+      slot.dataset.boundaryId = b.id;
+
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ga-button phase-switch';
@@ -4273,8 +4570,10 @@ function renderDeck(view) {
 
       const isHinted = recHintId === b.id;
       const isDilemma = !mission.retroWindow && dilemmaActionIds.has(b.id);
+      const isNew = !mission.retroWindow && Boolean(b.isNew);
       if (isHinted) btn.classList.add('hinted');
       if (isDilemma) btn.classList.add('is-dilemma');
+      if (isNew) btn.classList.add('is-new');
 
       let subLabel = b.label || t(`act_${b.id}_ru`);
       if (mission.retroWindow && b.id === 'clear') {
@@ -4285,20 +4584,27 @@ function renderDeck(view) {
 
       const costText = b.hourCost === 0 ? t('freeCost') : formatUnit(currentLocale, 'hour', b.hourCost);
       const costClass = b.hourCost === 0 ? 'p-cost is-free' : 'p-cost';
+      const newBadgeHtml = isNew ? `<span class="c-pill pill-new">${escapeHtml(t('newBadge'))}</span>` : '';
 
       btn.innerHTML =
-        `<span class="p-left">`
-        + `<span class="p-glyph">${BOUNDARY_GLYPH[b.id] || '▸'}</span>`
-        + `<span class="p-labels"><span class="c-cmd">${escapeHtml(b.cmd)}</span><span class="c-ru">${escapeHtml(subLabel)}</span></span>`
+        `<span class="p-head">`
+        + `<span class="p-left"><span class="p-glyph">${BOUNDARY_GLYPH[b.id] || '▸'}</span><span class="c-cmd">${escapeHtml(b.cmd)}</span></span>`
+        + `<span class="p-right"><span class="${costClass}">${escapeHtml(costText)}</span><span class="hk-pill">${BOUNDARY_HOTKEY[b.id] || ''}</span></span>`
         + `</span>`
-        + `<span class="p-right"><span class="${costClass}">${escapeHtml(costText)}</span><span class="hk-pill">${BOUNDARY_HOTKEY[b.id] || ''}</span></span>`;
+        + `<span class="p-meta">${newBadgeHtml}<span class="c-ru">${escapeHtml(subLabel)}</span></span>`;
 
       btn.addEventListener('click', () => {
         hideCardInfo();
         stepAction(b.id);
       });
       attachHoverTip(btn, b.id);
-      ui.boundaryControls.appendChild(btn);
+      slot.appendChild(btn);
+
+      if (dict[`learn_${b.id}_when`]) {
+        slot.appendChild(createInfoTriggerButton(b.id, b.cmd, 'boundary-info-trigger'));
+      }
+
+      ui.boundaryControls.appendChild(slot);
     }
   }
 
@@ -4705,29 +5011,13 @@ function toggleAskMatt() {
 }
 
 function updateGuideScrollHint() {
-  const activePanel = ui.panelRules.hidden ? ui.panelSkills : ui.panelRules;
+  const activePanel = ui.panelRules;
   if (!activePanel || ui.guide.hidden) {
     ui.guideScrollHint.hidden = true;
     return;
   }
   const hasMore = activePanel.scrollHeight - activePanel.clientHeight - activePanel.scrollTop > 12;
   ui.guideScrollHint.hidden = !hasMore;
-}
-
-function setGuideTab(which) {
-  const isRules = which === 'rules';
-  ui.panelRules.hidden = !isRules;
-  ui.panelSkills.hidden = isRules;
-  ui.tabRules.setAttribute('aria-selected', String(isRules));
-  ui.tabSkills.setAttribute('aria-selected', String(!isRules));
-  if (isRules) {
-    ui.tabRules.setAttribute('data-primary', '');
-    ui.tabSkills.removeAttribute('data-primary');
-  } else {
-    ui.tabSkills.setAttribute('data-primary', '');
-    ui.tabRules.removeAttribute('data-primary');
-  }
-  requestAnimationFrame(updateGuideScrollHint);
 }
 
 soundEngine.bindUnlock(document);
@@ -4851,8 +5141,7 @@ ui.levelsClose.addEventListener('click', () => { soundEngine.playClick(); setMod
 ui.resumeCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); resumeSavedCampaign(); });
 ui.startCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
 
-ui.tabRules.addEventListener('click', () => { soundEngine.playClick(); setGuideTab('rules'); });
-ui.tabSkills.addEventListener('click', () => { soundEngine.playClick(); setGuideTab('skills'); });
+ui.guideCodexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('codex'); });
 ui.guideClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 ui.guideTourBtn.addEventListener('click', () => { soundEngine.playClick(); startSpotlightTour(); });
 
@@ -4957,7 +5246,6 @@ ui.restartBtn.addEventListener('click', () => {
 });
 
 ui.panelRules.addEventListener('scroll', updateGuideScrollHint);
-ui.panelSkills.addEventListener('scroll', updateGuideScrollHint);
 ui.mobileToast.addEventListener('click', hideMobileToast);
 ui.modalBackdrop.addEventListener('click', () => {
   if (activeModal && activeModal !== 'debrief') {
@@ -4984,7 +5272,8 @@ document.addEventListener('pointermove', (e) => {
 document.addEventListener('pointerdown', (e) => {
   lastPointerX = e.clientX;
   lastPointerY = e.clientY;
-  if (infoOwner && !infoOwner.contains(e.target) && !ui.cardInfo.contains(e.target)) {
+  const isLocaleToggle = Boolean(e.target && e.target.closest && e.target.closest('[data-ga-locale-switch]'));
+  if (infoOwner && !infoOwner.contains(e.target) && !ui.cardInfo.contains(e.target) && !isLocaleToggle) {
     hideCardInfo();
   }
 });
@@ -5163,7 +5452,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-kernel.on((ev) => {
+kernel.on((ev, payload) => {
   if (ev === 'reset' || ev === 'restore') {
     hintData = null;
     hintCountedThisTurn = false;
@@ -5174,8 +5463,11 @@ kernel.on((ev) => {
       hintsUsed = 0;
       levelEntrySnapshot = G.snapshot();
     }
+    syncJitCuesOnView(kernel.S ? getViewModel(kernel.S, currentLocale) : null, { reset: true });
     syncDOM();
   } else if (ev === 'step') {
+    recordCodexFromStep(kernel.S, payload && payload.id);
+    syncJitCuesOnView(kernel.S ? getViewModel(kernel.S, currentLocale) : null, { reset: false });
     syncDOM();
   }
 });

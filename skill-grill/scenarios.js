@@ -442,7 +442,7 @@ export const STAGE_SLOTS = [
     startTokens: 12,
     hoursBudget: 14,
     stripBefore: 'strip_act1_open',
-    dilemmas: ['D1'],
+    dilemmas: [],
     flags: {},
   },
   {
@@ -511,7 +511,7 @@ export const STAGE_SLOTS = [
     id: 'act2_wednesday_research',
     legacyId: 'lvl-05-research',
     archetype: 'research_and_jargon',
-    curatedScenarioId: 'pay-3ds-research',
+    curatedScenarioId: 'lena-pitch-offrepo',
     act: 2,
     day: 'Среда, вечер',
     beat: 'detours',
@@ -647,7 +647,7 @@ export const SCENARIO_POOL = [
     title: 'Оплата подписки в два клика',
     speaker: 'lena',
     emotion: 'pitch',
-    missionText: 'Новое репо пустое, а к пятнице нужна оплата в два клика. Начни по порядку — с настройки и прожарки.',
+    missionText: 'Новое репо пустое, детали оплаты ещё в тумане. К пятнице нужен рабочий PR оплаты в два клика.',
     bark: 'Запустим оплату без хаоса!',
     stackBlocks: [
       { kind: 'task', label: 'Бриф оплаты от Лены', tokensK: 12, noise: false, jargon: false },
@@ -661,7 +661,7 @@ export const SCENARIO_POOL = [
     title: 'Вход по passkey без паролей',
     speaker: 'lena',
     emotion: 'pitch',
-    missionText: 'Открыли свежее репо под вход по passkey. Сначала свяжи трекер, потом прожарь детали и режь на тикеты.',
+    missionText: 'Под вход по passkey открыли пустое репо — правил и границ задачи пока нет. К демо нужен готовый PR.',
     bark: 'Чистое репо — чистый старт!',
     stackBlocks: [
       { kind: 'task', label: 'ТЗ на вход по passkey', tokensK: 12, noise: false, jargon: false },
@@ -675,7 +675,7 @@ export const SCENARIO_POOL = [
     title: 'Промокоды и пересчёт корзины',
     speaker: 'lena',
     emotion: 'pitch',
-    missionText: 'Свежий сервис корзины ждёт промокоды. Настрой правила репо и зафиксируй термины, пока Бот свежий.',
+    missionText: 'Свежий сервис корзины ещё без правил, а условия промокодов плавают. Маркетинг ждёт PR к пятничному демо.',
     bark: 'Промокоды ждёт маркетинг!',
     stackBlocks: [
       { kind: 'task', label: 'Заявка на промокоды', tokensK: 12, noise: false, jargon: false },
@@ -876,6 +876,23 @@ export const SCENARIO_POOL = [
     ],
     denisDecoy: null,
   },
+  {
+    id: 'lena-pitch-offrepo',
+    archetype: 'research_and_jargon',
+    domain: 'analytics',
+    offRepo: true,
+    title: 'Питч плана для совета (вне репо)',
+    speaker: 'lena',
+    emotion: 'pitch',
+    missionText: 'Кода нет — это питч для совета. Переведи жаргон про EBITDA, разведай рынок и прожарь план без репо.',
+    bark: 'Кода нет — сними жаргон, рынок и питч!',
+    stackBlocks: [
+      { kind: 'logs', label: 'Черновик слайдов и тезисов', tokensK: 30, noise: true, jargon: false },
+      { kind: 'jargon', label: 'Жаргон про EBITDA и синергию', tokensK: 28, noise: true, jargon: true },
+      { kind: 'task', label: 'Питч плана для совета (вне репо)', tokensK: 22, noise: false, jargon: false },
+    ],
+    denisDecoy: null,
+  },
 
   // --- 6. arch_debt_dilemma (Stage 6) ---
   {
@@ -886,7 +903,7 @@ export const SCENARIO_POOL = [
     speaker: 'denis',
     emotion: 'rush',
     missionText: 'Права проверяются в шести файлах. Впихнём ещё один if за час — или потратим время на обзор и рефактор?',
-    bark: 'Ещё один if никто не заметит!',
+    bark: 'Влепим enum ролей — никто не заметит!',
     stackBlocks: [
       { kind: 'logs', label: 'Клубок дублей проверок ролей', tokensK: 24, noise: true, jargon: false },
       { kind: 'task', label: 'Права гостевого доступа', tokensK: 20, noise: false, jargon: false },
@@ -1641,7 +1658,7 @@ export function buildRunDayFork(seed, day, usedScenarioIds = [], overtimeDay = 0
 
   return chosenTypes.map((typeId, choiceIdx) => {
     const def = RUN_NODE_TYPES[typeId];
-    const candidates = SCENARIO_POOL.filter((sc) => def.archetypes.includes(sc.archetype));
+    const candidates = SCENARIO_POOL.filter((sc) => def.archetypes.includes(sc.archetype) && !sc.offRepo);
     let fresh = candidates.filter((sc) => !used.has(sc.id));
     if (fresh.length === 0) fresh = candidates;
     const scenario = fresh[Math.floor(rand() * fresh.length)] || candidates[0];
@@ -1686,7 +1703,7 @@ export function buildRunBossNode(seed, usedScenarioIds = [], { locale = 'ru' } =
   const loc = locale === 'en' ? 'en' : 'ru';
   const rand = makeDeterministicRand(seed, 5 * 131 + 503);
   const def = RUN_NODE_TYPES.friday_boss;
-  const candidates = SCENARIO_POOL.filter((sc) => sc.archetype === 'friday_boss_climax');
+  const candidates = SCENARIO_POOL.filter((sc) => sc.archetype === 'friday_boss_climax' && !sc.offRepo);
   const used = new Set(usedScenarioIds || []);
   let fresh = candidates.filter((sc) => !used.has(sc.id));
   if (fresh.length === 0) fresh = candidates;
@@ -1837,7 +1854,7 @@ export const COMPLICATIONS = [
     id: 'extra-risk-tokens',
     label: 'Старт в Зоне риска',
     minStage: 4,
-    compatible: (m) => m.startTokens < 96 && !m.tutorial && !m.bugOnly,
+    compatible: (m) => m.startTokens < 96 && !m.tutorial && !m.bugOnly && !m.offRepo,
     apply(m) {
       const bump = Math.min(26, 108 - m.startTokens);
       if (bump > 8) {
@@ -1860,7 +1877,7 @@ export const COMPLICATIONS = [
     id: 'jargon-spike',
     label: 'Всплеск жаргона',
     minStage: 5,
-    compatible: (m) => !m.jargonFog,
+    compatible: (m) => !m.jargonFog && !m.offRepo,
     apply(m) {
       m.jargonFog = true;
       m.jargonCleared = false;
@@ -1883,7 +1900,7 @@ export const COMPLICATIONS = [
     id: 'manual-env-wall',
     label: 'Ручная стена CI',
     minStage: 8,
-    compatible: (m) => !m.humanWall && !m.bugOnly,
+    compatible: (m) => !m.humanWall && !m.bugOnly && !m.offRepo,
     apply(m) {
       m.humanWall = true;
       m.wizardDone = false;
@@ -1977,8 +1994,17 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
   variedEnv = false,
   jitter = 0,
 } = {}) {
-  const f = slot.flags || {};
-  const wayfinderCfg = scenario.wayfinder
+  const f = { ...(slot.flags || {}), ...(scenario.flags || {}) };
+  const isOffRepo = Boolean(scenario.offRepo || f.offRepo);
+  if (isOffRepo) {
+    f.backlogChaos = false;
+    f.mudDebt = false;
+    f.bugActive = false;
+    f.epicScale = false;
+    f.uiFog = false;
+    f.humanWall = false;
+  }
+  const wayfinderCfg = !isOffRepo && scenario.wayfinder
     ? {
         destination: scenario.wayfinder.destination || 'spec',
         tickets: (scenario.wayfinder.tickets || []).map((tk, i) => ({
@@ -1986,7 +2012,7 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
           titleKey: `sc_${scenario.id}_wf_${i + 1}`,
         })),
       }
-    : (f.epicScale
+    : (!isOffRepo && f.epicScale
       ? {
           destination: 'spec',
           tickets: [
@@ -1996,9 +2022,10 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
         }
       : null);
 
-  const isMultiTicket = Boolean(
-    wayfinderCfg && wayfinderCfg.destination === 'inplace' ? false : slot.multiTicket,
-  );
+  const isMultiTicket = isOffRepo
+    ? false
+    : Boolean(wayfinderCfg && wayfinderCfg.destination === 'inplace' ? false : slot.multiTicket);
+  const needsGrill = isOffRepo ? true : Boolean(slot.needsGrill);
   const ticketsTotal = isMultiTicket ? 2 : 1;
   const startStack = makeStackFromScenario(scenario, slot.num, jitter);
   const startTokens = startStack.reduce((sum, b) => sum + b.tokensK, 0);
@@ -2019,10 +2046,11 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     beat: slot.beat,
     difficulty: slot.difficulty,
     tutorial: Boolean(slot.tutorial && campaignRunCount === 0 && !variedEnv),
+    offRepo: isOffRepo,
     multiTicket: isMultiTicket,
-    needsGrill: Boolean(slot.needsGrill),
-    bugOnly: Boolean(slot.bugOnly),
-    publishPr: Boolean(slot.publishPr),
+    needsGrill,
+    bugOnly: isOffRepo ? false : Boolean(slot.bugOnly),
+    publishPr: isOffRepo ? false : Boolean(slot.publishPr),
     stripBefore: slot.stripBefore || null,
     intro: {
       speaker: scenario.speaker,
@@ -2061,8 +2089,8 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     questionnaireDone: !f.stakeholderBlocked,
     wayfound: !f.epicScale,
     wayfinderJustWorkedInWindow: false,
-    grilled: !slot.needsGrill,
-    grillSource: !slot.needsGrill ? 'none' : null,
+    grilled: !needsGrill,
+    grillSource: !needsGrill ? 'none' : null,
     handoffReady: false,
     prototyped: !f.uiFog,
     prototypeReturned: !f.uiFog,
@@ -2086,6 +2114,7 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     pendingReviewChoice: null,
     activeMidEvent: null,
     tutorialShieldUsed: false,
+    tutorialShieldedNotices: [],
     cascade: [],
   };
 
@@ -2267,11 +2296,11 @@ export function getDailyInfo(dateStr, locale = 'ru') {
   };
 
   const arch1 = DAILY_STAGE1_ARCHETYPES[Math.floor(rand() * DAILY_STAGE1_ARCHETYPES.length)];
-  const pool1 = SCENARIO_POOL.filter((sc) => sc.archetype === arch1);
+  const pool1 = SCENARIO_POOL.filter((sc) => sc.archetype === arch1 && !sc.offRepo);
   const sc1 = pool1[Math.floor(rand() * pool1.length)] || SCENARIO_POOL[0];
 
   const arch2 = DAILY_STAGE2_ARCHETYPES[Math.floor(rand() * DAILY_STAGE2_ARCHETYPES.length)];
-  const pool2All = SCENARIO_POOL.filter((sc) => sc.archetype === arch2 && sc.id !== sc1.id);
+  const pool2All = SCENARIO_POOL.filter((sc) => sc.archetype === arch2 && !sc.offRepo && sc.id !== sc1.id);
   const pool2DiffDomain = pool2All.filter((sc) => sc.domain !== sc1.domain);
   const pool2 = pool2DiffDomain.length > 0 ? pool2DiffDomain : pool2All;
   const sc2 = pool2[Math.floor(rand() * pool2.length)] || SCENARIO_POOL[SCENARIO_POOL.length - 1];
@@ -2343,7 +2372,7 @@ export function buildDailyQueue(dateStr, tierCfg) {
       }
       mission.startTokens = mission.startStack.reduce((s, b) => s + b.tokensK, 0);
     } else if (mod.id === 'denis_mud') {
-      if (!mission.mudDebt) {
+      if (!mission.mudDebt && !mission.offRepo) {
         mission.mudDebt = true;
         mission.archRefactored = false;
         mission.archCleaned = false;
