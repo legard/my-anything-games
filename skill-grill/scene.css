@@ -2206,8 +2206,8 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding: 4px 46px 6px 8px;
-  min-height: 36px;
+  padding: 4px 8px 6px 8px;
+  min-height: 28px;
   margin-top: auto;
 }
 
@@ -2240,7 +2240,7 @@ html, body {
   bottom: 6px;
   z-index: 6;
   appearance: none;
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   min-width: 36px;
@@ -4605,6 +4605,7 @@ html, body {
     min-height: 14px;
   }
   .c-info-trigger {
+    display: inline-flex;
     width: 44px;
     height: 44px;
     min-width: 44px;
@@ -4633,6 +4634,7 @@ html, body {
     min-height: 46px;
   }
   .boundary-info-trigger {
+    display: inline-flex;
     width: 44px;
     height: 44px;
     min-width: 44px;
@@ -4676,8 +4678,17 @@ html, body {
   .hk-pill {
     display: none;
   }
+  .c-foot {
+    padding-right: 48px;
+  }
   .c-info-trigger,
-  .boundary-info-trigger,
+  .boundary-info-trigger {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
   .jit-cue-close {
     width: 44px;
     height: 44px;
@@ -5518,6 +5529,7 @@ html, body {
 .persona-picker {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   gap: 5px;
   margin: 6px 0 8px;
 }
@@ -5525,6 +5537,9 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: flex-start;
+  align-self: stretch;
+  height: 100%;
   padding: 5px 7px;
   background: #fffdf5;
   border: 2px solid var(--ga-ink);

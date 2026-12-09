@@ -2087,9 +2087,6 @@ function maybeOpenStripForCurrentState() {
   if (!strip || !strip.id) return;
   unlockStrip(strip.id);
 
-  // Play-first start: never auto-open strip_act1_open on Stage 1 (it stays unlocked in Comics gallery).
-  if (strip.id === 'strip_act1_open') return;
-
   // Strict anti-boredom auto-show rules: ONLY on first playthrough (checked against run's starting campaignRunCount, F4),
   // never in practice, Free Run, Daily Grill, or fast mode!
   if (view.campaign.practiceMode) return;

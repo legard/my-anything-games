@@ -6,12 +6,25 @@
       "kind": "font",
       "source": {
         "kind": "reuse",
-        "url": "https://fontsource.org/fonts/anton/about",
-        "author": "Anton Project Authors",
+        "url": "https://fontsource.org/fonts/oswald/about",
+        "author": "Vernon Adams, Kalapi Gajjar, Cyreal",
         "license": "OFL-1.1",
-        "downloadUrl": "https://cdn.jsdelivr.net/npm/@fontsource/anton@5.3.0/files/anton-latin-400-normal.woff2",
-        "sha256": "d0fa07ff63dd60cbc0e2f58e29c802dca2a5ae0276c999f59c6111ab7bbaec3b",
-        "at": "2026-12-06T22:33:53.104Z"
+        "downloadUrl": "https://cdn.jsdelivr.net/npm/@fontsource/oswald/files/oswald-latin-700-normal.woff2",
+        "sha256": "aae665c75af89ea7cb7d8ccc8b0911ea72267442ebcd84f6e3efa041ad3b3c16",
+        "at": "2026-12-09T11:48:00.000Z"
+      }
+    },
+    {
+      "path": "style-bold-comic/display-cyrillic.woff2",
+      "kind": "font",
+      "source": {
+        "kind": "reuse",
+        "url": "https://fontsource.org/fonts/oswald/about",
+        "author": "Vernon Adams, Kalapi Gajjar, Cyreal",
+        "license": "OFL-1.1",
+        "downloadUrl": "https://cdn.jsdelivr.net/npm/@fontsource/oswald/files/oswald-cyrillic-700-normal.woff2",
+        "sha256": "92867238f947d9b25b2d22c0ef38916e10824f5482f6ba078190738e392c1246",
+        "at": "2026-12-09T11:48:00.000Z"
       }
     },
     {
