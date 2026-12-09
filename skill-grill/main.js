@@ -253,6 +253,7 @@ const ui = {
   menuCodexBtn: $('#menu-codex'),
   menuComicsBtn: $('#menu-comics'),
   resetBtn: $('#reset'),
+  menuResetAllBtn: $('#menu-reset-all'),
 
   modesModal: $('#modes-modal'),
   modesLocaleBtn: $('#modes-locale-btn'),
@@ -2957,6 +2958,7 @@ function syncDialogFocusAndInert() {
 function setModal(next) {
   const prev = activeModal;
   if (prev === next) return;
+  if (prev === 'pause') disarmResetAll();
   hideCardInfo();
   hideMobileToast();
   if (!prev && next && document.activeElement instanceof HTMLElement) {
@@ -4136,6 +4138,7 @@ function syncDOM() {
     const doneT = TROPHIES.filter((tr) => hasTrophy(tr.id)).length;
     ui.menuTrophiesBtn.textContent = t('menuTrophiesBtn', { done: doneT, total: TROPHIES.length });
   }
+  syncResetAllBtn();
 
   renderReviewChoiceModal(view);
   renderOvertimeModal(view);
@@ -5119,6 +5122,79 @@ if (ui.endDuelBtn) {
 }
 ui.menuComicsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('comics'); });
 ui.resetBtn.addEventListener('click', () => { soundEngine.playClick(); requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
+
+let resetAllArmed = false;
+let resetAllArmTimer = null;
+
+function syncResetAllBtn() {
+  if (!ui.menuResetAllBtn) return;
+  ui.menuResetAllBtn.dataset.armed = resetAllArmed ? 'true' : 'false';
+  ui.menuResetAllBtn.textContent = resetAllArmed ? t('menuResetAllConfirm') : t('menuResetAllBtn');
+}
+
+function disarmResetAll() {
+  if (resetAllArmTimer) {
+    clearTimeout(resetAllArmTimer);
+    resetAllArmTimer = null;
+  }
+  resetAllArmed = false;
+  syncResetAllBtn();
+}
+
+function resetAllProgress() {
+  disarmResetAll();
+  const progressKeys = [
+    META_KEY,
+    CAMPAIGN_SAVE_KEY,
+    SEEN_STRIPS_KEY,
+    UNLOCKED_STRIPS_KEY,
+    TOUR_SEEN_KEY,
+    RUN_RECORD_KEY,
+    DAILY_HISTORY_KEY,
+    CODEX_SEEN_KEY,
+  ];
+  try {
+    for (const k of progressKeys) localStorage.removeItem(k);
+  } catch { /* ignore storage errors */ }
+
+  Object.assign(meta, loadMetaFromStorage());
+  Object.assign(runRecord, loadRunRecordFromStorage());
+  Object.assign(dailyHistory, loadDailyHistoryFromStorage());
+  clearedStages.clear();
+  seenCues.clear();
+  activeJitCues = [];
+  seenStrips.clear();
+  unlockedStrips.clear();
+  unlockedStrips.add('strip_act1_open');
+  codexSeen.clear();
+  codexActiveCategory = 'all';
+  if (ui.codexShowAll) ui.codexShowAll.checked = false;
+  if (ui.toggleHideBadges) ui.toggleHideBadges.checked = false;
+  activeDuelChallenge = null;
+  pendingRetroReplaceChoice = null;
+  mobileShelfExpanded = false;
+  activeTour = null;
+  activeComic = null;
+  activeModal = null;
+  if (ui.tourOverlay) ui.tourOverlay.hidden = true;
+  if (ui.comicOverlay) ui.comicOverlay.hidden = true;
+  hideCardInfo();
+  hideMobileToast();
+  startFreshCampaign(initialSeed);
+}
+
+if (ui.menuResetAllBtn) {
+  ui.menuResetAllBtn.addEventListener('click', () => {
+    soundEngine.playClick();
+    if (!resetAllArmed) {
+      resetAllArmed = true;
+      syncResetAllBtn();
+      resetAllArmTimer = setTimeout(() => { disarmResetAll(); }, 5000);
+      return;
+    }
+    resetAllProgress();
+  });
+}
 
 ui.toggleHideBadges.addEventListener('change', () => {
   saveMeta({ hideBadgesFromAct1: ui.toggleHideBadges.checked });

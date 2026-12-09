@@ -225,6 +225,8 @@
   "menuGuideBtn": "Правила и шпаргалка ?",
   "menuComicsBtn": "Комикс-полосы кампании",
   "menuResetBtn": "Новая неделя (Этап 1)",
+  "menuResetAllBtn": "Сбросить весь прогресс",
+  "menuResetAllConfirm": "Точно стереть всё? Нажми ещё раз",
   "hideBadgesLabel": "Без ярлыков с Акта 1",
   "hideBadgesHint": "Скрыть красные учебные теги симптомов уже с Понедельника.",
   "skipHourBtn": "Пропустить час",

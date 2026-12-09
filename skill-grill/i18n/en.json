@@ -225,6 +225,8 @@
   "menuGuideBtn": "Rules & Cheat Sheet ?",
   "menuComicsBtn": "Campaign Comic Strips",
   "menuResetBtn": "New Ship Week (Stage 1)",
+  "menuResetAllBtn": "Reset all progress",
+  "menuResetAllConfirm": "Erase everything? Click again",
   "hideBadgesLabel": "No symptom badges from Act 1",
   "hideBadgesHint": "Hide red training symptom tags starting Monday.",
   "skipHourBtn": "Skip hour",

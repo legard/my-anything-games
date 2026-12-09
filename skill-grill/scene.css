@@ -3482,6 +3482,19 @@ html, body {
   gap: 8px;
 }
 
+.ga-button.menu-reset-all-btn {
+  margin-top: 4px;
+  background: #fff4f4;
+  color: var(--ga-danger);
+  border-color: var(--ga-danger);
+}
+
+.ga-button.menu-reset-all-btn[data-armed="true"] {
+  background: var(--ga-danger);
+  color: #fff;
+  border-color: var(--ga-ink);
+}
+
 .campaign-bar {
   display: flex;
   flex-wrap: wrap;
