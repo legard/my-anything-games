@@ -11,12 +11,13 @@ const UNIT_FORMS = {
   ticket: { ru: ['тикет', 'тикета', 'тикетов'], en: ['ticket', 'tickets'] },
   mistake: { ru: ['ошибка', 'ошибки', 'ошибок'], en: ['mistake', 'mistakes'] },
   block: { ru: ['блок', 'блока', 'блоков'], en: ['block', 'blocks'] },
-  chip: { ru: ['чип', 'чипа', 'чипов'], en: ['chip', 'chips'] },
+  chip: { ru: ['защита', 'защиты', 'защит'], en: ['guardrail', 'guardrails'] },
   stage: { ru: ['этап', 'этапа', 'этапов'], en: ['stage', 'stages'] },
   branch: { ru: ['развилка', 'развилки', 'развилок'], en: ['branch', 'branches'] },
   day: { ru: ['день', 'дня', 'дней'], en: ['day', 'days'] },
   move: { ru: ['ход', 'хода', 'ходов'], en: ['move', 'moves'] },
   session: { ru: ['сессия', 'сессии', 'сессий'], en: ['session', 'sessions'] },
+  win: { ru: ['победа', 'победы', 'побед'], en: ['win', 'wins'] },
 };
 
 function isRuLocale(locale) {

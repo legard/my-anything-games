@@ -36,7 +36,7 @@ export const ACTS = [
     act: 2,
     id: 'act2',
     title: 'Акт 2 · Среда–Четверг: Без красных ярлыков',
-    subtitle: 'Симптомы в репликах, Стеке и Полке',
+    subtitle: 'Симптомы в репликах, Стеке и Файлах репо',
     days: 'Среда–Четверг',
     stages: [4, 5, 6],
     showSymptomBadgesDefault: false,
@@ -138,7 +138,7 @@ export const EPILOGUE_ARCHETYPES = {
     badge: 'Глубокие модули',
     speaker: 'matt',
     emotion: 'approve',
-    summary: 'GLOSSARY.md на Полке, техдолг вычищен, а Бот всю неделю держал ясную голову.',
+    summary: 'GLOSSARY.md в Файлах репо, техдолг вычищен, а Бот всю неделю держал ясную голову.',
     bark: 'Чистое репо, ясная голова — класс!',
   },
   night_sprinter: {
@@ -174,8 +174,8 @@ export const EPILOGUE_ARCHETYPES = {
 export const EPILOGUE_TEAM_FATES = {
   architect: [
     { speaker: 'lena', text: 'Впервые ушла домой в 19:00 и закрыла Slack — платёжный пилот спас отдел.' },
-    { speaker: 'denis', text: 'Удалил алиас git push --force и признал, что швы экономят вечер.' },
-    { speaker: 'bot', text: 'Спит на 0k с улыбкой и новой Полкой — завтра проснётся и всё вспомнит.' },
+    { speaker: 'denis', text: 'Удалил алиас git push --force и признал, что границы модулей экономят вечер.' },
+    { speaker: 'bot', text: 'Спит на 0k с улыбкой и новыми Файлами репо — завтра проснётся и всё вспомнит.' },
     { speaker: 'matt', text: 'Пометил блокнот тегом eval_run_01 и загадочно поправил очки…' },
   ],
   night_sprinter: [
@@ -193,7 +193,7 @@ export const EPILOGUE_TEAM_FATES = {
   king_of_duct_tape: [
     { speaker: 'lena', text: 'Радуется демо, но на всякий случай не открывает логи биллинга в выходные.' },
     { speaker: 'denis', text: 'Отлил бронзовую табличку «// @ts-ignore спас пятницу» и повесил у кофемашины.' },
-    { speaker: 'bot', text: 'Смотрит на «Бомбы Дениса» на Полке и тихо готовит /improve-codebase-architecture.' },
+    { speaker: 'bot', text: 'Смотрит на «Бомбы Дениса» в Файлах репо и тихо готовит /improve-codebase-architecture.' },
     { speaker: 'matt', text: 'С усмешкой пометил eval_run_01 как «хакерский обход» — и достал Red-Team плащ…' },
   ],
 };
@@ -207,7 +207,7 @@ export const PERSONAS = [
     emotion: 'smart',
     unlockedByDefault: true,
     unlockHint: 'Открыт со старта',
-    bonus: 'Стандартные правила · 4 слота чипов /retro.',
+    bonus: 'Стандартные правила · 4 слота защит /retro.',
     tradeoff: 'Без стартовых плюсов и штрафов.',
     retroSlots: 4,
     retroOptions: 2,
@@ -226,7 +226,7 @@ export const PERSONAS = [
     emotion: 'cocky',
     unlockedByDefault: true,
     unlockHint: 'Открыт со старта',
-    bonus: '+3 ч каждый день и стартовый чип «Веер /implement-spec».',
+    bonus: '+3 ч каждый день и стартовая защита «Веер /implement-spec».',
     tradeoff: 'Старт на 75% Здоровья репо и активный налог техдолга +6k.',
     retroSlots: 4,
     retroOptions: 2,
@@ -244,9 +244,8 @@ export const PERSONAS = [
     speaker: 'matt',
     emotion: 'explain',
     unlockedByDefault: false,
-    unlockTrophy: 'zen_master',
-    unlockHint: 'Открой за победу в Кампании или трофей «Дзен-мастер»',
-    bonus: 'Старт с GLOSSARY.md и записью ADR (−25% токенов) и чипом «Двойной /code-review».',
+    unlockHint: 'Открой за любое прохождение «Недели до прода»',
+    bonus: 'Старт с GLOSSARY.md и записью ADR (−25% токенов) и защитой «Двойной /code-review».',
     tradeoff: '−2 ч бюджета на каждом дне — ноль права на лишние круги.',
     retroSlots: 4,
     retroOptions: 2,
@@ -265,8 +264,8 @@ export const PERSONAS = [
     emotion: 'pitch',
     unlockedByDefault: false,
     unlockTrophy: 'run_winner',
-    unlockHint: 'Открой за победу в Свободном забеге или 3 дня Гриля',
-    bonus: '5 слотов чипов /retro на Полке и выбор из 3 чипов в /retro.',
+    unlockHint: 'Открой за закрытие 5 дней Свободного забега',
+    bonus: '5 слотов защит /retro в Файлах репо и выбор из 3 защит в /retro.',
     tradeoff: 'ЧП на этапе прилетают вдвое чаще.',
     retroSlots: 5,
     retroOptions: 3,
@@ -313,26 +312,26 @@ export const LENA_CAPRICES = [
   {
     id: 'no_compact',
     title: 'Без /compact',
-    desc: 'Закрой этап без /compact: +220 очков и +1 вариант чипа в /retro (3 вместо 2).',
-    bonusScore: 220,
+    desc: 'Закрой этап без /compact: +60 очков и расширение выбора /retro до 3 защит (если было 2).',
+    bonusScore: 60,
   },
   {
     id: 'spare_4h',
     title: 'Запас ≥ 4 ч',
-    desc: 'Финишируй с запасом от 4 часов: +240 очков и +1 вариант чипа в /retro (3 вместо 2).',
-    bonusScore: 240,
+    desc: 'Финишируй с запасом от 4 часов: +65 очков и расширение выбора /retro до 3 защит (если было 2).',
+    bonusScore: 65,
   },
   {
     id: 'clean_smart',
     title: 'Чистая Умная зона',
-    desc: 'Не выходи из Умной зоны весь этап: +260 очков и +1 вариант чипа в /retro (3 вместо 2).',
-    bonusScore: 260,
+    desc: 'Не выходи из Умной зоны весь этап: +75 очков и расширение выбора /retro до 3 защит (если было 2).',
+    bonusScore: 75,
   },
   {
     id: 'zero_mistakes',
     title: 'Ни одной осечки',
-    desc: 'Пройди этап с 0 ошибок и 0 торнадо: +220 очков и +1 вариант чипа в /retro (3 вместо 2).',
-    bonusScore: 220,
+    desc: 'Пройди этап с 0 ошибок и 0 торнадо: +60 очков и расширение выбора /retro до 3 защит (если было 2).',
+    bonusScore: 60,
   },
 ];
 
@@ -341,15 +340,15 @@ export const TROPHIES = [
     id: 'zen_master',
     icon: '🧘',
     title: 'Дзен-мастер',
-    desc: 'Пройти все 10 этапов Кампании с 0 Тактических торнадо.',
-    reward: 'Открывает Персону «Мэтт · Анти-слоп»',
+    desc: 'Пройти все 10 этапов «Недели до прода» с 0 Тактических торнадо.',
+    reward: 'Титул «Дзен-мастер» на Доске трофеев',
   },
   {
     id: 'run_winner',
     icon: '🗺️',
     title: 'Покоритель развилок',
-    desc: 'Закрыть все 5 дней Свободного забега.',
-    reward: 'Открывает Персону «Лена · Продукт-макси»',
+    desc: 'Закрыть все 5 дней Свободного забега.',
+    reward: 'Открывает Персону «Лена · Продукт-макси» (для Свободного забега)',
   },
   {
     id: 'boss_ko',
@@ -368,16 +367,16 @@ export const TROPHIES = [
   {
     id: 'daily_streak_3',
     icon: '🔥',
-    title: '3 дня на Гриле',
-    desc: 'Пройти «Гриль дня» 3 раза (или 3 дня подряд).',
+    title: '3 дня на Гриле',
+    desc: 'Выиграть «Гриль дня» в 3 разные даты.',
     reward: 'Открывает 7-дневный Архив Грилей',
   },
   {
-    id: 'on_the_edge',
-    icon: '⚡',
-    title: 'На тоненького',
-    desc: 'Сделать 3 чистые сборки из Зоны риска без возврата и срыва.',
-    reward: 'Титул «Сталь в Зоне риска» на Доске трофеев',
+    id: 'clean_boundary',
+    icon: '🧭',
+    title: 'Чистая граница',
+    desc: 'Закрыть 3 этапа подряд в Умной зоне без ошибок границ фазы и без Тактического торнадо.',
+    reward: 'Титул «Мастер чистой границы» на Доске трофеев',
   },
   {
     id: 's_rank',
@@ -390,14 +389,14 @@ export const TROPHIES = [
     id: 'king_duct_tape',
     icon: '🩹',
     title: 'Король костылей',
-    desc: 'Пройти неделю, применив ≥ 2 Хак-карты Дениса.',
-    reward: 'Секретная 4-я концовка кампании',
+    desc: 'Пройти «Неделю до прода», применив ≥ 2 Хака Дениса.',
+    reward: 'Титул «Король костылей» на Доске трофеев',
   },
   {
     id: 'overtime_8',
     icon: '🌙',
     title: 'Понедельник №2',
-    desc: 'Добраться до Дня 8+ в режиме Овертайм.',
+    desc: 'Пройти 8+ дней в Свободном забеге с Овертаймом.',
     reward: 'Титул «Ветеран петли времени» на Доске трофеев',
   },
   {
@@ -411,7 +410,7 @@ export const TROPHIES = [
     id: 'architect_pure',
     icon: '🏛️',
     title: 'Глубокие модули',
-    desc: 'Открыть финал «Архитектор чистого репо».',
+    desc: 'Открыть финал «Архитектор чистого репо» в «Неделе до прода».',
     reward: 'Титул «Архитектор чистого репо» на Доске трофеев',
   },
   {
@@ -523,7 +522,7 @@ export const STAGE_SLOTS = [
     startTokens: 102,
     hoursBudget: 15,
     stripBefore: null,
-    dilemmas: ['D1', 'D2'],
+    dilemmas: ['D1'],
     flags: { externalUnknown: true, jargonFog: true },
   },
   {
@@ -581,7 +580,7 @@ export const STAGE_SLOTS = [
     needsGrill: true,
     publishPr: true,
     startTokens: 58,
-    hoursBudget: 8,
+    hoursBudget: 9,
     stripBefore: null,
     dilemmas: ['D1', 'D2'],
     flags: { stakeholderBlocked: true, humanWall: true },
@@ -597,11 +596,12 @@ export const STAGE_SLOTS = [
     beat: 'combinations',
     difficulty: 4,
     tutorial: false,
+    checkShift: true,
     multiTicket: true,
     needsGrill: true,
     publishPr: false,
-    startTokens: 98,
-    hoursBudget: 11,
+    startTokens: 124,
+    hoursBudget: 12,
     stripBefore: null,
     dilemmas: ['D2', 'D4'],
     flags: { jargonFog: true },
@@ -782,6 +782,7 @@ export const SCENARIO_POOL = [
     id: 'cart-oneclick-ui',
     archetype: 'prototype_and_risk_zone',
     domain: 'cart',
+    glossaryChoiceId: 'cart_coupon_replace',
     title: 'Выдвижная корзина и логика скидок',
     speaker: 'lena',
     emotion: 'skeptic',
@@ -881,6 +882,7 @@ export const SCENARIO_POOL = [
     archetype: 'research_and_jargon',
     domain: 'analytics',
     offRepo: true,
+    hoursBudget: 7,
     title: 'Питч плана для совета (вне репо)',
     speaker: 'lena',
     emotion: 'pitch',
@@ -918,7 +920,7 @@ export const SCENARIO_POOL = [
     title: 'Клубок обёрток в слое миграций',
     speaker: 'denis',
     emotion: 'cocky',
-    missionText: 'Слой БД — ком грязи из 12 обёрток. Можно пробить фичу прямо сверху… или сперва сделать обзор швов?',
+    missionText: 'Слой БД — ком грязи из 12 обёрток. Можно пробить фичу прямо сверху… или сперва сделать обзор границ модулей?',
     bark: 'Прикрутим костыль — и домой!',
     stackBlocks: [
       { kind: 'logs', label: 'Клубок мелких обёрток БД', tokensK: 24, noise: true, jargon: false },
@@ -955,10 +957,17 @@ export const SCENARIO_POOL = [
     missionText: 'Слишком крупно для одной спеки: две сцепленные развилки схемы. Разложи карту и закрывай по одной за сессию.',
     bark: 'Карта — одна сессия, развилки — по одной.',
     wayfinder: {
-      destination: 'spec',
+      destination: 'inplace',
       tickets: [
-        { id: 'wf-1', title: 'Двойная запись vs теневая таблица' },
-        { id: 'wf-2', title: 'Откат схемы без потери чеков' },
+        { id: 'wf-res', type: 'research', titleKey: 'sc_db-zero-downtime-map_wf_res', title: 'Аудит индексов и блокировок ledger_v1' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Двойная запись vs теневая таблица' },
+        { id: 'wf-2', type: 'task', title: 'Откат схемы без потери чеков' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'sc_db-zero-downtime-map_wf_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'sc_db-zero-downtime-map_wf_oos' },
       ],
     },
     stackBlocks: [
@@ -979,8 +988,15 @@ export const SCENARIO_POOL = [
     wayfinder: {
       destination: 'spec',
       tickets: [
-        { id: 'wf-1', title: 'Фиксация курса на момент чека' },
-        { id: 'wf-2', title: 'Возвраты при скачке валюты' },
+        { id: 'wf-res', type: 'research', titleKey: 'wf_dom_payments_res', title: 'Аудит ставок и округлений провайдера' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Фиксация курса на момент чека' },
+        { id: 'wf-2', type: 'task', title: 'Возвраты при скачке валюты' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'wf_dom_payments_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'wf_dom_payments_oos' },
       ],
     },
     stackBlocks: [
@@ -996,13 +1012,20 @@ export const SCENARIO_POOL = [
     title: 'Разделение тенантов и SSO',
     speaker: 'matt',
     emotion: 'explain',
-    missionText: 'После карты спека не нужна — сразу в /implement. Разбери обе развилки, по одной на /clear.',
+    missionText: 'После карты спека не нужна — сразу в код. Разбери обе развилки по одной в чистой сессии.',
     bark: 'Не каждая карта ведёт в спеку.',
     wayfinder: {
       destination: 'inplace',
       tickets: [
-        { id: 'wf-1', title: 'Изоляция ключей по тенантам' },
-        { id: 'wf-2', title: 'Единый выход из всех сессий' },
+        { id: 'wf-res', type: 'research', titleKey: 'wf_dom_auth_res', title: 'Аудит cookie-доменов и JWKS' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Изоляция ключей по тенантам' },
+        { id: 'wf-2', type: 'task', title: 'Единый выход из всех сессий' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'wf_dom_auth_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'wf_dom_auth_oos' },
       ],
     },
     stackBlocks: [
@@ -1020,8 +1043,9 @@ export const SCENARIO_POOL = [
     title: 'Спор по метрикам и ключи OAuth',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: 'Две стены: нет формулы оттока от продакта и секретов OAuth. Закрой обе и проведи /grill-with-docs.',
+    missionText: 'Нет формулы оттока, ключей OAuth и передачи контекста коллеге. Закрой стены и закрепи правила в репо.',
     bark: 'Тут нужен человек и ответы коллег!',
+    flags: { handoffExternal: true },
     stackBlocks: [
       { kind: 'logs', label: 'Ошибки 401 без client_secret', tokensK: 30, noise: true, jargon: false },
       { kind: 'task', label: 'Коннектор метрик + OAuth', tokensK: 28, noise: false, jargon: false },
@@ -1050,7 +1074,7 @@ export const SCENARIO_POOL = [
     title: 'Лимиты проверки и сертификат мерчанта',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: 'Лимиты ждут анкеты, сертификат — ручного шага. Закрой обе стены и проведи /grill-with-docs.',
+    missionText: 'Лимиты ждут ответов бизнеса, сертификат — ручного шага. Закрой обе стены и закрепи правила в репо.',
     bark: 'Сертификат выдают только вручную!',
     stackBlocks: [
       { kind: 'logs', label: 'Тред с финмониторингом', tokensK: 30, noise: true, jargon: false },
@@ -1067,12 +1091,12 @@ export const SCENARIO_POOL = [
     title: 'Пакет тикетов в ночную смену',
     speaker: 'matt',
     emotion: 'calm',
-    missionText: 'В Стеке жаргон и теснота: сними туман, собери дневной план на Полку и выбери темп Ночной смены!',
+    missionText: 'В Стеке жаргон и теснота: сними туман, собери дневной план в Файлы репо и выбери темп Ночной смены!',
     bark: 'Днём — спека, ночью — чистая сборка.',
     stackBlocks: [
-      { kind: 'logs', label: 'Хвост дневных логов', tokensK: 48, noise: true, jargon: false },
+      { kind: 'task', label: 'Черновик разбора чеков', tokensK: 52, noise: false, jargon: false },
       { kind: 'jargon', label: 'Заумный отчёт Бота (жаргон)', tokensK: 28, noise: true, jargon: true },
-      { kind: 'task', label: 'Пакет чеков и возвратов', tokensK: 22, noise: false, jargon: false },
+      { kind: 'task', label: 'Пакет чеков и возвратов', tokensK: 44, noise: false, jargon: false },
     ],
     denisDecoy: 'triage-own-tickets',
   },
@@ -1083,7 +1107,7 @@ export const SCENARIO_POOL = [
     title: 'Ночная сборка скидок и доставки',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'Два среза корзины к утру: разбери жаргон, собери дневной план на Полку и выбери темп Ночной смены.',
+    missionText: 'Два тикета корзины к утру: разбери жаргон, собери дневной план в Файлы репо и выбери темп Ночной смены.',
     bark: 'До релиза осталась одна смена!',
     stackBlocks: [
       { kind: 'logs', label: 'Логи расчёта доставки', tokensK: 48, noise: true, jargon: false },
@@ -1099,7 +1123,7 @@ export const SCENARIO_POOL = [
     title: 'Пакет индексов и архивации',
     speaker: 'bot',
     emotion: 'strained',
-    missionText: '«Оркестрирую детерминированную консистентность партиций…» Переведи блок и доведи оба среза в ветку!',
+    missionText: '«Оркестрирую детерминированную консистентность партиций…» Переведи блок и доведи оба тикета в ветку!',
     bark: 'Оркестрирую сагу… потерял нить!',
     stackBlocks: [
       { kind: 'logs', label: 'Трейсы репликации БД', tokensK: 48, noise: true, jargon: false },
@@ -1122,8 +1146,15 @@ export const SCENARIO_POOL = [
     wayfinder: {
       destination: 'spec',
       tickets: [
-        { id: 'wf-1', title: 'Переключение шлюза без простоя' },
-        { id: 'wf-2', title: 'Фолбэк при падении провайдера' },
+        { id: 'wf-res', type: 'research', titleKey: 'sc_pay-friday-boss_wf_res', title: 'Сверка таймаутов резервного шлюза' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Переключение шлюза без простоя' },
+        { id: 'wf-2', type: 'task', title: 'Фолбэк при падении провайдера' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'sc_pay-friday-boss_wf_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'sc_pay-friday-boss_wf_oos' },
       ],
     },
     stackBlocks: [
@@ -1145,8 +1176,15 @@ export const SCENARIO_POOL = [
     wayfinder: {
       destination: 'spec',
       tickets: [
-        { id: 'wf-1', title: 'Резерв товара на 10 минут' },
-        { id: 'wf-2', title: 'Деградация при пике нагрузки' },
+        { id: 'wf-res', type: 'research', titleKey: 'wf_dom_cart_res', title: 'Замер блокировок остатков на пике' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Резерв товара на 10 минут' },
+        { id: 'wf-2', type: 'task', title: 'Деградация при пике нагрузки' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'wf_dom_cart_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'wf_dom_cart_oos' },
       ],
     },
     stackBlocks: [
@@ -1168,8 +1206,15 @@ export const SCENARIO_POOL = [
     wayfinder: {
       destination: 'spec',
       tickets: [
-        { id: 'wf-1', title: 'Гарантия порядка доставки' },
-        { id: 'wf-2', title: 'Автопауза сломанных URL' },
+        { id: 'wf-res', type: 'research', titleKey: 'wf_dom_webhooks_res', title: 'Профиль ретраев и дедлеттер-очереди' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Гарантия порядка доставки' },
+        { id: 'wf-2', type: 'task', title: 'Автопауза сломанных URL' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'wf_dom_webhooks_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'wf_dom_webhooks_oos' },
       ],
     },
     stackBlocks: [
@@ -1254,8 +1299,8 @@ export const SCENARIO_POOL = [
     title: 'Лапша ретраев и таймаутов',
     speaker: 'matt',
     emotion: 'explain',
-    missionText: 'Очередь вебхуков склеена из пяти копипаст. Сделай обзор швов и прогони через поток — снимешь налог до Пятницы.',
-    bark: 'Один чистый шов дешевле пяти костылей.',
+    missionText: 'Очередь вебхуков из пяти копипаст. Сделай обзор границ и прогони через поток — снимешь налог до Пятницы.',
+    bark: 'Один чистый стык дешевле пяти костылей.',
     stackBlocks: [
       { kind: 'logs', label: 'Пять копий логики ретраев', tokensK: 26, noise: true, jargon: false },
       { kind: 'task', label: 'Нарастающие паузы повторов', tokensK: 22, noise: false, jargon: false },
@@ -1293,8 +1338,15 @@ export const SCENARIO_POOL = [
     wayfinder: {
       destination: 'spec',
       tickets: [
-        { id: 'wf-1', title: 'Разделение чека по продавцам' },
-        { id: 'wf-2', title: 'Частичная отмена одной посылки' },
+        { id: 'wf-res', type: 'research', titleKey: 'wf_dom_cart_res', title: 'Замер блокировок остатков на пике' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Разделение чека по продавцам' },
+        { id: 'wf-2', type: 'prototype', title: 'Частичная отмена одной посылки' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'wf_dom_cart_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'wf_dom_cart_oos' },
       ],
     },
     stackBlocks: [
@@ -1312,12 +1364,19 @@ export const SCENARIO_POOL = [
     speaker: 'matt',
     emotion: 'explain',
     missionText: 'У вебхуков регионов две развилки маршрута. Спека не нужна — разбери карту по одной развилке.',
-    bark: 'Карта на Полке, по развилке за /clear.',
+    bark: 'Карта в Файлах репо, по развилке за сессию.',
     wayfinder: {
       destination: 'inplace',
       tickets: [
-        { id: 'wf-1', title: 'Маршрут по региону клиента' },
-        { id: 'wf-2', title: 'Изоляция ключей подписи' },
+        { id: 'wf-res', type: 'research', titleKey: 'wf_dom_webhooks_res', title: 'Профиль ретраев и дедлеттер-очереди' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Маршрут по региону клиента' },
+        { id: 'wf-2', type: 'task', title: 'Изоляция ключей подписи' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'wf_dom_webhooks_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'wf_dom_webhooks_oos' },
       ],
     },
     stackBlocks: [
@@ -1407,8 +1466,15 @@ export const SCENARIO_POOL = [
     wayfinder: {
       destination: 'spec',
       tickets: [
-        { id: 'wf-1', title: 'Бесшовный перенос активных сессий' },
-        { id: 'wf-2', title: 'Аварийный откат на старый шлюз' },
+        { id: 'wf-res', type: 'research', titleKey: 'wf_dom_auth_res', title: 'Аудит cookie-доменов и JWKS' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Бесшовный перенос активных сессий' },
+        { id: 'wf-2', type: 'task', title: 'Аварийный откат на старый шлюз' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'wf_dom_auth_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'wf_dom_auth_oos' },
       ],
     },
     stackBlocks: [
@@ -1431,8 +1497,15 @@ export const SCENARIO_POOL = [
     wayfinder: {
       destination: 'spec',
       tickets: [
-        { id: 'wf-1', title: 'Двойная запись без рассинхрона' },
-        { id: 'wf-2', title: 'Переключение чтения по фича-флагу' },
+        { id: 'wf-res', type: 'research', titleKey: 'wf_dom_db_migration_res', title: 'Аудит лага реплики и индексов' },
+        { id: 'wf-1', type: 'grilling', fogId: 'fog-1', title: 'Двойная запись без рассинхрона' },
+        { id: 'wf-2', type: 'task', title: 'Переключение чтения по фича-флагу' },
+      ],
+      fogOfWar: [
+        { id: 'fog-1', titleKey: 'wf_dom_db_migration_fog', hoursSaved: 1 },
+      ],
+      outOfScope: [
+        { id: 'oos-0', titleKey: 'wf_dom_db_migration_oos' },
       ],
     },
     stackBlocks: [
@@ -1509,6 +1582,7 @@ export const RUN_NODE_TYPES = {
       bugOnly: false,
       publishPr: true,
       hoursBudget: 15,
+      wayfinderDestination: 'spec',
       flags: { epicScale: true },
     },
   },
@@ -1569,16 +1643,16 @@ export const MID_STAGE_EVENTS = {
     title: 'ЧП на этапе! Провайдер сбросил OAuth',
     speaker: 'bot',
     emotion: 'strained',
-    text: 'OAuth-консоль не пускает роботов — только людей с капчей и грустными глазами. Запусти /wizard!',
-    bark: 'ЧП с OAuth — спасай /wizard!',
+    text: 'OAuth-консоль не пускает роботов — нужна рука человека с капчей и ключом в браузере.',
+    bark: 'ЧП с OAuth — роботов не пускают!',
   },
   jargon_burst: {
     id: 'jargon_burst',
     title: 'ЧП на этапе! Жаргонная буря',
     speaker: 'bot',
     emotion: 'strained',
-    text: 'Вы абсолютно правы! Уже поднял «адаптер-синглтон»… Стой — переведи меня через /wait-what!',
-    bark: 'Нахватался зауми — жми /wait-what!',
+    text: 'Вы абсолютно правы! Уже поднял «адаптер-синглтон»… Стой — останови меня и переведи на человеческий!',
+    bark: 'Срываюсь в жаргон — тормози!',
   },
   review_defect_standards: {
     id: 'review_defect',
@@ -1638,6 +1712,39 @@ export function getOvertimeSmartMax(overtimeDay = 0) {
   if (overtimeDay >= 4) return 75;
   if (overtimeDay >= 2) return 85;
   return 100;
+}
+
+export function getOvertimeEscalation(overtimeDay = 0) {
+  const ot = Math.max(0, Math.floor(Number(overtimeDay) || 0));
+  const smartCap = getOvertimeSmartMax(ot);
+  if (ot <= 0) {
+    return {
+      penalty: 0,
+      smartCap,
+      riskMult: 1,
+      dmgMult: 1,
+      guaranteedEvent: false,
+      modifiers: [],
+    };
+  }
+  const penalty = ot >= 4 ? 3 : 2;
+  const riskMult = ot >= 5 ? 1.75 : (ot >= 3 ? 1.5 : 1);
+  const dmgMult = ot >= 5 ? 1.4 : (ot >= 3 ? 1.25 : 1);
+  const guaranteedEvent = true;
+  const modifiers = [{ key: penalty >= 3 ? 'ot_mod_budget_3' : 'ot_mod_budget_2' }];
+  if (smartCap < 100) {
+    modifiers.push({ key: 'ot_mod_smart_cap', params: { k: smartCap } });
+  }
+  if (riskMult >= 1.75) {
+    modifiers.push({ key: 'ot_mod_risk_175' });
+  } else if (riskMult >= 1.5) {
+    modifiers.push({ key: 'ot_mod_risk_15' });
+  }
+  return { penalty, smartCap, riskMult, dmgMult, guaranteedEvent, modifiers };
+}
+
+export function getOvertimeModifiers(overtimeDay = 0) {
+  return getOvertimeEscalation(overtimeDay).modifiers;
 }
 
 /**
@@ -1759,6 +1866,8 @@ export function buildRunNodeMission(node, seed, tierCfg, { bonusHoursCarry = 0, 
   }
 
   const dayDesc = getRunDayDescriptor(node.day, overtimeDay, { isBoss: node.type === 'friday_boss' });
+  const escalation = getOvertimeEscalation(overtimeDay);
+  const overtimePenalty = escalation.penalty;
   const slot = {
     num: 10, // All skills unlocked in Free Run
     id: `run_d${node.day}_${node.type}`,
@@ -1775,8 +1884,9 @@ export function buildRunNodeMission(node, seed, tierCfg, { bonusHoursCarry = 0, 
     needsGrill: def.slotTemplate.needsGrill,
     bugOnly: def.slotTemplate.bugOnly,
     publishPr: def.slotTemplate.publishPr,
+    wayfinderDestination: def.slotTemplate.wayfinderDestination || null,
     stripBefore: null,
-    hoursBudget: Math.max(6, def.slotTemplate.hoursBudget + bonusHoursCarry - (overtimeDay >= 4 ? 3 : (overtimeDay >= 1 ? 2 : 0))),
+    hoursBudget: Math.max(6, def.slotTemplate.hoursBudget - overtimePenalty) + bonusHoursCarry,
     flags,
   };
 
@@ -1789,32 +1899,26 @@ export function buildRunNodeMission(node, seed, tierCfg, { bonusHoursCarry = 0, 
   });
 
   // Round 11 (Q1-A): Continued Overtime Escalation Modifiers (Day 6 / 7 / 8 / 9 / 10+)
-  const overtimeMods = [];
-  if (overtimeDay >= 1) {
-    overtimeMods.push({ key: overtimeDay >= 4 ? 'ot_mod_budget_3' : 'ot_mod_budget_2' });
+  if (escalation.guaranteedEvent) {
     mission.overtimeGuaranteedEvent = true;
   }
-  const otSmartMax = getOvertimeSmartMax(overtimeDay);
-  if (otSmartMax < 100) {
-    overtimeMods.push({ key: 'ot_mod_smart_cap', params: { k: otSmartMax } });
-    mission.smartZoneOverride = otSmartMax;
+  if (escalation.smartCap < 100) {
+    mission.smartZoneOverride = escalation.smartCap;
   }
-  if (overtimeDay >= 5) {
-    overtimeMods.push({ key: 'ot_mod_risk_175' });
-    mission.overtimeRiskMult = 1.75;
-    mission.overtimeDmgMult = 1.4;
-  } else if (overtimeDay >= 3) {
-    overtimeMods.push({ key: 'ot_mod_risk_15' });
-    mission.overtimeRiskMult = 1.5;
-    mission.overtimeDmgMult = 1.25;
+  if (escalation.riskMult > 1) {
+    mission.overtimeRiskMult = escalation.riskMult;
   }
-  mission.overtimeModifiers = overtimeMods;
+  if (escalation.dmgMult > 1) {
+    mission.overtimeDmgMult = escalation.dmgMult;
+  }
+  mission.overtimeModifiers = escalation.modifiers;
 
   mission.runNodeType = node.type;
   mission.runNodeId = node.nodeId;
   mission.runDay = node.day;
   mission.overtimeDay = overtimeDay;
   mission.rareRetroReward = Boolean(node.rareRetro);
+  mission.grantsChip = Boolean(def.grantsChip || def.rareRetro);
   mission.bonusHoursOnClear = def.bonusHoursNext || 0;
   mission.midEventsFired = [];
   mission.pendingReviewChoice = null;
@@ -2008,21 +2112,50 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     f.epicScale = false;
     f.uiFog = false;
     f.humanWall = false;
+    f.handoffExternal = false;
   }
   const wayfinderCfg = !isOffRepo && scenario.wayfinder
-    ? {
-        destination: scenario.wayfinder.destination || 'spec',
-        tickets: (scenario.wayfinder.tickets || []).map((tk, i) => ({
-          id: tk.id,
-          titleKey: `sc_${scenario.id}_wf_${i + 1}`,
+    ? (() => {
+      let manualIdx = 0;
+      return {
+        destination: slot.wayfinderDestination || scenario.wayfinder.destination || 'spec',
+        tickets: (scenario.wayfinder.tickets || []).map((tk) => {
+          const tKey = tk.titleKey || (() => {
+            manualIdx += 1;
+            return `sc_${scenario.id}_wf_${manualIdx}`;
+          })();
+          return {
+            id: tk.id,
+            type: tk.type || 'task',
+            titleKey: tKey,
+            outcomeKey: tk.outcomeKey || `${tKey}_out`,
+            ...(tk.fogId ? { fogId: tk.fogId } : {}),
+          };
+        }),
+        fogOfWar: (scenario.wayfinder.fogOfWar || []).map((fg) => ({
+          id: fg.id,
+          titleKey: fg.titleKey,
+          hoursSaved: fg.hoursSaved ?? 1,
         })),
-      }
+        outOfScope: (scenario.wayfinder.outOfScope || []).map((oo) => ({
+          id: oo.id,
+          titleKey: oo.titleKey,
+        })),
+      };
+    })()
     : (!isOffRepo && f.epicScale
       ? {
-          destination: 'spec',
+          destination: slot.wayfinderDestination || 'spec',
           tickets: [
-            { id: 'wf-1', titleKey: 'shelf_wf_default_1' },
-            { id: 'wf-2', titleKey: 'shelf_wf_default_2' },
+            { id: 'wf-res', type: 'research', titleKey: 'shelf_wf_default_res', outcomeKey: 'shelf_wf_default_res_out' },
+            { id: 'wf-1', type: 'grilling', fogId: 'fog-1', titleKey: 'shelf_wf_default_1', outcomeKey: 'shelf_wf_default_1_out' },
+            { id: 'wf-2', type: 'task', titleKey: 'shelf_wf_default_2', outcomeKey: 'shelf_wf_default_2_out' },
+          ],
+          fogOfWar: [
+            { id: 'fog-1', titleKey: 'shelf_wf_default_fog', hoursSaved: 1 },
+          ],
+          outOfScope: [
+            { id: 'oos-0', titleKey: 'shelf_wf_default_oos' },
           ],
         }
       : null);
@@ -2037,6 +2170,30 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
   const isKnownCampaignSlot = STAGE_SLOTS.some((s) => s.id === slot.id);
   const resolvedDayKey = slot.dayKey || (isKnownCampaignSlot ? `slot_${slot.id}_day` : null);
 
+  const baseHours = (isOffRepo && Number.isFinite(scenario.hoursBudget))
+    ? scenario.hoursBudget
+    : (isOffRepo ? 7 : slot.hoursBudget);
+  const resolvedHours = baseHours + (tierCfg.extraHours ?? tierCfg.extraTurns ?? 0);
+  const forcedSpecFromInplace = Boolean(
+    scenario.wayfinder
+    && scenario.wayfinder.destination === 'inplace'
+    && wayfinderCfg
+    && wayfinderCfg.destination === 'spec',
+  );
+  const inplaceToSpecIntro = forcedSpecFromInplace
+    ? ({
+      'auth-multitenant-map': {
+        textKey: 'sc_auth-multitenant-map_mission_spec',
+        barkKey: 'sc_auth-multitenant-map_bark_spec',
+      },
+      'wh-federation-map-rare': {
+        textKey: 'sc_wh-federation-map-rare_mission_spec',
+      },
+      'db-zero-downtime-map': {
+        textKey: 'sc_db-zero-downtime-map_mission_spec',
+      },
+    }[scenario.id] || null)
+    : null;
   const mission = {
     num: slot.num,
     kind: slot.id,
@@ -2051,20 +2208,23 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     beat: slot.beat,
     difficulty: slot.difficulty,
     tutorial: Boolean(slot.tutorial && campaignRunCount === 0 && !variedEnv),
+    checkShift: Boolean(slot.checkShift),
+    directHintsUsed: 0,
     offRepo: isOffRepo,
     multiTicket: isMultiTicket,
     needsGrill,
     bugOnly: isOffRepo ? false : Boolean(slot.bugOnly),
     publishPr: isOffRepo ? false : Boolean(slot.publishPr),
     stripBefore: slot.stripBefore || null,
+    glossaryChoiceId: scenario.glossaryChoiceId || null,
     intro: {
       speaker: scenario.speaker,
       emotion: scenario.emotion,
-      textKey: `sc_${scenario.id}_mission`,
-      barkKey: `sc_${scenario.id}_bark`,
+      textKey: (inplaceToSpecIntro && inplaceToSpecIntro.textKey) || `sc_${scenario.id}_mission`,
+      barkKey: (inplaceToSpecIntro && inplaceToSpecIntro.barkKey) || `sc_${scenario.id}_bark`,
     },
-    hoursBudget: slot.hoursBudget + (tierCfg.extraHours ?? tierCfg.extraTurns ?? 0),
-    turnBudget: slot.hoursBudget + (tierCfg.extraHours ?? tierCfg.extraTurns ?? 0),
+    hoursBudget: resolvedHours,
+    turnBudget: resolvedHours,
     startTokens,
     startStack,
     complications: [],
@@ -2081,6 +2241,7 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     epicScale: Boolean(f.epicScale),
     uiFog: Boolean(f.uiFog),
     humanWall: Boolean(f.humanWall),
+    handoffExternal: Boolean(f.handoffExternal),
 
     jargonCleared: !f.jargonFog,
     triaged: !f.backlogChaos,
@@ -2088,6 +2249,7 @@ export function buildScenarioStage(slot, scenario, tierCfg, random, {
     archPlanned: false,
     archRefactored: !f.mudDebt,
     archCleaned: !f.mudDebt,
+    handoffExternalDone: !f.handoffExternal,
     bugFixed: !f.bugActive,
     redLoopBuilt: !f.bugActive,
     researched: !f.externalUnknown,
@@ -2177,7 +2339,7 @@ export const DAILY_MODIFIERS = [
   {
     id: 'single_implement',
     title: 'Только одиночный /implement',
-    desc: 'Веер /implement-spec отключён — закрывай срезы поштучно с /clear между тикетами.',
+    desc: 'Веер /implement-spec отключён — закрывай тикеты поштучно с /clear между тикетами.',
     culprit: 'Бот: «Субагенты ушли на профилактику — собираем руками по одному!»',
   },
   {
@@ -2269,6 +2431,8 @@ function archetypeToDailySlot(archetype, stageIndex) {
     act: stageIndex === 0 ? 2 : 3,
     dayKey: stageIndex === 0 ? 'daily_slot_stage_1' : 'daily_slot_stage_2',
     tutorial: false,
+    checkShift: false,
+    dailyRoundIndex: stageIndex,
     stripBefore: null,
   };
 }
@@ -2348,6 +2512,113 @@ export function buildDailyArchiveEntries(todayIso, playedDates = {}, locale = DE
     });
   }
   return entries;
+}
+
+function dayDiffYmd(prevStr, curStr) {
+  if (!prevStr || !curStr) return 999;
+  const a = Date.parse(`${prevStr}T00:00:00Z`);
+  const b = Date.parse(`${curStr}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 999;
+  return Math.round((b - a) / 86400000);
+}
+
+function defaultTodayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Pure computation of Daily Grill stats relative to todayIso.
+ * Current streak only counts consecutive dates with won && liveWin ending on todayIso or yesterday;
+ * gaps >= 2 calendar days reset streak to 0 while preserving historical bestStreak.
+ * Legacy entries without liveWin default to liveWin: true.
+ */
+export function recomputeDailyStats(playedDatesRaw, todayIso = defaultTodayIso()) {
+  const normToday = normalizeDailyDate(todayIso || defaultTodayIso());
+  const cleanDates = {};
+  if (playedDatesRaw && typeof playedDatesRaw === 'object' && !Array.isArray(playedDatesRaw)) {
+    for (const [k, v] of Object.entries(playedDatesRaw)) {
+      if (typeof k !== 'string' || normalizeDailyDate(k) !== k || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const won = Boolean(v.won);
+      cleanDates[k] = {
+        won,
+        liveWin: typeof v.liveWin === 'boolean' ? v.liveWin : true,
+        moveStrip: typeof v.moveStrip === 'string' ? v.moveStrip : '',
+        peakContextK: Number.isFinite(Number(v.peakContextK)) ? Number(v.peakContextK) : 0,
+        tornadoCount: Number.isFinite(Number(v.tornadoCount)) ? Number(v.tornadoCount) : 0,
+        repoHealth: Number.isFinite(Number(v.repoHealth)) ? Number(v.repoHealth) : 0,
+      };
+    }
+  }
+
+  const wonDates = Object.keys(cleanDates)
+    .filter((d) => cleanDates[d].won)
+    .sort();
+  const liveWonDates = wonDates.filter((d) => cleanDates[d].liveWin);
+
+  let bestStreak = 0;
+  let currentRun = 0;
+  let prev = null;
+  for (const d of liveWonDates) {
+    if (prev && dayDiffYmd(prev, d) === 1) currentRun += 1;
+    else currentRun = 1;
+    if (currentRun > bestStreak) bestStreak = currentRun;
+    prev = d;
+  }
+
+  const lastLiveWon = liveWonDates.length ? liveWonDates[liveWonDates.length - 1] : null;
+  const gapFromToday = lastLiveWon ? dayDiffYmd(lastLiveWon, normToday) : 999;
+  const streak = lastLiveWon && gapFromToday >= 0 && gapFromToday <= 1 ? currentRun : 0;
+
+  return {
+    playedDates: cleanDates,
+    wins: wonDates.length,
+    streak,
+    bestStreak,
+    lastWonDate: wonDates.length ? wonDates[wonDates.length - 1] : null,
+  };
+}
+
+/**
+ * Record a Daily Grill outcome into playedDates and recompute stats relative to todayIso.
+ * Same-day wins record liveWin: true; past-date (Archive / URL param) wins record liveWin: false
+ * unless the date already had a live win.
+ */
+export function applyDailyOutcome(playedDatesRaw, {
+  dateStr,
+  todayIso = defaultTodayIso(),
+  won = false,
+  moveStrip = '',
+  peakContextK = 0,
+  tornadoCount = 0,
+  repoHealth = 0,
+} = {}) {
+  const normToday = normalizeDailyDate(todayIso || defaultTodayIso());
+  const base = recomputeDailyStats(playedDatesRaw, normToday);
+  if (!dateStr) return base;
+  const canonicalDate = normalizeDailyDate(dateStr);
+  const prev = base.playedDates[canonicalDate];
+  const prevWon = Boolean(prev && prev.won);
+  const prevLiveWin = prevWon && prev.liveWin !== false;
+  const nextWon = Boolean(won || prevWon);
+  const isLiveTodayWin = Boolean(won) && canonicalDate === normToday;
+  const nextLiveWin = nextWon ? Boolean(prevLiveWin || isLiveTodayWin) : false;
+
+  const mergedDates = {
+    ...base.playedDates,
+    [canonicalDate]: {
+      won: nextWon,
+      liveWin: nextLiveWin,
+      moveStrip: typeof moveStrip === 'string' ? moveStrip : '',
+      peakContextK: Number.isFinite(Number(peakContextK)) ? Number(peakContextK) : 0,
+      tornadoCount: Number.isFinite(Number(tornadoCount)) ? Number(tornadoCount) : 0,
+      repoHealth: Number.isFinite(Number(repoHealth)) ? Number(repoHealth) : 0,
+    },
+  };
+  return recomputeDailyStats(mergedDates, normToday);
 }
 
 /**
@@ -2553,6 +2824,8 @@ export default {
   getRunDayDescriptor,
   getOvertimeDayLabel,
   getOvertimeSmartMax,
+  getOvertimeEscalation,
+  getOvertimeModifiers,
   normalizeDailyDate,
   getDailyDayNumber,
   dateToDailySeed,

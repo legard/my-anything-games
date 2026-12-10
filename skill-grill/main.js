@@ -15,10 +15,11 @@ import GAME_RULES, {
   buildReleasePassData,
   buildAgentsMdSnippet,
   evaluateOutcomeTrophies,
+  migrateTrophyIds,
   isDuelMatchingView,
   parseDuelFromSearch,
 } from './rules.js';
-import { ACTS, COMIC_STRIPS, STAGE_SLOTS, buildDailyArchiveEntries, getDailyInfo, normalizeDailyDate } from './scenarios.js';
+import { ACTS, COMIC_STRIPS, STAGE_SLOTS, applyDailyOutcome, buildDailyArchiveEntries, getDailyInfo, normalizeDailyDate, recomputeDailyStats } from './scenarios.js';
 import {
   CASCADE_ONLY_SKILL_IDS,
   DEFAULT_CODEX_SEEN,
@@ -31,6 +32,8 @@ import {
   getPhaseBoundaryTree,
   getSkillFlavor,
   buildTomorrowPlan,
+  toBareAgentPrompt,
+  formatPromptWithTask,
 } from './codex.js';
 import {
   formatTokens,
@@ -58,6 +61,7 @@ const ui = {
   mast: $('#mast'),
   stageBadge: $('#stage-badge'),
   shiftPill: $('#shift-pill'),
+  cleanRunPill: $('#clean-run-pill'),
   stats: $('#stats'),
   modesBtn: $('#modes-btn'),
   codexBtn: $('#codex-btn'),
@@ -72,6 +76,8 @@ const ui = {
   missionDomain: $('#mission-domain'),
   missionSpeaker: $('#mission-speaker'),
   missionScalePill: $('#mission-scale-pill'),
+  missionCheckShiftPill: $('#mission-check-shift-pill'),
+  missionPersonaPill: $('#mission-persona-pill'),
   missionRankPill: $('#mission-rank-pill'),
   missionCapricePill: $('#mission-caprice-pill'),
   missionTitle: $('#mission-title'),
@@ -85,7 +91,9 @@ const ui = {
   runMapTitle: $('#run-map-title'),
   runSeedPill: $('#run-seed-pill'),
   runRecordPill: $('#run-record-pill'),
+  runPersonaPill: $('#run-persona-pill'),
   runDaysTrack: $('#run-days-track'),
+  runMapOvertimeStrip: $('#run-map-overtime-strip'),
   runForkGrid: $('#run-fork-grid'),
   runMapBuildBar: $('#run-map-build-bar'),
 
@@ -119,6 +127,9 @@ const ui = {
   newsBark: $('#news-bark'),
   newsConsequence: $('#news-consequence'),
   newsCascade: $('#news-cascade'),
+  moveHistoryDetails: $('#move-history-details'),
+  moveHistorySummary: $('#move-history-summary'),
+  moveHistoryList: $('#move-history-list'),
   jitCueBanner: $('#jit-cue-banner'),
 
   stackSpace: $('#stack-space'),
@@ -140,6 +151,7 @@ const ui = {
   shelfDebtBadge: $('#shelf-debt-badge'),
   shelfTrack: $('#shelf-track'),
   shelfItems: $('#shelf-items'),
+  shelfChipsBar: $('#shelf-chips-bar'),
   shelfChipsTitle: $('#shelf-chips-title'),
   shelfChips: $('#shelf-chips'),
 
@@ -158,7 +170,6 @@ const ui = {
   denisHackPocket: $('#denis-hack-pocket'),
   phaseHeading: $('#phase-heading'),
   phaseTree: $('#phase-tree'),
-  skipBtn: $('#skip-btn'),
   boundaryControls: $('#boundary-controls'),
   cardInfo: $('#card-info'),
   modalBackdrop: $('#modal-backdrop'),
@@ -185,6 +196,17 @@ const ui = {
   reviewChoiceTitle: $('#review-choice-title'),
   reviewChoiceText: $('#review-choice-text'),
   reviewChoiceActions: $('#review-choice-actions'),
+  glossaryChoiceModal: $('#glossary-choice-modal'),
+  glossaryChoicePortrait: $('#glossary-choice-portrait'),
+  glossaryChoiceTitle: $('#glossary-choice-title'),
+  glossaryChoiceText: $('#glossary-choice-text'),
+  glossaryChoiceActions: $('#glossary-choice-actions'),
+  wayfinderChoiceModal: $('#wayfinder-choice-modal'),
+  wayfinderChoicePortrait: $('#wayfinder-choice-portrait'),
+  wayfinderChoiceDest: $('#wayfinder-choice-dest'),
+  wayfinderChoiceTitle: $('#wayfinder-choice-title'),
+  wayfinderChoiceText: $('#wayfinder-choice-text'),
+  wayfinderChoiceActions: $('#wayfinder-choice-actions'),
 
   overtimeModal: $('#overtime-modal'),
   overtimeLocaleBtn: $('#overtime-locale-btn'),
@@ -192,6 +214,8 @@ const ui = {
   overtimeSeal: $('#overtime-seal'),
   overtimeTitle: $('#overtime-title'),
   overtimeDesc: $('#overtime-desc'),
+  overtimeLockedNote: $('#overtime-locked-note'),
+  overtimePreview: $('#overtime-preview'),
   overtimeTally: $('#overtime-tally'),
   overtimeFinishBtn: $('#overtime-finish-btn'),
   overtimeEnterBtn: $('#overtime-enter-btn'),
@@ -205,6 +229,7 @@ const ui = {
   endArchetype: $('#end-archetype'),
   endCause: $('#end-cause'),
   endDuelVerdict: $('#end-duel-verdict'),
+  endTrophiesBox: $('#end-trophies-box'),
   endFacts: $('#end-facts'),
   endTeamFates: $('#end-team-fates'),
   bossCertBox: $('#boss-cert-box'),
@@ -222,6 +247,7 @@ const ui = {
   endDebrief: $('#end-debrief'),
   endBossBtn: $('#end-boss-btn'),
   endDailyBtn: $('#end-daily-btn'),
+  endArchiveBtn: $('#end-archive-btn'),
   endFreeRunBtn: $('#end-free-run-btn'),
   endCodexBtn: $('#end-codex-btn'),
   endSameSeedBtn: $('#end-same-seed-btn'),
@@ -234,6 +260,7 @@ const ui = {
   menu: $('#menu'),
   menuClose: $('#menu-close'),
   toggleHideBadges: $('#toggle-hide-badges'),
+  toggleHideBadgesModeNote: $('#toggle-hide-badges-mode-note'),
   soundBtn: $('#sound'),
   musicBtn: $('#music'),
   menuLocaleBtn: $('#menu-locale-btn'),
@@ -245,8 +272,7 @@ const ui = {
   trophiesClose: $('#trophies-close'),
   trophiesRewardsBar: $('#trophies-rewards-bar'),
   trophiesGrid: $('#trophies-grid'),
-  menuDailyBtn: $('#menu-daily'),
-  menuFreeRunBtn: $('#menu-free-run'),
+  menuModesBtn: $('#menu-modes'),
   menuLevelsBtn: $('#menu-levels'),
   menuCodexBtn: $('#menu-codex'),
   menuComicsBtn: $('#menu-comics'),
@@ -254,6 +280,7 @@ const ui = {
   menuResetAllBtn: $('#menu-reset-all'),
 
   modesModal: $('#modes-modal'),
+  modesTrophiesBtn: $('#modes-trophies-btn'),
   modesLocaleBtn: $('#modes-locale-btn'),
   modesClose: $('#modes-close'),
   modesGrid: $('#modes-grid'),
@@ -278,6 +305,7 @@ const ui = {
   debriefClose: $('#debrief-close'),
 
   confirmModal: $('#confirm-modal'),
+  confirmTitle: $('#confirm-title'),
   confirmText: $('#confirm-text'),
   confirmYes: $('#confirm-yes'),
   confirmNo: $('#confirm-no'),
@@ -289,6 +317,8 @@ const ui = {
   startCampaignBtn: $('#start-campaign-btn'),
 
   guide: $('#guide'),
+  guideLocaleBtn: $('#guide-locale-btn'),
+  guideHeaderClose: $('#guide-header-close'),
   guideClose: $('#guide-close'),
   guideCodexBtn: $('#guide-codex-btn'),
   guideTourBtn: $('#guide-tour-btn'),
@@ -310,6 +340,7 @@ const ui = {
 
 const query = new URLSearchParams(location.search);
 const hasSeedParam = query.has('seed');
+let campaignAutosaveBlocked = hasSeedParam;
 const initialSeed = (Number(query.get('seed')) >>> 0) || 1;
 const fastMode = query.has('fast');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -317,12 +348,42 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // Storage keys (v3 for Round 05 «Скилл-Гриль»)
 const META_KEY = 'skill-grill-meta-v1';
 const CAMPAIGN_SAVE_KEY = 'skill-grill-campaign-v3';
+const RUN_SAVE_KEY = 'skill-grill-run-v1';
+const DAILY_SAVE_KEY = 'skill-grill-daily-v1';
+const ACTIVE_MODE_KEY = 'skill-grill-active-mode-v1';
 const SEEN_STRIPS_KEY = 'skill-grill-seen-strips-v1';
 const UNLOCKED_STRIPS_KEY = 'skill-grill-unlocked-strips-v1';
 const TOUR_SEEN_KEY = 'skill_grill_tour_seen_v1';
 const RUN_RECORD_KEY = 'skill-grill-run-record-v1';
 const DAILY_HISTORY_KEY = 'skill-grill-daily-history-v1';
 const CODEX_SEEN_KEY = 'skill-grill-codex-seen-v1';
+const RESET_GEN_KEY = 'skill-grill-reset-gen-v1';
+
+const PROGRESS_STORAGE_KEYS = new Set([
+  META_KEY,
+  CAMPAIGN_SAVE_KEY,
+  RUN_SAVE_KEY,
+  DAILY_SAVE_KEY,
+  ACTIVE_MODE_KEY,
+  SEEN_STRIPS_KEY,
+  UNLOCKED_STRIPS_KEY,
+  TOUR_SEEN_KEY,
+  RUN_RECORD_KEY,
+  DAILY_HISTORY_KEY,
+  CODEX_SEEN_KEY,
+]);
+
+function readResetGeneration() {
+  try {
+    const raw = localStorage.getItem(RESET_GEN_KEY);
+    const n = Number(raw);
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+let localResetGeneration = readResetGeneration();
 
 // Storage helpers with strict shape validation (F8) & cross-tab merge (F10, F18)
 function isPlainObject(v) {
@@ -339,10 +400,13 @@ function loadJson(key, fallback) {
 }
 
 function saveJson(key, value) {
+  if (PROGRESS_STORAGE_KEYS.has(key) && isResetGenerationStale()) return false;
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
     /* ignore quota errors */
+    return false;
   }
 }
 
@@ -380,51 +444,6 @@ function getTodayDateStr() {
   return `${y}-${m}-${d}`;
 }
 
-function dayDiffYmd(prevStr, curStr) {
-  if (!prevStr || !curStr) return 999;
-  const a = Date.parse(`${prevStr}T00:00:00Z`);
-  const b = Date.parse(`${curStr}T00:00:00Z`);
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return 999;
-  return Math.round((b - a) / 86400000);
-}
-
-function recomputeDailyStats(playedDatesRaw) {
-  const cleanDates = {};
-  if (isPlainObject(playedDatesRaw)) {
-    for (const [k, v] of Object.entries(playedDatesRaw)) {
-      if (typeof k !== 'string' || normalizeDailyDate(k) !== k || !isPlainObject(v)) continue;
-      cleanDates[k] = {
-        won: Boolean(v.won),
-        moveStrip: typeof v.moveStrip === 'string' ? v.moveStrip : '',
-        peakContextK: Number.isFinite(Number(v.peakContextK)) ? Number(v.peakContextK) : 0,
-        tornadoCount: Number.isFinite(Number(v.tornadoCount)) ? Number(v.tornadoCount) : 0,
-        repoHealth: Number.isFinite(Number(v.repoHealth)) ? Number(v.repoHealth) : 0,
-      };
-    }
-  }
-  const wonDates = Object.keys(cleanDates)
-    .filter((d) => cleanDates[d].won)
-    .sort();
-
-  let bestStreak = 0;
-  let currentRun = 0;
-  let prev = null;
-  for (const d of wonDates) {
-    if (prev && dayDiffYmd(prev, d) === 1) currentRun += 1;
-    else currentRun = 1;
-    if (currentRun > bestStreak) bestStreak = currentRun;
-    prev = d;
-  }
-
-  return {
-    playedDates: cleanDates,
-    wins: wonDates.length,
-    streak: wonDates.length ? currentRun : 0,
-    bestStreak,
-    lastWonDate: wonDates.length ? wonDates[wonDates.length - 1] : null,
-  };
-}
-
 function loadRunRecordFromStorage() {
   const raw = loadPlainObject(RUN_RECORD_KEY);
   return {
@@ -437,7 +456,13 @@ function loadRunRecordFromStorage() {
 
 function loadDailyHistoryFromStorage() {
   const raw = loadPlainObject(DAILY_HISTORY_KEY);
-  return recomputeDailyStats(raw.playedDates);
+  return recomputeDailyStats(raw.playedDates, getTodayDateStr());
+}
+
+function refreshDailyStreakForToday() {
+  const fresh = recomputeDailyStats(dailyHistory.playedDates, getTodayDateStr());
+  Object.assign(dailyHistory, fresh);
+  return dailyHistory;
 }
 
 function loadMetaFromStorage() {
@@ -450,7 +475,8 @@ function loadMetaFromStorage() {
     seenCues: sanitizeStringArray(raw.seenCues),
     bossUnlocked: Boolean(raw.bossUnlocked),
     bossDefeated: Boolean(raw.bossDefeated),
-    trophies: sanitizeStringArray(raw.trophies),
+    trophies: migrateTrophyIds(sanitizeStringArray(raw.trophies)),
+    unseenTrophies: migrateTrophyIds(sanitizeStringArray(raw.unseenTrophies)),
     goldenBot: Boolean(raw.goldenBot),
     selectedPersona: typeof raw.selectedPersona === 'string' ? raw.selectedPersona : 'default',
     lastCampaignSummary: raw.lastCampaignSummary && typeof raw.lastCampaignSummary === 'object' ? raw.lastCampaignSummary : null,
@@ -474,24 +500,26 @@ let codexActiveCategory = 'all';
 
 function recordDailyOutcome(daily, won, repoHealth) {
   if (!daily || !daily.active || !daily.dateStr) return;
-  const canonicalDate = normalizeDailyDate(daily.dateStr);
+  if (isResetGenerationStale()) return;
+  const todayIso = getTodayDateStr();
   // Read-merge-write so concurrent tabs never erase each other's wins (F10 + F18)
   const fresh = loadDailyHistoryFromStorage();
   const mergedDates = { ...dailyHistory.playedDates, ...fresh.playedDates };
-  const prev = mergedDates[canonicalDate];
-  mergedDates[canonicalDate] = {
-    won: Boolean(won || (prev && prev.won)),
+  const next = applyDailyOutcome(mergedDates, {
+    dateStr: daily.dateStr,
+    todayIso,
+    won,
     moveStrip: daily.moveStrip,
     peakContextK: daily.peakContextK,
     tornadoCount: daily.tornadoCount,
     repoHealth,
-  };
-  const next = recomputeDailyStats(mergedDates);
+  });
   Object.assign(dailyHistory, next);
   saveJson(DAILY_HISTORY_KEY, next);
 }
 
 function markCodexSeen(ids) {
+  if (isResetGenerationStale()) return;
   const cleanIncoming = sanitizeCodexSeen(ids);
   let changed = false;
   for (const id of cleanIncoming) {
@@ -541,10 +569,11 @@ function selectElementText(el) {
   } catch { /* ignore */ }
 }
 
-function updateRunRecord(run, won) {
+function updateRunRecord(run, won, { countRunFinish = won, minDays = 0 } = {}) {
   if (!run || !run.active) return;
+  if (isResetGenerationStale()) return;
   const fresh = loadRunRecordFromStorage();
-  const completed = (run.completedNodes || []).length;
+  const completed = Math.max((run.completedNodes || []).length, Number(minDays) || 0);
   const ot = run.overtimeDay || 0;
   const merged = {
     bestDays: Math.max(runRecord.bestDays, fresh.bestDays),
@@ -559,7 +588,7 @@ function updateRunRecord(run, won) {
     merged.bestSeed = run.seed;
     changed = true;
   }
-  if (won) {
+  if (countRunFinish) {
     merged.runsFinished += 1;
     changed = true;
   }
@@ -574,6 +603,7 @@ const seenStrips = new Set(loadStringArray(SEEN_STRIPS_KEY, []));
 const unlockedStrips = new Set(['strip_act1_open', ...loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open'])]);
 
 function saveMeta(patch = {}) {
+  if (isResetGenerationStale()) return;
   const fresh = loadMetaFromStorage();
   for (const n of fresh.clearedStages) clearedStages.add(n);
   const mergedSeenCues = new Set([
@@ -583,15 +613,21 @@ function saveMeta(patch = {}) {
     ...(Array.isArray(patch.seenCues) ? patch.seenCues : []),
   ]);
   for (const c of mergedSeenCues) seenCues.add(c);
-  const mergedTrophies = new Set([
+  const mergedTrophies = migrateTrophyIds([
     ...(fresh.trophies || []),
     ...(meta.trophies || []),
     ...(Array.isArray(patch.trophies) ? patch.trophies : []),
   ]);
+  const nextUnseenTrophies = migrateTrophyIds(
+    Array.isArray(patch.unseenTrophies)
+      ? patch.unseenTrophies
+      : [...(fresh.unseenTrophies || []), ...(meta.unseenTrophies || [])],
+  );
   const next = {
     ...fresh,
     ...patch,
     trophies: [...mergedTrophies],
+    unseenTrophies: nextUnseenTrophies,
     seenCues: [...mergedSeenCues],
     campaignRunCount: Math.max(fresh.campaignRunCount, Number(patch.campaignRunCount ?? meta.campaignRunCount) || 0),
     bossUnlocked: Boolean(fresh.bossUnlocked || meta.bossUnlocked || patch.bossUnlocked),
@@ -604,6 +640,7 @@ function saveMeta(patch = {}) {
 }
 
 let activeDuelChallenge = null;
+let previewPersonaId = null;
 let mobileShelfExpanded = false;
 let pendingRetroReplaceChoice = null;
 let lastWasMobileViewport = window.innerWidth <= 780;
@@ -626,14 +663,17 @@ function hasTrophy(id) {
 
 function unlockTrophy(id) {
   if (!id || hasTrophy(id)) return false;
-  saveMeta({ trophies: [id] });
+  const nextUnseen = [...new Set([...(meta.unseenTrophies || []), id])];
+  const patch = { trophies: [id], unseenTrophies: nextUnseen };
+  if (id === 'survived_vibecode') patch.goldenBot = true;
+  saveMeta(patch);
   return true;
 }
 
 function isPersonaUnlocked(p) {
   if (!p || p.unlockedByDefault) return true;
   if (p.id === 'matt') return hasTrophy('zen_master') || meta.campaignRunCount > 0;
-  if (p.id === 'lena') return hasTrophy('run_winner') || hasTrophy('daily_streak_3') || runRecord.runsFinished > 0;
+  if (p.id === 'lena') return hasTrophy('run_winner') || runRecord.runsFinished > 0;
   return p.unlockTrophy ? hasTrophy(p.unlockTrophy) : true;
 }
 
@@ -860,6 +900,7 @@ function markStageCleared(stageNum) {
 
 function markStripSeen(stripId) {
   if (!stripId) return;
+  if (isResetGenerationStale()) return;
   seenStrips.add(stripId);
   unlockedStrips.add(stripId);
   const freshSeen = loadStringArray(SEEN_STRIPS_KEY, []);
@@ -872,6 +913,7 @@ function markStripSeen(stripId) {
 
 function unlockStrip(stripId) {
   if (!stripId) return;
+  if (isResetGenerationStale()) return;
   unlockedStrips.add(stripId);
   const freshUnlocked = loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open']);
   for (const id of freshUnlocked) unlockedStrips.add(id);
@@ -891,36 +933,192 @@ function recordPlayedScenarios(list) {
   saveMeta({ recentScenarios: merged.slice(-18) });
 }
 
-// Keep in-memory state synced when another tab updates localStorage (F17 + F18)
+function applyCrossTabResetSync(newGen) {
+  localResetGeneration = newGen;
+  Object.assign(meta, loadMetaFromStorage());
+  Object.assign(runRecord, loadRunRecordFromStorage());
+  Object.assign(dailyHistory, loadDailyHistoryFromStorage());
+  clearedStages.clear();
+  seenCues.clear();
+  activeJitCues = [];
+  seenStrips.clear();
+  unlockedStrips.clear();
+  unlockedStrips.add('strip_act1_open');
+  codexSeen.clear();
+  codexActiveCategory = 'all';
+  if (typeof ui !== 'undefined') {
+    if (ui.codexShowAll) ui.codexShowAll.checked = false;
+    if (ui.toggleHideBadges) ui.toggleHideBadges.checked = false;
+  }
+  activeDuelChallenge = null;
+  pendingRetroReplaceChoice = null;
+  isolatedSession = false;
+  activeSessionId = null;
+  activeSessionRev = 0;
+  staleSession = false;
+  fridayMilestoneRecorded = false;
+  activeModal = null;
+  activeComic = null;
+  activeTour = null;
+  restoreTourMobileShelf();
+  if (typeof ui !== 'undefined') {
+    if (ui.comicOverlay) ui.comicOverlay.hidden = true;
+    if (ui.tourOverlay) ui.tourOverlay.hidden = true;
+  }
+  if (typeof kernel !== 'undefined' && kernel && kernel.S) {
+    const saved = loadSavedCampaign();
+    if (saved) {
+      resetRunUIState(Number(saved.hintsUsed) || 0);
+      levelEntrySnapshot = saved.levelEntrySnapshot;
+      G.restore(saved.state);
+    } else {
+      resetRunUIState(0);
+      const s = initialSeed;
+      const rng = makeRng(s);
+      const next = {
+        _rng: rng.state,
+        seed: s,
+        turn: 0,
+        log: [],
+        ...GAME_RULES.makeCampaignState(s, { rand: () => rng.rand() }, {
+          campaignRunCount: meta.campaignRunCount,
+          recentScenarios: meta.recentScenarios,
+          hideBadgesFromAct1: meta.hideBadgesFromAct1,
+        }),
+      };
+      next._rng = rng.state;
+      G.restore(next);
+      levelEntrySnapshot = G.snapshot();
+    }
+    syncDOM();
+  }
+}
+
+function isResetGenerationStale() {
+  const storageGen = readResetGeneration();
+  if (storageGen > localResetGeneration) {
+    applyCrossTabResetSync(storageGen);
+    return true;
+  }
+  return false;
+}
+
+// Keep in-memory state synced when another tab updates localStorage (F17 + F18 + F2 cross-tab reset fencing)
 window.addEventListener('storage', (e) => {
+  if (e.key === RESET_GEN_KEY) {
+    const storageGen = readResetGeneration();
+    if (storageGen > localResetGeneration) {
+      applyCrossTabResetSync(storageGen);
+    }
+    return;
+  }
+  if (e.key === CAMPAIGN_SAVE_KEY) {
+    if (e.newValue === null) {
+      const storageGen = readResetGeneration();
+      if (storageGen > localResetGeneration) {
+        applyCrossTabResetSync(storageGen);
+      }
+      return;
+    }
+    if (typeof kernel !== 'undefined' && kernel && kernel.S && isMainCampaignState(kernel.S)) {
+      try {
+        const incoming = JSON.parse(e.newValue);
+        const incomingForfeited = Boolean(
+          isPlainObject(incoming)
+          && isSameCampaignIdentity(incoming.state, kernel.S)
+          && (
+            incoming.state.hardcoreQualified === false
+            || (isPlainObject(incoming.levelEntrySnapshot) && incoming.levelEntrySnapshot.hardcoreQualified === false)
+          ),
+        );
+        if (incomingForfeited && kernel.S.hardcoreQualified !== false) {
+          enforceMonotonicCleanRunForfeit(kernel.S, { hardcoreQualified: false });
+          if (levelEntrySnapshot) enforceMonotonicCleanRunForfeit(levelEntrySnapshot, { hardcoreQualified: false });
+          syncDOM();
+        }
+      } catch { /* ignore malformed campaign storage event */ }
+    }
+    return;
+  }
   if (e.key === DAILY_HISTORY_KEY) {
     Object.assign(dailyHistory, loadDailyHistoryFromStorage());
   } else if (e.key === RUN_RECORD_KEY) {
     Object.assign(runRecord, loadRunRecordFromStorage());
   } else if (e.key === CODEX_SEEN_KEY) {
-    for (const id of sanitizeCodexSeen(loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN))) codexSeen.add(id);
+    if (e.newValue === null) {
+      codexSeen.clear();
+    } else {
+      for (const id of sanitizeCodexSeen(loadStringArray(CODEX_SEEN_KEY, DEFAULT_CODEX_SEEN))) codexSeen.add(id);
+    }
     if (activeModal === 'codex') renderCodexModal();
   } else if (e.key === SEEN_STRIPS_KEY) {
-    for (const id of loadStringArray(SEEN_STRIPS_KEY, [])) seenStrips.add(id);
+    if (e.newValue === null) {
+      seenStrips.clear();
+    } else {
+      for (const id of loadStringArray(SEEN_STRIPS_KEY, [])) seenStrips.add(id);
+    }
   } else if (e.key === UNLOCKED_STRIPS_KEY) {
-    for (const id of loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open'])) unlockedStrips.add(id);
+    if (e.newValue === null) {
+      unlockedStrips.clear();
+      unlockedStrips.add('strip_act1_open');
+    } else {
+      for (const id of loadStringArray(UNLOCKED_STRIPS_KEY, ['strip_act1_open'])) unlockedStrips.add(id);
+    }
+    if (activeModal === 'comics' && kernel.S) renderComicsModal(getViewModel(kernel.S, currentLocale));
   } else if (e.key === LANG_STORAGE_KEY && SUPPORTED_LOCALES.includes(e.newValue) && e.newValue !== currentLocale) {
     if (!getExplicitUrlLocale()) {
       switchLocale(e.newValue, { persist: false });
     }
+  } else if (e.key === RUN_SAVE_KEY || e.key === DAILY_SAVE_KEY) {
+    const isMatchingMode = Boolean(
+      kernel.S
+      && !isolatedSession
+      && (
+        (e.key === RUN_SAVE_KEY && kernel.S.run && kernel.S.run.active)
+        || (e.key === DAILY_SAVE_KEY && kernel.S.daily && kernel.S.daily.active)
+      )
+    );
+    if (isMatchingMode && activeSessionRev > 0) {
+      if (!e.newValue) {
+        staleSession = true;
+      } else {
+        try {
+          const incoming = JSON.parse(e.newValue);
+          if (
+            !isPlainObject(incoming)
+            || (incoming.sessionId && activeSessionId && incoming.sessionId !== activeSessionId)
+            || (incoming.sessionId === activeSessionId && (Number(incoming.rev) || 0) > activeSessionRev)
+          ) {
+            staleSession = true;
+          }
+        } catch {
+          staleSession = true;
+        }
+      }
+    }
+  } else if (e.key === null) {
+    if (activeSessionRev > 0) staleSession = true;
   } else if (e.key === META_KEY) {
     const fresh = loadMetaFromStorage();
-    for (const n of fresh.clearedStages) clearedStages.add(n);
-    for (const c of (fresh.seenCues || [])) seenCues.add(c);
-    Object.assign(meta, {
-      ...fresh,
-      campaignRunCount: Math.max(meta.campaignRunCount, fresh.campaignRunCount),
-      bossUnlocked: Boolean(meta.bossUnlocked || fresh.bossUnlocked),
-      bossDefeated: Boolean(meta.bossDefeated || fresh.bossDefeated),
-      trophies: [...new Set([...(meta.trophies || []), ...(fresh.trophies || [])])],
-      seenCues: [...seenCues],
-      clearedStages: [...clearedStages].sort((a, b) => a - b),
-    });
+    if (e.newValue === null) {
+      clearedStages.clear();
+      seenCues.clear();
+      activeJitCues = [];
+      Object.assign(meta, fresh);
+    } else {
+      for (const n of fresh.clearedStages) clearedStages.add(n);
+      for (const c of (fresh.seenCues || [])) seenCues.add(c);
+      Object.assign(meta, {
+        ...fresh,
+        campaignRunCount: Math.max(meta.campaignRunCount, fresh.campaignRunCount),
+        bossUnlocked: Boolean(meta.bossUnlocked || fresh.bossUnlocked),
+        bossDefeated: Boolean(meta.bossDefeated || fresh.bossDefeated),
+        trophies: migrateTrophyIds([...(meta.trophies || []), ...(fresh.trophies || [])]),
+        unseenTrophies: migrateTrophyIds(fresh.unseenTrophies || []),
+        seenCues: [...seenCues],
+        clearedStages: [...clearedStages].sort((a, b) => a - b),
+      });
+    }
     if (kernel.S) syncDOM();
   }
 });
@@ -936,14 +1134,21 @@ let userExplicitLocaleChoice = false;
 let dict = {};
 let activeModal = null; // null | 'pause' | 'guide' | 'levels' | 'comics' | 'debrief' | 'confirm'
 let pendingConfirm = null;
+let isolatedSession = false;
+let activeSessionId = null;
+let activeSessionRev = 0;
+let staleSession = false;
+let fridayMilestoneRecorded = false;
 let lastFocusedEl = null;
 let lastActiveDialogEl = null;
 let levelEntrySnapshot = null;
 let hintData = null; // R14: strictly null unless explicitly requested via button/P!
 let hintsUsed = 0;
 let hintCountedThisTurn = false;
+let directHintCountedThisTurn = false;
 let endWasVisible = false;
 let victoryRecordedForRun = false;
+let lastRunEarnedTrophies = [];
 let mattPokeCount = 0;
 let lastBossExchangeSeq = -1;
 
@@ -1058,6 +1263,7 @@ function isTourSeen() {
 }
 
 function markTourSeen() {
+  if (isResetGenerationStale()) return;
   try {
     localStorage.setItem(TOUR_SEEN_KEY, '1');
   } catch { /* ignore */ }
@@ -1116,6 +1322,7 @@ function getLocaleSwitchButtons() {
     ui.modesLocaleBtn,
     ui.trophiesLocaleBtn,
     ui.overtimeLocaleBtn,
+    ui.guideLocaleBtn,
   ].filter(Boolean);
 }
 
@@ -1197,8 +1404,8 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
   applyStaticI18n();
   disarmResetAll();
   hideCardInfo();
-  if (activeModal === 'confirm' && pendingConfirm && pendingConfirm.textKey && ui.confirmText) {
-    ui.confirmText.textContent = t(pendingConfirm.textKey, pendingConfirm.textParams || {});
+  if (activeModal === 'confirm' && pendingConfirm) {
+    applyConfirmModalCopy(pendingConfirm);
   }
   if (activeTour) {
     const view = kernel.S ? getViewModel(kernel.S, currentLocale) : null;
@@ -1223,19 +1430,14 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
   }
   if (hintData && kernel.S) {
     if (kernel.S.boss && kernel.S.boss.active && hintData.isHijack) {
-      hintData = {
-        actionId: 'boss_guard',
-        speaker: 'matt',
-        emotion: 'boss',
-        isHijack: true,
-        bark: t('boss_whisper_hijack_bark'),
-        text: t('boss_whisper_hijack_text'),
-      };
+      hintData = buildBossHijackHint();
     } else {
-      hintData = requestHint(kernel.S, currentLocale);
+      const targetLevel = hintData.checkShiftBlocked ? 2 : (hintData.level || 1);
+      hintData = requestHint(kernel.S, currentLocale, { level: targetLevel, record: false });
     }
   }
   if (kernel.S) syncDOM();
+  if (activeModal === 'guide') updateGuideScrollHint();
   if (activeTour) positionTourElements();
   if (prevPinnedInfo && !activeModal && !activeComic && !activeTour) {
     if (prevPinnedInfo.actId) {
@@ -1397,6 +1599,7 @@ function renderPortraitInto(container, speaker, emotion = 'calm') {
   if (!container) return;
   const sp = speaker || 'matt';
   const em = emotion || 'calm';
+  container.dataset.speaker = sp;
   const primaryUrl = `assets/characters/${sp}-${em}.webp`;
   const candidates = [em, ...(PORTRAIT_FALLBACK_EMOTIONS[sp] || [])]
     .filter((v, i, arr) => arr.indexOf(v) === i)
@@ -1627,47 +1830,274 @@ function validateAndMigrateSavedState(st) {
   return st;
 }
 
+function buildBossHijackHint() {
+  return {
+    level: 2,
+    actionId: 'boss_guard',
+    speaker: 'matt',
+    emotion: 'boss',
+    isHijack: true,
+    bark: t('boss_whisper_hijack_bark'),
+    text: t('boss_whisper_hijack_text'),
+  };
+}
+
+function enforceMonotonicCleanRunForfeit(target, sourceState = null) {
+  if (!isPlainObject(target)) return target;
+  const forfeited = Boolean(
+    (sourceState && sourceState.hardcoreQualified === false)
+    || target.hardcoreQualified === false,
+  );
+  if (forfeited) {
+    target.hardcoreQualified = false;
+    const prevSettings = isPlainObject(target.settings) ? target.settings : {};
+    target.settings = { ...prevSettings, hideBadgesFromAct1: false };
+  }
+  return target;
+}
+
+function isSameCampaignIdentity(a, b) {
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  return Number(a.seed) === Number(b.seed)
+    && (Number(a.campaignRunCount) || 0) === (Number(b.campaignRunCount) || 0);
+}
+
 function loadSavedCampaign() {
   const data = loadJson(CAMPAIGN_SAVE_KEY, null);
-  if (!isPlainObject(data) || data.version !== 3) return null;
-  const validState = validateAndMigrateSavedState(data.state);
+  if (!isPlainObject(data) || (data.version !== 3 && data.version !== 4)) return null;
+  let migrated = null;
+  try {
+    migrated = GAME_RULES.migrateSavedCampaign(data);
+  } catch {
+    clearSavedCampaign();
+    return null;
+  }
+  if (!migrated) return null;
+  const validState = validateAndMigrateSavedState(migrated.state);
   if (!validState) return null;
-  const validEntry = data.levelEntrySnapshot ? validateAndMigrateSavedState(data.levelEntrySnapshot) : null;
+  const validEntry = migrated.levelEntrySnapshot ? validateAndMigrateSavedState(migrated.levelEntrySnapshot) : null;
+  const entry = validEntry || validState;
+  if (validState.hardcoreQualified === false || entry.hardcoreQualified === false) {
+    enforceMonotonicCleanRunForfeit(validState, { hardcoreQualified: false });
+    enforceMonotonicCleanRunForfeit(entry, { hardcoreQualified: false });
+  }
   return {
-    ...data,
+    ...migrated,
+    version: 4,
     state: validState,
-    levelEntrySnapshot: validEntry || validState,
+    levelEntrySnapshot: entry,
   };
 }
 
 function clearSavedCampaign() {
+  if (isResetGenerationStale()) return;
   try {
     localStorage.removeItem(CAMPAIGN_SAVE_KEY);
   } catch { /* ignore */ }
 }
 
-function persistCampaign() {
-  if (hasSeedParam || !kernel.S || kernel.S.practiceMode || (kernel.S.run && kernel.S.run.active) || (kernel.S.daily && kernel.S.daily.active) || (kernel.S.boss && kernel.S.boss.active)) return;
+function loadActiveMode() {
+  const mode = loadJson(ACTIVE_MODE_KEY, null);
+  return (mode === 'campaign' || mode === 'run' || mode === 'daily') ? mode : null;
+}
+
+function saveActiveMode(mode) {
+  if (isolatedSession || (mode === 'campaign' && campaignAutosaveBlocked)) return;
+  if (mode !== 'campaign' && mode !== 'run' && mode !== 'daily') return;
+  saveJson(ACTIVE_MODE_KEY, mode);
+}
+
+function loadSavedFreeRun() {
+  const data = loadJson(RUN_SAVE_KEY, null);
+  if (!isPlainObject(data) || data.version !== 1) return null;
+  if (!isPlainObject(data.state) || !data.state.run || !data.state.run.active) return null;
+  const validState = validateAndMigrateSavedState(data.state);
+  if (!validState || !validState.run || !validState.run.active) return null;
+  return {
+    ...data,
+    state: validState,
+  };
+}
+
+function clearSavedFreeRun() {
+  try {
+    localStorage.removeItem(RUN_SAVE_KEY);
+  } catch { /* ignore */ }
+}
+
+function generateSessionId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function canMutateSessionKey(key) {
+  if (staleSession) return false;
+  if (activeSessionRev === 0) return true;
+  const stored = loadJson(key, null);
+  if (!isPlainObject(stored)) {
+    staleSession = true;
+    return false;
+  }
+  if (stored.sessionId && activeSessionId && stored.sessionId !== activeSessionId) {
+    staleSession = true;
+    return false;
+  }
+  if (stored.sessionId === activeSessionId && (Number(stored.rev) || 0) > activeSessionRev) {
+    staleSession = true;
+    return false;
+  }
+  return true;
+}
+
+function loadSavedDaily(todayIso = getTodayDateStr()) {
+  const data = loadJson(DAILY_SAVE_KEY, null);
+  if (!isPlainObject(data) || data.version !== 1) return null;
+  const actualToday = getTodayDateStr();
+  const storedDate = typeof data.dateStr === 'string' ? normalizeDailyDate(data.dateStr) : '';
+  if (!storedDate || storedDate !== todayIso) {
+    if (storedDate && storedDate < actualToday) clearSavedDaily();
+    return null;
+  }
+  if (!isPlainObject(data.state) || !data.state.daily || !data.state.daily.active) return null;
+  const stateDate = normalizeDailyDate(data.state.daily.dateStr);
+  if (stateDate !== todayIso) {
+    if (stateDate && stateDate < actualToday) clearSavedDaily();
+    return null;
+  }
+  const validState = validateAndMigrateSavedState(data.state);
+  if (!validState || !validState.daily || !validState.daily.active) return null;
+  return {
+    ...data,
+    state: validState,
+  };
+}
+
+function clearSavedDaily() {
+  try {
+    localStorage.removeItem(DAILY_SAVE_KEY);
+  } catch { /* ignore */ }
+}
+
+function persistActiveState() {
+  if (isResetGenerationStale()) return;
+  if (isolatedSession || !kernel.S || kernel.S.practiceMode || (kernel.S.boss && kernel.S.boss.active)) return;
+  const S = kernel.S;
   const st = G.status();
+  if (S.run && S.run.active) {
+    if (!canMutateSessionKey(RUN_SAVE_KEY)) return;
+    if (st !== 'playing') {
+      clearSavedFreeRun();
+      activeSessionId = null;
+      activeSessionRev = 0;
+      return;
+    }
+    const snapshot = G.snapshot();
+    if (!snapshot) return;
+    if (!activeSessionId) activeSessionId = generateSessionId();
+    const nextRev = activeSessionRev + 1;
+    saveJson(RUN_SAVE_KEY, {
+      version: 1,
+      sessionId: activeSessionId,
+      rev: nextRev,
+      state: snapshot,
+      hintsUsed,
+      fridayMilestoneRecorded,
+      earnedTrophies: lastRunEarnedTrophies.slice(),
+    });
+    activeSessionRev = nextRev;
+    saveActiveMode('run');
+    return;
+  }
+  if (S.daily && S.daily.active) {
+    const today = getTodayDateStr();
+    if (normalizeDailyDate(S.daily.dateStr) !== today) return;
+    if (!canMutateSessionKey(DAILY_SAVE_KEY)) return;
+    if (st !== 'playing') {
+      clearSavedDaily();
+      activeSessionId = null;
+      activeSessionRev = 0;
+      return;
+    }
+    const snapshot = G.snapshot();
+    if (!snapshot) return;
+    if (!activeSessionId) activeSessionId = generateSessionId();
+    const nextRev = activeSessionRev + 1;
+    saveJson(DAILY_SAVE_KEY, {
+      version: 1,
+      sessionId: activeSessionId,
+      rev: nextRev,
+      dateStr: today,
+      state: snapshot,
+      hintsUsed,
+    });
+    activeSessionRev = nextRev;
+    saveActiveMode('daily');
+    return;
+  }
+  if (campaignAutosaveBlocked) return;
   if (st === 'won') {
     clearSavedCampaign();
     return;
   }
+  const storedCampaign = loadJson(CAMPAIGN_SAVE_KEY, null);
+  const storedForfeited = Boolean(
+    isPlainObject(storedCampaign)
+    && isSameCampaignIdentity(storedCampaign.state, kernel.S)
+    && (
+      storedCampaign.state.hardcoreQualified === false
+      || (isPlainObject(storedCampaign.levelEntrySnapshot) && storedCampaign.levelEntrySnapshot.hardcoreQualified === false)
+    ),
+  );
+  if (storedForfeited) {
+    enforceMonotonicCleanRunForfeit(kernel.S, { hardcoreQualified: false });
+  }
+  if (levelEntrySnapshot) {
+    enforceMonotonicCleanRunForfeit(levelEntrySnapshot, kernel.S);
+  }
   const state = st === 'lost' ? levelEntrySnapshot : G.snapshot();
   if (!state) return;
+  enforceMonotonicCleanRunForfeit(state, kernel.S);
   saveJson(CAMPAIGN_SAVE_KEY, {
-    version: 3,
+    version: 4,
     state,
     levelEntrySnapshot: levelEntrySnapshot || state,
     hintsUsed,
   });
+  saveActiveMode('campaign');
 }
 
-function startDailyGrill(dateStr = null, { keepDuel = false } = {}) {
+function persistCampaign() {
+  persistActiveState();
+}
+
+function resetRunUIState(nextHintsUsed = 0) {
+  hintData = null;
+  hintsUsed = nextHintsUsed;
+  victoryRecordedForRun = false;
+  lastRunEarnedTrophies = [];
+}
+
+function isMainCampaignState(S) {
+  return Boolean(
+    S
+    && !S.practiceMode
+    && !(S.run && S.run.active)
+    && !(S.daily && S.daily.active)
+    && !(S.boss && S.boss.active)
+  );
+}
+
+function startDailyGrill(dateStr = null, { keepDuel = false, isolated = false } = {}) {
   const targetDate = dateStr ? normalizeDailyDate(dateStr) : getTodayDateStr();
-  if (!keepDuel && !(activeDuelChallenge && activeDuelChallenge.mode === 'daily' && targetDate === normalizeDailyDate(activeDuelChallenge.date))) {
+  const today = getTodayDateStr();
+  if (!keepDuel) {
     activeDuelChallenge = null;
   }
+  const isArchive = targetDate !== today;
+  isolatedSession = Boolean(isolated || isArchive || activeDuelChallenge);
+  activeSessionId = !isolatedSession ? generateSessionId() : null;
+  activeSessionRev = 0;
+  staleSession = false;
+  fridayMilestoneRecorded = false;
   const info = getDailyInfo(targetDate);
   const rng = makeRng(info.seed);
   const next = {
@@ -1686,16 +2116,20 @@ function startDailyGrill(dateStr = null, { keepDuel = false } = {}) {
   restoreTourMobileShelf();
   ui.comicOverlay.hidden = true;
   ui.tourOverlay.hidden = true;
-  hintData = null;
-  hintsUsed = 0;
-  victoryRecordedForRun = false;
+  resetRunUIState();
   G.restore(next);
   levelEntrySnapshot = G.snapshot();
+  persistActiveState();
   syncDOM();
 }
 
 function startBossFight(customSeed = null) {
   activeDuelChallenge = null;
+  isolatedSession = true;
+  activeSessionId = null;
+  activeSessionRev = 0;
+  staleSession = false;
+  fridayMilestoneRecorded = false;
   const s = ((customSeed ?? generateFreshRunSeed()) >>> 0) || 42;
   const rng = makeRng(s);
   const next = {
@@ -1720,9 +2154,7 @@ function startBossFight(customSeed = null) {
   restoreTourMobileShelf();
   ui.comicOverlay.hidden = true;
   ui.tourOverlay.hidden = true;
-  hintData = null;
-  hintsUsed = 0;
-  victoryRecordedForRun = false;
+  resetRunUIState();
   const alreadySeenBossIntro = seenStrips.has('strip_boss_matt_intro');
   const shouldShowBossIntro = Boolean(!fastMode && !alreadySeenBossIntro);
   if (fastMode && !alreadySeenBossIntro) {
@@ -1764,7 +2196,7 @@ function generateFreshRunSeed() {
   return (((Date.now() & 0xfffff) ^ Math.floor(Math.random() * 0xfffff)) >>> 0) || 101;
 }
 
-function startFreeRun(customSeed = null, personaId = null, { allowDuelPersona = false, keepDuel = false } = {}) {
+function startFreeRun(customSeed = null, personaId = null, { allowDuelPersona = false, keepDuel = false, isolated = false } = {}) {
   const chosenPersona = personaId || meta.selectedPersona || 'default';
   const personaObj = PERSONAS.find((p) => p.id === chosenPersona);
   const unlocked = Boolean(personaObj && isPersonaUnlocked(personaObj));
@@ -1776,6 +2208,11 @@ function startFreeRun(customSeed = null, personaId = null, { allowDuelPersona = 
   if (!keepDuel && !(activeDuelChallenge && activeDuelChallenge.mode === 'run' && Number(s) === Number(activeDuelChallenge.seed) && finalPersonaId === (activeDuelChallenge.personaId || 'default'))) {
     activeDuelChallenge = null;
   }
+  isolatedSession = Boolean(isolated || activeDuelChallenge);
+  activeSessionId = !isolatedSession ? generateSessionId() : null;
+  activeSessionRev = 0;
+  staleSession = false;
+  fridayMilestoneRecorded = false;
   const rng = makeRng(s);
   const next = {
     _rng: rng.state,
@@ -1794,17 +2231,22 @@ function startFreeRun(customSeed = null, personaId = null, { allowDuelPersona = 
   restoreTourMobileShelf();
   ui.comicOverlay.hidden = true;
   ui.tourOverlay.hidden = true;
-  hintData = null;
-  hintsUsed = 0;
-  victoryRecordedForRun = false;
+  resetRunUIState();
   G.restore(next);
   levelEntrySnapshot = G.snapshot();
+  persistActiveState();
   syncDOM();
 }
 
-function startFreshCampaign(seed, { incrementRun = false } = {}) {
+function startFreshCampaign(seed, { incrementRun = false, skipRecordPlayed = false, allowAutosave = true } = {}) {
+  if (allowAutosave) campaignAutosaveBlocked = false;
   activeDuelChallenge = null;
-  if (kernel.S && Array.isArray(kernel.S.playedScenarios)) {
+  isolatedSession = false;
+  activeSessionId = null;
+  activeSessionRev = 0;
+  staleSession = false;
+  fridayMilestoneRecorded = false;
+  if (!skipRecordPlayed && kernel.S && Array.isArray(kernel.S.playedScenarios)) {
     recordPlayedScenarios(kernel.S.playedScenarios);
   }
   if (incrementRun) {
@@ -1813,9 +2255,7 @@ function startFreshCampaign(seed, { incrementRun = false } = {}) {
   clearSavedCampaign();
   activeModal = null;
   activeComic = null;
-  hintData = null;
-  hintsUsed = 0;
-  victoryRecordedForRun = false;
+  resetRunUIState();
 
   const s = (seed >>> 0) || 1;
   const rng = makeRng(s);
@@ -1841,16 +2281,35 @@ function resumeSavedCampaign() {
   const saved = loadSavedCampaign();
   if (!saved) return false;
   try {
+    campaignAutosaveBlocked = false;
     activeDuelChallenge = null;
+    isolatedSession = false;
+    activeSessionId = null;
+    activeSessionRev = 0;
+    staleSession = false;
+    fridayMilestoneRecorded = false;
     activeModal = null;
     activeComic = null;
-    hintData = null;
-    hintsUsed = Number(saved.hintsUsed) || 0;
-    victoryRecordedForRun = false;
+    resetRunUIState(Number(saved.hintsUsed) || 0);
     levelEntrySnapshot = isPlainObject(saved.levelEntrySnapshot) ? saved.levelEntrySnapshot : saved.state;
+    enforceMonotonicCleanRunForfeit(levelEntrySnapshot, saved.state);
+    enforceMonotonicCleanRunForfeit(saved.state, levelEntrySnapshot);
     G.restore(saved.state);
-    setSettings(kernel.S, { hideBadgesFromAct1: Boolean(meta.hideBadgesFromAct1) });
+    saveActiveMode('campaign');
     syncDOM();
+    if (
+      isMainCampaignState(kernel.S)
+      && kernel.S.mission && kernel.S.mission.num === 1
+      && kernel.S.turn === 0
+    ) {
+      maybeOpenStripForCurrentState();
+      if (!activeComic && seenStrips.has('strip_act1_open')) {
+        const view = getViewModel(kernel.S, currentLocale);
+        if (shouldAutoStartSpotlightTour('strip_act1_open', false, false, view)) {
+          startSpotlightTour();
+        }
+      }
+    }
     return true;
   } catch {
     clearSavedCampaign();
@@ -1858,8 +2317,60 @@ function resumeSavedCampaign() {
   }
 }
 
+function restoreSavedSession(saved, mode, clearFn) {
+  if (!saved) return false;
+  try {
+    activeDuelChallenge = null;
+    isolatedSession = false;
+    const hasStoredSessionId = typeof saved.sessionId === 'string' && saved.sessionId.length > 0;
+    activeSessionId = hasStoredSessionId ? saved.sessionId : generateSessionId();
+    activeSessionRev = hasStoredSessionId ? Math.max(1, Number(saved.rev) || 1) : 0;
+    staleSession = false;
+    fridayMilestoneRecorded = mode === 'run' ? Boolean(saved.fridayMilestoneRecorded) : false;
+    activeModal = null;
+    activeComic = null;
+    activeTour = null;
+    restoreTourMobileShelf();
+    ui.comicOverlay.hidden = true;
+    ui.tourOverlay.hidden = true;
+    resetRunUIState(Number(saved.hintsUsed) || 0);
+    G.restore(saved.state);
+    if (mode === 'run') {
+      lastRunEarnedTrophies = migrateTrophyIds(sanitizeStringArray(saved.earnedTrophies));
+    }
+    levelEntrySnapshot = G.snapshot();
+    saveActiveMode(mode);
+    syncDOM();
+    return true;
+  } catch {
+    clearFn();
+    return false;
+  }
+}
+
+function resumeSavedFreeRun() {
+  return restoreSavedSession(loadSavedFreeRun(), 'run', clearSavedFreeRun);
+}
+
+function resumeSavedDaily(todayIso = getTodayDateStr()) {
+  return restoreSavedSession(loadSavedDaily(todayIso), 'daily', clearSavedDaily);
+}
+
+function resumeLastActiveMode() {
+  const lastMode = loadActiveMode();
+  if (lastMode === 'run' && resumeSavedFreeRun()) return true;
+  if (lastMode === 'daily' && resumeSavedDaily()) return true;
+  if (resumeSavedCampaign()) return true;
+  return false;
+}
+
 function jumpToStage(stageIndex, customSeed = null) {
   activeDuelChallenge = null;
+  isolatedSession = true;
+  activeSessionId = null;
+  activeSessionRev = 0;
+  staleSession = false;
+  fridayMilestoneRecorded = false;
   const idx = Math.max(0, Math.min(STAGE_SLOTS.length - 1, stageIndex));
   const s = ((customSeed ?? (kernel.S ? kernel.S.seed : initialSeed)) >>> 0) || 1;
   const rng = makeRng(s);
@@ -1877,34 +2388,96 @@ function jumpToStage(stageIndex, customSeed = null) {
   next._rng = rng.state;
   activeModal = null;
   activeComic = null;
-  hintData = null;
-  hintsUsed = 0;
-  victoryRecordedForRun = false;
+  resetRunUIState();
   G.restore(next);
   levelEntrySnapshot = G.snapshot();
 }
 
-function campaignProgressStage() {
+function hasCampaignProgressState(S) {
+  if (!isMainCampaignState(S)) return false;
+  if (GAME_RULES.status(S) === 'won') return false;
+  return Boolean(
+    (S.mission && S.mission.num > 1)
+    || (Number(S.stagesCleared) || 0) > 0
+    || (Number(S.turn) || 0) > 0,
+  );
+}
+
+function getCampaignProtectionInfo() {
   const saved = loadSavedCampaign();
-  const savedNum = saved ? saved.state.mission.num : 0;
+  const savedHasProgress = Boolean(saved && hasCampaignProgressState(saved.state));
+  const savedNum = savedHasProgress ? saved.state.mission.num : 0;
   const S = kernel.S;
-  const liveNum = S && !S.practiceMode && G.status() !== 'won' ? S.mission.num : 0;
-  return Math.max(savedNum, liveNum);
+  const liveHasProgress = Boolean(S && isMainCampaignState(S) && G.status() !== 'won' && hasCampaignProgressState(S));
+  const liveNum = liveHasProgress ? S.mission.num : 0;
+  return {
+    hasProgress: savedHasProgress || liveHasProgress,
+    stageNum: Math.max(savedNum, liveNum),
+  };
+}
+
+function applyConfirmModalCopy(pending) {
+  if (!pending) return;
+  if (ui.confirmTitle) ui.confirmTitle.textContent = t(pending.titleKey || 'confirmTitle', pending.titleParams || {});
+  if (ui.confirmText) ui.confirmText.textContent = t(pending.textKey || 'confirmNewCampaign', pending.textParams || {});
+  if (ui.confirmYes) ui.confirmYes.textContent = t(pending.yesKey || 'confirmYes');
+  if (ui.confirmNo) ui.confirmNo.textContent = t(pending.noKey || 'confirmNo');
+}
+
+function syncConfirmModalText() {
+  applyConfirmModalCopy(pendingConfirm);
+}
+
+function openConfirmModal({ titleKey, titleParams = {}, textKey, textParams = {}, yesKey = 'confirmYes', noKey = 'confirmNo', run }) {
+  pendingConfirm = { titleKey, titleParams, textKey, textParams, yesKey, noKey, run };
+  applyConfirmModalCopy(pendingConfirm);
+  setModal('confirm');
+}
+
+function hasUnsavedIsolatedProgress() {
+  const S = kernel.S;
+  if (!isolatedSession || !S || G.status() !== 'playing') return false;
+  const isDuelOrArchive = Boolean(
+    activeDuelChallenge
+    || (S.daily && S.daily.active && normalizeDailyDate(S.daily.dateStr) !== getTodayDateStr())
+  );
+  if (!isDuelOrArchive) return false;
+  return Boolean(
+    S.turn > 0
+    || S.stagesCleared > 0
+    || (S.run && S.run.active && (S.run.phase !== 'map' || (Array.isArray(S.run.completedNodes) && S.run.completedNodes.length > 0)))
+  );
+}
+
+function guardIsolatedLeave(action) {
+  if (!hasUnsavedIsolatedProgress()) {
+    action();
+    return;
+  }
+  openConfirmModal({
+    titleKey: 'confirmLeaveIsolatedTitle',
+    textKey: 'confirmLeaveIsolated',
+    yesKey: 'confirmLeaveYes',
+    noKey: 'confirmStay',
+    run: action,
+  });
 }
 
 function requestFreshCampaign(seed, opts = {}) {
-  const num = campaignProgressStage();
-  if (num <= 1 || G.status() === 'won') {
+  const { hasProgress, stageNum } = getCampaignProtectionInfo();
+  const isCampaignWon = Boolean(G.status() === 'won' && isMainCampaignState(kernel.S));
+  if (!hasProgress || isCampaignWon) {
     startFreshCampaign(seed, opts);
     return;
   }
-  pendingConfirm = {
-    run: () => startFreshCampaign(seed, opts),
+  openConfirmModal({
+    titleKey: 'confirmTitle',
     textKey: 'confirmNewCampaign',
-    textParams: { n: num },
-  };
-  ui.confirmText.textContent = t('confirmNewCampaign', { n: num });
-  setModal('confirm');
+    textParams: { n: stageNum },
+    yesKey: 'confirmYes',
+    noKey: 'confirmNo',
+    run: () => startFreshCampaign(seed, opts),
+  });
 }
 
 // =========================================================
@@ -2580,7 +3153,8 @@ function isInfoToggleTrigger(el) {
 
 function positionCardInfo(anchor) {
   const r = anchor.getBoundingClientRect();
-  const realW = Math.min(320, ui.cardInfo.offsetWidth || 300, window.innerWidth - 16);
+  const maxW = ui.cardInfo.classList.contains('is-file-preview') ? 390 : 320;
+  const realW = Math.min(maxW, ui.cardInfo.offsetWidth || (maxW - 20), window.innerWidth - 16);
   const realH = ui.cardInfo.offsetHeight || 100;
   let left = r.left + r.width / 2 - realW / 2;
   left = Math.max(8, Math.min(window.innerWidth - realW - 8, left));
@@ -2591,9 +3165,10 @@ function positionCardInfo(anchor) {
   ui.cardInfo.style.top = `${Math.round(top)}px`;
 }
 
-function openCardInfoPopover(html, anchor, { pin = false, actId = null, anchorMeta = null } = {}) {
+function openCardInfoPopover(html, anchor, { pin = false, actId = null, anchorMeta = null, filePreview = false } = {}) {
   if (!anchor || !ui.cardInfo) return;
   ui.cardInfo.innerHTML = html;
+  ui.cardInfo.classList.toggle('is-file-preview', Boolean(filePreview));
 
   if (isInfoToggleTrigger(infoOwner)) {
     infoOwner.setAttribute('aria-expanded', 'false');
@@ -2631,14 +3206,24 @@ function buildShelfTrackDisclosurePayload(stp) {
   };
 }
 
-function showCustomInfo({ title, badge = '', rows = [] }, anchor, { pin = false, anchorMeta = null } = {}) {
+function buildShelfItemDisclosurePayload(item) {
+  return {
+    title: item.code,
+    badge: item.label || '',
+    rows: item.role ? [{ text: item.role }] : [],
+    snippet: item.preview || '',
+  };
+}
+
+function showCustomInfo({ title, badge = '', rows = [], snippet = '' }, anchor, { pin = false, anchorMeta = null } = {}) {
   if (!anchor || !ui.cardInfo) return;
   const headHtml = `<div class="ci-head"><span class="ci-cmd">${escapeHtml(title)}</span>${badge ? `<span class="ci-ru">${escapeHtml(badge)}</span>` : ''}</div>`;
   const rowsHtml = (rows || [])
     .filter((row) => row && row.text)
     .map((row) => `<div class="ci-row">${row.label ? `<b>${escapeHtml(row.label)}</b> ` : ''}${escapeHtml(row.text)}</div>`)
     .join('');
-  openCardInfoPopover(headHtml + rowsHtml, anchor, { pin, actId: null, anchorMeta });
+  const snippetHtml = snippet ? `<pre class="ci-snippet">${escapeHtml(snippet)}</pre>` : '';
+  openCardInfoPopover(headHtml + rowsHtml + snippetHtml, anchor, { pin, actId: null, anchorMeta, filePreview: Boolean(snippet) });
 }
 
 function toggleCustomInfo(payload, anchor, anchorMeta) {
@@ -2712,6 +3297,15 @@ function resolveCustomDisclosureFromMeta(metaObj, view) {
     return {
       anchor,
       payload: buildShelfTrackDisclosurePayload(stp),
+    };
+  }
+  if (metaObj.type === 'shelf-item') {
+    const item = (view.shelf || []).find((s) => s.id === metaObj.id);
+    const anchor = ui.shelfItems && ui.shelfItems.querySelector(`.shelf-card[data-shelf-id="${CSS.escape(metaObj.id)}"]`);
+    if (!item || !anchor) return null;
+    return {
+      anchor,
+      payload: buildShelfItemDisclosurePayload(item),
     };
   }
   return null;
@@ -2788,13 +3382,35 @@ function showStackHoverPreview(actId) {
     return;
   }
   const addK = GAME_RULES.tokenCost(S, actId);
+  const curK = S.contextK || 0;
+  const smartMax = S.smartZoneLimit || 100;
+
+  if (actId === 'subagent') {
+    const noisyBlocks = (S.stack || []).filter((b) => b.noise && !b.jargon);
+    const heaviestNoise = noisyBlocks.reduce((best, b) => (!best || b.tokensK > best.tokensK ? b : best), null);
+    const removedK = heaviestNoise && heaviestNoise.tokensK >= 18 ? heaviestNoise.tokensK : 0;
+    const nextK = Math.max(0, Math.min(172, curK - removedK + addK));
+    if (nextK === curK) {
+      ui.stackZonePreview.hidden = true;
+      return;
+    }
+    const loK = Math.min(curK, nextK);
+    const hiK = Math.max(curK, nextK);
+    const leftPct = Math.min(100, (loK / 172) * 100);
+    const widthPct = Math.max(1.5, ((hiK - loK) / 172) * 100);
+    ui.stackZonePreview.style.left = `${leftPct.toFixed(2)}%`;
+    ui.stackZonePreview.style.width = `${widthPct.toFixed(2)}%`;
+    // Subagent cannot trigger Tactical Tornado, so never paint preview in 'dumb' zone
+    ui.stackZonePreview.dataset.zone = nextK > smartMax ? 'risk' : 'smart';
+    ui.stackZonePreview.hidden = false;
+    return;
+  }
+
   if (!addK || addK <= 0) {
     ui.stackZonePreview.hidden = true;
     return;
   }
-  const curK = S.contextK || 0;
   const nextK = Math.min(172, curK + addK);
-  const smartMax = S.smartZoneLimit || 100;
   const leftPct = Math.min(100, (curK / 172) * 100);
   const widthPct = Math.max(1.5, ((nextK - curK) / 172) * 100);
   ui.stackZonePreview.style.left = `${leftPct.toFixed(2)}%`;
@@ -2849,7 +3465,55 @@ function maybeShowMobileToast(view) {
   mobileToastTimer = setTimeout(() => { ui.mobileToast.hidden = true; }, 3600);
 }
 
+function showTrophyToast(trophyId) {
+  if (!ui.mobileToast || !trophyId) return;
+  const tr = TROPHIES.find((item) => item.id === trophyId);
+  const icon = tr ? tr.icon : '🏆';
+  const title = t(`trophy_${trophyId}_title`);
+  const reward = t(`trophy_${trophyId}_reward`);
+  ui.mobileToast.dataset.tone = 'trophy';
+  ui.mobileToast.innerHTML =
+    `<div class="mtoast-head">`
+    + `<span class="mtoast-stamp">${escapeHtml(t('trophyToastStamp'))}</span>`
+    + `<span class="mtoast-stats">${icon} ${escapeHtml(title)}</span>`
+    + `</div>`
+    + `<p class="mtoast-text">${escapeHtml(reward)}</p>`;
+  ui.mobileToast.hidden = false;
+  clearTimeout(mobileToastTimer);
+  mobileToastTimer = setTimeout(() => { ui.mobileToast.hidden = true; }, 3800);
+}
+
+function awardDuelChallengerWithToast() {
+  if (staleSession || isResetGenerationStale()) return false;
+  if (!unlockTrophy('duel_challenger')) return false;
+  if (!lastRunEarnedTrophies.includes('duel_challenger')) {
+    lastRunEarnedTrophies.push('duel_challenger');
+  }
+  showTrophyToast('duel_challenger');
+  syncDOM();
+  return true;
+}
+
+function syncMilestoneRecords(view) {
+  if (staleSession || isResetGenerationStale()) return false;
+  if (!view || !view.run || !view.run.active || !view.run.victoryLocked || fridayMilestoneRecorded) {
+    return false;
+  }
+  fridayMilestoneRecorded = true;
+  if (unlockTrophy('run_winner')) {
+    if (!lastRunEarnedTrophies.includes('run_winner')) {
+      lastRunEarnedTrophies.push('run_winner');
+    }
+    showTrophyToast('run_winner');
+    syncUnseenTrophiesUI();
+  }
+  const clearedDays = Math.max(5, Number(view.run.daysCleared) || 0, (view.run.completedNodes || []).length);
+  updateRunRecord(view.run, true, { countRunFinish: true, minDays: clearedDays });
+  return true;
+}
+
 function syncOutcomeRecords(view) {
+  if (staleSession || isResetGenerationStale()) return;
   if (!view || (view.status !== 'won' && view.status !== 'lost')) return;
   if (victoryRecordedForRun) return;
   victoryRecordedForRun = true;
@@ -2864,7 +3528,10 @@ function syncOutcomeRecords(view) {
   } else if (isDaily) {
     recordDailyOutcome(view.daily, view.status === 'won', view.resources.repoHealth);
   } else if (isRun) {
-    updateRunRecord(view.run, view.status === 'won');
+    const runCleared = view.status === 'won' || Boolean(view.run && view.run.victoryLocked);
+    const shouldCountFinish = runCleared && !fridayMilestoneRecorded;
+    if (runCleared) fridayMilestoneRecorded = true;
+    updateRunRecord(view.run, runCleared, { countRunFinish: shouldCountFinish });
   } else if (view.status === 'won') {
     markStageCleared(view.campaign.stageNum);
     if (!view.campaign.practiceMode) {
@@ -2882,14 +3549,22 @@ function syncOutcomeRecords(view) {
       });
     }
   }
+  refreshDailyStreakForToday();
   const earnedTrophies = evaluateOutcomeTrophies(view, {
     dailyWins: dailyHistory.wins,
     dailyStreak: dailyHistory.streak,
   });
-  for (const id of earnedTrophies) unlockTrophy(id);
+  const newlyEarned = [];
+  for (const id of earnedTrophies) {
+    if (unlockTrophy(id)) newlyEarned.push(id);
+  }
+  for (const id of newlyEarned) {
+    if (!lastRunEarnedTrophies.includes(id)) lastRunEarnedTrophies.push(id);
+  }
 }
 
 function recordCodexFromStep(S, actId = '') {
+  if (staleSession || isResetGenerationStale()) return;
   if (!S || !actId) return;
   const unlocked = collectCodexUnlocks(S, actId);
   if (unlocked.length > 0) markCodexSeen(unlocked);
@@ -2915,6 +3590,7 @@ function selectRetroCard(actId, shelfFull) {
 
 function stepAction(actIdOrObj, extra = null) {
   if (activeModal !== null || activeComic !== null || activeTour !== null || G.status() !== 'playing') return;
+  if (isResetGenerationStale()) return;
   const actId = typeof actIdOrObj === 'string' ? actIdOrObj : (actIdOrObj && actIdOrObj.id);
   if (!actId) return;
   suppressHoverUntilMove = true;
@@ -2937,6 +3613,7 @@ function stepAction(actIdOrObj, extra = null) {
 
   hintData = null;
   hintCountedThisTurn = false;
+  directHintCountedThisTurn = false;
 
   const S = kernel.S;
   const view = getViewModel(S, currentLocale);
@@ -2984,6 +3661,7 @@ function stepAction(actIdOrObj, extra = null) {
     levelEntrySnapshot = G.snapshot();
     hintsUsed = 0;
   }
+  syncMilestoneRecords(view);
   syncOutcomeRecords(view);
 
   persistCampaign();
@@ -3046,11 +3724,15 @@ function renderDebriefInto(container, S, { useFullRunLog = false } = {}) {
     li.className = 'db-bad';
     const cmd = e.actionCmd || (SKILLS[e.action] ? SKILLS[e.action].cmd : e.action);
     const recCmd = e.recCmd || (e.rec && SKILLS[e.rec] ? SKILLS[e.rec].cmd : e.rec);
+    const consequenceHtml = e.consequence
+      ? `<div class="db-consequence">${escapeHtml(e.consequence)}</div>`
+      : '';
     li.innerHTML =
       `<span class="db-mark">✗</span>`
       + `<div><span class="db-cmd">${escapeHtml(cmd)}</span>`
       + (recCmd ? ` · <span class="db-better">${escapeHtml(t('debriefBetter'))} ${escapeHtml(recCmd)}</span>` : '')
       + (e.rolledBack ? ` <span class="db-undone">(${escapeHtml(t('debriefUndone'))})</span>` : '')
+      + consequenceHtml
       + `</div>`;
     ul.appendChild(li);
   }
@@ -3087,6 +3769,8 @@ function getActiveDialogEl() {
   }
   if (!ui.end.hidden) return ui.end;
   if (!ui.reviewChoiceModal.hidden) return ui.reviewChoiceModal;
+  if (ui.glossaryChoiceModal && !ui.glossaryChoiceModal.hidden) return ui.glossaryChoiceModal;
+  if (ui.wayfinderChoiceModal && !ui.wayfinderChoiceModal.hidden) return ui.wayfinderChoiceModal;
   if (!ui.overtimeModal.hidden) return ui.overtimeModal;
   return null;
 }
@@ -3105,6 +3789,8 @@ function syncDialogFocusAndInert() {
     ui.tourOverlay,
     ui.comicOverlay,
     ui.reviewChoiceModal,
+    ui.glossaryChoiceModal,
+    ui.wayfinderChoiceModal,
     ui.overtimeModal,
     ui.end,
     ui.menu,
@@ -3155,19 +3841,29 @@ function setModal(next) {
   const prev = activeModal;
   if (prev === next) return;
   if (prev === 'pause') disarmResetAll();
+  if (prev === 'modes' || next === 'modes') previewPersonaId = null;
+  if (prev === 'confirm') pendingConfirm = null;
   hideCardInfo();
   hideMobileToast();
   if (!prev && next && document.activeElement instanceof HTMLElement) {
     lastFocusedEl = document.activeElement;
   }
   activeModal = next;
+  if (next === 'trophies' && Array.isArray(meta.unseenTrophies) && meta.unseenTrophies.length > 0) {
+    saveMeta({ unseenTrophies: [] });
+  }
   syncDOM();
   if (activeModal === 'guide') updateGuideScrollHint();
 }
 
 function renderLevelsModal(view) {
   const saved = loadSavedCampaign();
-  const canResume = Boolean(saved && (view.campaign.practiceMode || view.status !== 'playing'));
+  const inOtherMode = Boolean(
+    (view.run && view.run.active)
+    || (view.daily && view.daily.active)
+    || (view.boss && view.boss.active)
+  );
+  const canResume = Boolean(saved && (view.campaign.practiceMode || inOtherMode || view.status !== 'playing'));
   ui.resumeCampaignBtn.hidden = !canResume;
   if (canResume) {
     ui.resumeCampaignBtn.textContent = t('resumeCampaignBtn', { n: saved.state.mission.num });
@@ -3183,7 +3879,7 @@ function renderLevelsModal(view) {
 
     const slots = STAGE_SLOTS.filter((s) => s.act === act.act);
     for (const slot of slots) {
-      const isCurrent = slot.num === view.campaign.stageNum;
+      const isCurrent = !inOtherMode && slot.num === view.campaign.stageNum;
       const isCleared = clearedStages.has(slot.num);
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -3208,7 +3904,9 @@ function renderLevelsModal(view) {
         + `<span class="lvl-badge">${escapeHtml(badgeText)}</span>`;
       btn.addEventListener('click', () => {
         soundEngine.playClick();
-        jumpToStage(slot.num - 1, (kernel.S ? kernel.S.seed : initialSeed) + slot.num);
+        guardIsolatedLeave(() => {
+          jumpToStage(slot.num - 1, (kernel.S ? kernel.S.seed : initialSeed) + slot.num);
+        });
       });
       ui.levelsGrid.appendChild(btn);
     }
@@ -3284,14 +3982,57 @@ function renderComicsModal(view) {
   }
 }
 
-function renderModesModal(view) {
+function openDailyArchiveInModes() {
+  setModal('modes');
+  requestAnimationFrame(() => {
+    const archiveEl = document.getElementById('modes-daily-archive');
+    if (archiveEl) {
+      archiveEl.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      const firstChip = archiveEl.querySelector('.archive-day-btn');
+      if (firstChip && typeof firstChip.focus === 'function') firstChip.focus();
+    }
+  });
+}
+
+function renderModesModal(view, { focusPersonaId = null } = {}) {
+  refreshDailyStreakForToday();
   const today = getTodayDateStr();
   const dailyInfo = getDailyInfo(today, currentLocale);
   const inDaily = Boolean(view.daily && view.daily.active);
   const inRun = Boolean(view.run && view.run.active);
   const inBoss = Boolean(view.boss && view.boss.active);
-  const inCampaign = !inDaily && !inRun && !inBoss;
+  const inCampaign = !inDaily && !inRun && !inBoss && !view.campaign.practiceMode;
   const saved = loadSavedCampaign();
+  const savedRun = loadSavedFreeRun();
+  const savedDaily = loadSavedDaily(today);
+  const isPlaying = G.status() === 'playing';
+  const inPersonalRun = Boolean(inRun && !isolatedSession && isPlaying);
+  const inPersonalDaily = Boolean(
+    inDaily
+    && !isolatedSession
+    && isPlaying
+    && kernel.S
+    && kernel.S.daily
+    && normalizeDailyDate(kernel.S.daily.dateStr) === today
+  );
+
+  const runStateRef = inPersonalRun ? kernel.S : (savedRun ? savedRun.state : null);
+  const hasActiveOrSavedRun = Boolean(runStateRef);
+  const runDayNum = runStateRef && runStateRef.run ? (runStateRef.run.day || 1) : 1;
+  const runHasProgress = Boolean(
+    runStateRef
+    && (
+      runStateRef.turn > 0
+      || runStateRef.stagesCleared > 0
+      || runDayNum > 1
+      || (runStateRef.run && (runStateRef.run.phase !== 'map' || (Array.isArray(runStateRef.run.completedNodes) && runStateRef.run.completedNodes.length > 0)))
+    )
+  );
+
+  const dailyStateRef = inPersonalDaily ? kernel.S : (savedDaily ? savedDaily.state : null);
+  const hasActiveOrSavedDaily = Boolean(dailyStateRef);
+  const dailyStageNum = dailyStateRef ? Math.min((dailyStateRef.stage || 0) + 1, dailyStateRef.totalStages || 2) : 1;
+  const dailyHasProgress = Boolean(dailyStateRef && (dailyStateRef.turn > 0 || dailyStateRef.stagesCleared > 0));
 
   ui.modesGrid.innerHTML = '';
 
@@ -3307,10 +4048,14 @@ function renderModesModal(view) {
         : t('modesCampaignMetaCleared', { n: clearedStages.size }),
       btnText: saved && !inCampaign ? t('resumeCampaignBtn', { n: saved.state.mission.num }) : t('modesPlayCampaign'),
       onClick: () => {
-        setModal(null);
-        if (!inCampaign) {
-          if (!resumeSavedCampaign()) startFreshCampaign(initialSeed);
+        if (inCampaign && !isolatedSession) {
+          setModal(null);
+          return;
         }
+        guardIsolatedLeave(() => {
+          setModal(null);
+          if (!resumeSavedCampaign()) startFreshCampaign(initialSeed);
+        });
       },
     },
     {
@@ -3322,8 +4067,40 @@ function renderModesModal(view) {
       meta: runRecord.bestDays > 0
         ? t('modesRunMetaRecord', { days: formatUnit(currentLocale, 'day', runRecord.bestDays), seed: runRecord.bestSeed })
         : t('modesRunMetaDefault'),
-      btnText: t('modesPlayRun'),
-      onClick: () => startFreeRun(),
+      btnText: hasActiveOrSavedRun ? t('modesContinueRun', { n: runDayNum }) : t('modesPlayRun'),
+      btnAction: hasActiveOrSavedRun ? 'continue-run' : 'start-run',
+      onClick: () => {
+        if (hasActiveOrSavedRun) {
+          if (inPersonalRun) {
+            setModal(null);
+            return;
+          }
+          guardIsolatedLeave(() => {
+            setModal(null);
+            if (!resumeSavedFreeRun()) startFreeRun();
+          });
+          return;
+        }
+        guardIsolatedLeave(() => startFreeRun());
+      },
+      secondaryBtn: hasActiveOrSavedRun ? {
+        text: t('modesStartNewBtn'),
+        action: 'new-run',
+        onClick: () => {
+          if (runHasProgress) {
+            openConfirmModal({
+              titleKey: 'confirmRunTitle',
+              textKey: 'confirmNewRun',
+              textParams: { n: runDayNum },
+              yesKey: 'confirmYes',
+              noKey: 'confirmStay',
+              run: () => startFreeRun(),
+            });
+            return;
+          }
+          guardIsolatedLeave(() => startFreeRun());
+        },
+      } : null,
     },
     {
       cls: 'mode-daily',
@@ -3334,8 +4111,76 @@ function renderModesModal(view) {
       meta: dailyHistory.streak > 0
         ? `${t('modesDailyMetaMod', { mod: dailyInfo.modifier.title })} · ${t('modesDailyMetaStreak', { days: formatUnit(currentLocale, 'day', dailyHistory.streak), wins: dailyHistory.wins })}`
         : t('modesDailyMetaMod', { mod: dailyInfo.modifier.title }),
-      btnText: t('modesPlayDaily'),
-      onClick: () => startDailyGrill(today),
+      btnText: hasActiveOrSavedDaily ? t('modesContinueDaily', { n: dailyStageNum }) : t('modesPlayDaily'),
+      btnAction: hasActiveOrSavedDaily ? 'continue-daily' : 'start-daily',
+      onClick: () => {
+        const liveToday = getTodayDateStr();
+        if (liveToday !== today) {
+          renderModesModal(getViewModel(kernel.S, currentLocale));
+          return;
+        }
+        if (hasActiveOrSavedDaily) {
+          if (inPersonalDaily) {
+            setModal(null);
+            return;
+          }
+          guardIsolatedLeave(() => {
+            const confirmToday = getTodayDateStr();
+            if (confirmToday !== today) {
+              setModal('modes');
+              return;
+            }
+            setModal(null);
+            if (!resumeSavedDaily(confirmToday)) startDailyGrill(confirmToday);
+          });
+          return;
+        }
+        guardIsolatedLeave(() => {
+          const confirmToday = getTodayDateStr();
+          if (confirmToday !== today) {
+            setModal('modes');
+            return;
+          }
+          startDailyGrill(confirmToday);
+        });
+      },
+      secondaryBtn: hasActiveOrSavedDaily ? {
+        text: t('modesStartNewBtn'),
+        action: 'new-daily',
+        onClick: () => {
+          const liveToday = getTodayDateStr();
+          if (liveToday !== today) {
+            renderModesModal(getViewModel(kernel.S, currentLocale));
+            return;
+          }
+          if (dailyHasProgress) {
+            openConfirmModal({
+              titleKey: 'confirmDailyTitle',
+              textKey: 'confirmNewDaily',
+              textParams: { n: dailyStageNum },
+              yesKey: 'confirmYes',
+              noKey: 'confirmStay',
+              run: () => {
+                const confirmToday = getTodayDateStr();
+                if (confirmToday !== today) {
+                  setModal('modes');
+                  return;
+                }
+                startDailyGrill(confirmToday);
+              },
+            });
+            return;
+          }
+          guardIsolatedLeave(() => {
+            const confirmToday = getTodayDateStr();
+            if (confirmToday !== today) {
+              setModal('modes');
+              return;
+            }
+            startDailyGrill(confirmToday);
+          });
+        },
+      } : null,
     },
   ];
 
@@ -3348,7 +4193,7 @@ function renderModesModal(view) {
       desc: t('modesBossDesc'),
       meta: t(meta.bossDefeated ? 'boss_modes_meta_defeated' : 'boss_modes_meta_default'),
       btnText: t('modesPlayBoss'),
-      onClick: () => startBossFight(),
+      onClick: () => guardIsolatedLeave(() => startBossFight()),
     });
   }
 
@@ -3362,8 +4207,9 @@ function renderModesModal(view) {
       + `<div class="mode-card-meta">${escapeHtml(c.meta)}</div>`;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'ga-button';
+    btn.className = c.cls === 'mode-run' ? 'ga-button mode-run-play-btn' : 'ga-button';
     if (c.cls === 'mode-daily') btn.dataset.primary = '';
+    if (c.btnAction) btn.dataset.modeAction = c.btnAction;
     btn.textContent = c.btnText;
     btn.addEventListener('click', () => {
       soundEngine.playClick();
@@ -3375,25 +4221,33 @@ function renderModesModal(view) {
       const pWrap = document.createElement('div');
       pWrap.className = 'persona-picker';
       const activePersona = PERSONAS.find((p) => p.id === meta.selectedPersona && isPersonaUnlocked(p)) || PERSONAS[0];
+      const previewPersona = (previewPersonaId && PERSONAS.find((p) => p.id === previewPersonaId)) || activePersona;
+      const previewIsLocked = !isPersonaUnlocked(previewPersona);
       for (const p of PERSONAS) {
         const unlocked = isPersonaUnlocked(p);
         const pName = t(`persona_${p.id}_name`);
         const pRole = t(`persona_${p.id}_role`);
         const pUnlockHint = t(`persona_${p.id}_unlockHint`);
         const isSelected = activePersona.id === p.id;
+        const isPreviewing = previewPersona.id === p.id && !isSelected;
         const pb = document.createElement('button');
         pb.type = 'button';
         pb.dataset.personaId = p.id;
-        pb.className = `ga-button persona-btn${isSelected ? ' is-selected' : ''}${unlocked ? '' : ' is-locked'}`;
-        pb.disabled = !unlocked;
+        pb.className = `ga-button persona-btn${isSelected ? ' is-selected' : ''}${unlocked ? '' : ' is-locked'}${isPreviewing ? ' is-previewing' : ''}`;
+        if (!unlocked) pb.dataset.locked = 'true';
         pb.setAttribute('aria-pressed', String(isSelected));
         pb.innerHTML = `<span class="pb-name">${unlocked ? '' : '🔒 '}${escapeHtml(pName)}</span><span class="pb-sub">${escapeHtml(unlocked ? pRole : pUnlockHint)}</span>`;
         pb.addEventListener('click', (e) => {
           e.stopPropagation();
-          if (!unlocked) return;
           soundEngine.playClick();
+          if (!unlocked) {
+            previewPersonaId = p.id;
+            renderModesModal(view, { focusPersonaId: p.id });
+            return;
+          }
+          previewPersonaId = null;
           saveMeta({ selectedPersona: p.id });
-          renderModesModal(view);
+          renderModesModal(view, { focusPersonaId: p.id });
         });
         pWrap.appendChild(pb);
       }
@@ -3405,13 +4259,77 @@ function renderModesModal(view) {
       pDetails.setAttribute('role', 'region');
       pDetails.setAttribute('aria-label', t('personaCardAria'));
       pDetails.innerHTML =
-        `<div class="persona-detail-row is-bonus"><strong>${escapeHtml(t('personaBonusLabel'))}</strong> ${escapeHtml(t(`persona_${activePersona.id}_bonus`))}</div>`
-        + `<div class="persona-detail-row is-tradeoff"><strong>${escapeHtml(t('personaTradeoffLabel'))}</strong> ${escapeHtml(t(`persona_${activePersona.id}_tradeoff`))}</div>`;
+        `<div class="persona-detail-row is-bonus"><strong>${escapeHtml(t('personaBonusLabel'))}</strong> ${escapeHtml(t(`persona_${previewPersona.id}_bonus`))}</div>`
+        + `<div class="persona-detail-row is-tradeoff"><strong>${escapeHtml(t('personaTradeoffLabel'))}</strong> ${escapeHtml(t(`persona_${previewPersona.id}_tradeoff`))}</div>`
+        + (previewIsLocked
+          ? `<div class="persona-detail-row is-unlock"><strong>${escapeHtml(t('personaUnlockLabel'))}</strong> ${escapeHtml(t(`persona_${previewPersona.id}_unlockHint`))}</div>`
+          : '');
       el.appendChild(pDetails);
     }
 
-    el.appendChild(btn);
+    if (c.cls === 'mode-daily') {
+      const hasArchive = hasTrophy('daily_streak_3');
+      if (hasArchive) {
+        const archiveEntries = buildDailyArchiveEntries(today, dailyHistory.playedDates, currentLocale, 7);
+        const strip = document.createElement('div');
+        strip.id = 'modes-daily-archive';
+        strip.className = 'daily-archive-strip';
+        strip.innerHTML =
+          `<div class="daily-archive-head">${escapeHtml(t('trophyRewardArchiveLabel'))}</div>`
+          + `<div class="daily-archive-chips">`
+          + archiveEntries.map((entry) => {
+            const statusText = t(entry.cleared ? 'trophyArchiveStatusCleared' : 'trophyArchiveStatusOpen');
+            const tip = `${entry.dateStr} · ${entry.modifierTitle} (${statusText})`;
+            return `<button type="button" class="ga-button tab-btn archive-day-btn${entry.cleared ? ' is-cleared' : ''}" data-daily-date="${entry.dateStr}" data-cleared="${entry.cleared ? '1' : '0'}" title="${escapeHtml(tip)}">`
+              + `<span class="archive-day-date">${entry.cleared ? '✓ ' : '○ '}${escapeHtml(entry.shortDate)}</span>`
+              + `<span class="archive-day-mod">${escapeHtml(entry.modifierTitle)}</span>`
+              + `<span class="archive-day-status">${escapeHtml(statusText)}</span>`
+              + `</button>`;
+          }).join('')
+          + `</div>`;
+        strip.querySelectorAll('.archive-day-btn').forEach((ab) => {
+          ab.addEventListener('click', () => {
+            soundEngine.playClick();
+            guardIsolatedLeave(() => startDailyGrill(ab.dataset.dailyDate));
+          });
+        });
+        el.appendChild(strip);
+      } else {
+        const done = Math.min(3, Math.max(0, dailyHistory.wins));
+        const remaining = Math.max(1, 3 - done);
+        const prog = document.createElement('div');
+        prog.className = 'daily-archive-progress';
+        prog.textContent = t('modesDailyArchiveProgress', {
+          done,
+          left: formatUnit(currentLocale, 'win', remaining),
+        });
+        el.appendChild(prog);
+      }
+    }
+
+    if (c.secondaryBtn) {
+      const actionsWrap = document.createElement('div');
+      actionsWrap.className = 'mode-card-actions';
+      actionsWrap.appendChild(btn);
+      const secBtn = document.createElement('button');
+      secBtn.type = 'button';
+      secBtn.className = 'ga-button tab-btn mode-secondary-btn';
+      secBtn.dataset.modeAction = c.secondaryBtn.action;
+      secBtn.textContent = c.secondaryBtn.text;
+      secBtn.addEventListener('click', () => {
+        soundEngine.playClick();
+        c.secondaryBtn.onClick();
+      });
+      actionsWrap.appendChild(secBtn);
+      el.appendChild(actionsWrap);
+    } else {
+      el.appendChild(btn);
+    }
     ui.modesGrid.appendChild(el);
+  }
+  if (focusPersonaId) {
+    const nextBtn = ui.modesGrid.querySelector(`.persona-btn[data-persona-id="${CSS.escape(focusPersonaId)}"]`);
+    if (nextBtn) nextBtn.focus({ preventScroll: true });
   }
 }
 
@@ -3422,12 +4340,10 @@ function renderTrophiesModal() {
     ui.menuTrophiesBtn.textContent = t('menuTrophiesBtn', { done: unlockedCount, total: TROPHIES.length });
   }
 
-  // Rewards bar: Golden Bot skin + 7-Day Daily Archive
+  // Rewards bar: Golden Bot skin + 7-Day Daily Archive status & quick jump
   if (ui.trophiesRewardsBar) {
     const hasGolden = hasTrophy('survived_vibecode');
     const hasArchive = hasTrophy('daily_streak_3');
-    const todayIso = getTodayDateStr();
-    const archiveEntries = buildDailyArchiveEntries(todayIso, dailyHistory.playedDates, currentLocale, 7);
     const goldenText = hasGolden
       ? t(meta.goldenBot ? 'trophyRewardGoldenOn' : 'trophyRewardGoldenOff')
       : t('trophyRewardGoldenLocked');
@@ -3438,14 +4354,9 @@ function renderTrophiesModal() {
       + `</button>`
       + `</div>`
       + (hasArchive
-        ? `<div class="archive-row"><span class="archive-label">${escapeHtml(t('trophyRewardArchiveLabel'))}</span>`
-          + archiveEntries.map((entry) =>
-            `<button type="button" class="ga-button tab-btn archive-day-btn${entry.cleared ? ' is-cleared' : ''}" data-daily-date="${entry.dateStr}" data-cleared="${entry.cleared ? '1' : '0'}">`
-            + `<span class="archive-day-date">${entry.cleared ? '✓ ' : '○ '}${escapeHtml(entry.shortDate)}</span>`
-            + `<span class="archive-day-mod">${escapeHtml(entry.modifierTitle)}</span>`
-            + `<span class="archive-day-status">${escapeHtml(t(entry.cleared ? 'trophyArchiveStatusCleared' : 'trophyArchiveStatusOpen'))}</span>`
-            + `</button>`
-          ).join('')
+        ? `<div class="archive-row is-unlocked">`
+          + `<span class="archive-status">${escapeHtml(t('trophyRewardArchiveUnlocked'))}</span>`
+          + `<button type="button" class="ga-button tab-btn" id="trophies-open-archive-btn">${escapeHtml(t('openDailyArchiveBtn'))}</button>`
           + `</div>`
         : `<div class="archive-row is-locked">${escapeHtml(t('trophyRewardArchiveLocked'))}</div>`);
 
@@ -3458,12 +4369,13 @@ function renderTrophiesModal() {
         syncDOM();
       });
     }
-    ui.trophiesRewardsBar.querySelectorAll('.archive-day-btn').forEach((ab) => {
-      ab.addEventListener('click', () => {
+    const openArchBtn = ui.trophiesRewardsBar.querySelector('#trophies-open-archive-btn');
+    if (openArchBtn) {
+      openArchBtn.addEventListener('click', () => {
         soundEngine.playClick();
-        startDailyGrill(ab.dataset.dailyDate);
+        openDailyArchiveInModes();
       });
-    });
+    }
   }
 
   ui.trophiesGrid.innerHTML = '';
@@ -3479,16 +4391,20 @@ function renderTrophiesModal() {
   }
 }
 
-function buildCopySkillButton({ cmd, promptExample, copiesExample = false, fallbackElFn, copyCmdLabel, copyExampleLabel }) {
+let tomorrowTaskDraft = '';
+
+function buildCopySkillButton({ cmd, promptExample, getPayload, copiesExample = true, fallbackElFn, copyCmdLabel, copyExampleLabel }) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'ga-button codex-copy-btn';
   const useExample = Boolean(copiesExample);
-  const payload = useExample ? promptExample : cmd;
   const formatLabel = (exampleLbl, cmdLbl) => (useExample ? exampleLbl : `${cmdLbl}: ${cmd}`);
   btn.textContent = formatLabel(copyExampleLabel || t('copyExampleBtn'), copyCmdLabel || t('copyCmdBtn'));
   btn.addEventListener('click', async () => {
     soundEngine.playClick();
+    const payload = typeof getPayload === 'function'
+      ? getPayload()
+      : (useExample ? promptExample : cmd);
     const ok = await copyToClipboard(payload);
     if (ok) {
       btn.textContent = t('copiedCmdBtn');
@@ -3556,6 +4472,7 @@ function renderCodexModal() {
     else if (item.modelInvoked) badges.push(`<span class="codex-badge model">${escapeHtml(codex.labels.modelInvokedBadge)}</span>`);
     if (item.requiresSetup) badges.push(`<span class="codex-badge setup">${escapeHtml(codex.labels.setupBadge)}</span>`);
 
+    const barePrompt = toBareAgentPrompt(item.promptExample);
     const effectLabel = item.writesToShelf === false ? codex.labels.fieldResult : codex.labels.fieldShelf;
     card.innerHTML =
       `<div class="codex-card-head">`
@@ -3567,11 +4484,11 @@ function renderCodexModal() {
       + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldAvoid)}</strong> ${escapeHtml(item.avoidWhen)}</p>`
       + (item.flavor ? `<p class="codex-flavor">${escapeHtml(item.flavor)}</p>` : '')
       + `<p class="codex-field codex-prompt-label"><strong>${escapeHtml(codex.labels.fieldPrompt)}</strong></p>`
-      + `<pre class="codex-prompt">${escapeHtml(item.promptExample)}</pre>`;
+      + `<pre class="codex-prompt">${escapeHtml(barePrompt)}</pre>`;
 
     const copyBtn = buildCopySkillButton({
       cmd: item.cmd,
-      promptExample: item.promptExample,
+      promptExample: barePrompt,
       copiesExample: item.copiesExample,
       fallbackElFn: () => card.querySelector('.codex-prompt') || card.querySelector('.codex-cmd'),
       copyCmdLabel: codex.labels.copyCmdBtn,
@@ -3589,6 +4506,7 @@ function renderTomorrowPlanInto(container, plan) {
     return;
   }
   const wasBoundaryOpen = Boolean(container.querySelector('.boundary-cheat')?.open);
+  const wasAgentsOpen = Boolean(container.querySelector('.tp-agents-details')?.open);
   container.hidden = false;
   container.innerHTML = '';
 
@@ -3602,20 +4520,48 @@ function renderTomorrowPlanInto(container, plan) {
   head.append(port, hCopy);
   container.appendChild(head);
 
+  // Optional 1-line local task input: substitutes into displayed & copied prompts without sending data anywhere
+  const taskField = document.createElement('div');
+  taskField.className = 'tp-task-field';
+  const taskLabel = document.createElement('label');
+  taskLabel.className = 'tp-task-label';
+  taskLabel.setAttribute('for', 'tp-task-input');
+  taskLabel.textContent = t('tpTaskLabel');
+  const taskInput = document.createElement('input');
+  taskInput.id = 'tp-task-input';
+  taskInput.className = 'tp-task-input';
+  taskInput.type = 'text';
+  taskInput.autocomplete = 'off';
+  taskInput.spellcheck = false;
+  taskInput.maxLength = 120;
+  taskInput.placeholder = t('tpTaskInputPlaceholder');
+  taskInput.value = tomorrowTaskDraft;
+  const taskHint = document.createElement('small');
+  taskHint.className = 'tp-task-hint';
+  taskHint.textContent = t('tpTaskHint');
+  taskField.append(taskLabel, taskInput, taskHint);
+  container.appendChild(taskField);
+
+  const promptNodes = [];
   const recsWrap = document.createElement('div');
   recsWrap.className = 'tp-recs';
   for (const rec of (plan.recommendations || [])) {
     const rc = document.createElement('div');
     rc.className = 'tp-rec-card';
+    const basePrompt = rec.transferPrompt || rec.promptExample;
+    const initialPrompt = formatPromptWithTask(basePrompt, tomorrowTaskDraft, currentLocale);
     rc.innerHTML =
       `<div class="tp-rec-cmd">${escapeHtml(rec.cmd)} — ${escapeHtml(rec.title)}</div>`
       + `<p class="tp-rec-reason">${escapeHtml(rec.reason)}</p>`
       + `<p class="codex-field codex-prompt-label"><strong>${escapeHtml(t('codexFieldPrompt'))}</strong></p>`
-      + `<pre class="codex-prompt">${escapeHtml(rec.promptExample)}</pre>`;
+      + `<pre class="codex-prompt">${escapeHtml(initialPrompt)}</pre>`;
+    const preEl = rc.querySelector('.codex-prompt');
+    if (preEl) promptNodes.push({ el: preEl, basePrompt });
     const cBtn = buildCopySkillButton({
       cmd: rec.cmd,
-      promptExample: rec.promptExample,
-      copiesExample: rec.copiesExample,
+      promptExample: initialPrompt,
+      getPayload: () => formatPromptWithTask(basePrompt, tomorrowTaskDraft, currentLocale),
+      copiesExample: true,
       fallbackElFn: () => rc.querySelector('.codex-prompt') || rc.querySelector('.tp-rec-cmd'),
     });
     rc.appendChild(cBtn);
@@ -3623,6 +4569,31 @@ function renderTomorrowPlanInto(container, plan) {
   }
   container.appendChild(recsWrap);
 
+  taskInput.addEventListener('input', () => {
+    tomorrowTaskDraft = taskInput.value;
+    for (const node of promptNodes) {
+      node.el.textContent = formatPromptWithTask(node.basePrompt, tomorrowTaskDraft, currentLocale);
+    }
+  });
+
+  // Compact 2-minute install block for mattpocock/skills
+  const installBox = document.createElement('div');
+  installBox.className = 'tp-install-box';
+  installBox.innerHTML =
+    `<div class="tp-install-head"><strong>${escapeHtml(t('tpInstallTitle'))}</strong>`
+    + `<a class="tp-install-link" href="https://github.com/mattpocock/skills" target="_blank" rel="noopener noreferrer">${escapeHtml(t('tpInstallLinkLabel'))}</a></div>`
+    + `<p class="tp-install-body">${escapeHtml(t('tpInstallBody'))}</p>`;
+  container.appendChild(installBox);
+
+  // Collapsible AGENTS.md template (next step after first experiment, clean of ~100k threshold)
+  const agentsDet = document.createElement('details');
+  agentsDet.className = 'tp-agents-details';
+  if (wasAgentsOpen) agentsDet.open = true;
+  const agentsSummary = document.createElement('summary');
+  agentsSummary.textContent = t('tpAgentsSummary');
+  const agentsPre = document.createElement('pre');
+  agentsPre.className = 'codex-prompt tp-agents-pre';
+  agentsPre.textContent = buildAgentsMdSnippet(plan, kernel.S, currentLocale);
   const agentsBtn = document.createElement('button');
   agentsBtn.type = 'button';
   agentsBtn.className = 'ga-button codex-copy-btn tp-agents-btn';
@@ -3634,7 +4605,8 @@ function renderTomorrowPlanInto(container, plan) {
     agentsBtn.textContent = ok ? t('copyAgentsMdDone') : t('copyFailedBtn');
     setTimeout(() => { agentsBtn.textContent = t('copyAgentsMdBtn'); }, 2400);
   });
-  container.appendChild(agentsBtn);
+  agentsDet.append(agentsSummary, agentsPre, agentsBtn);
+  container.appendChild(agentsDet);
 
   const det = document.createElement('details');
   det.className = 'boundary-cheat';
@@ -3721,7 +4693,7 @@ function renderBossArena(view) {
     ui.bossTauntLine.innerHTML = '';
   }
 
-  const recHintId = hintData ? hintData.actionId : '';
+  const recHintId = (hintData && hintData.actionId && hintData.level === 2) ? hintData.actionId : '';
   const isPlaying = view.status === 'playing';
   ui.bossMovesGrid.innerHTML = '';
   for (const mv of (b.moves || [])) {
@@ -3761,6 +4733,30 @@ function renderBossArena(view) {
 // =========================================================
 // MAIN VIEW RENDERER (DRIVEN BY getViewModel(S))
 // =========================================================
+function syncUnseenTrophiesUI() {
+  const unlockedTrophyCount = TROPHIES.filter((tr) => hasTrophy(tr.id)).length;
+  const unseenTrophyCount = Array.isArray(meta.unseenTrophies) ? meta.unseenTrophies.length : 0;
+  if (ui.pauseBtn) {
+    ui.pauseBtn.classList.toggle('has-unseen-trophies', unseenTrophyCount > 0);
+    if (unseenTrophyCount > 0) {
+      ui.pauseBtn.dataset.unseenCount = String(unseenTrophyCount);
+      ui.pauseBtn.setAttribute('aria-label', t('pauseUnseenAria', { n: unseenTrophyCount }));
+    } else {
+      delete ui.pauseBtn.dataset.unseenCount;
+      ui.pauseBtn.removeAttribute('aria-label');
+    }
+  }
+  if (ui.menuTrophiesBtn) {
+    ui.menuTrophiesBtn.classList.toggle('has-unseen-trophies', unseenTrophyCount > 0);
+    ui.menuTrophiesBtn.textContent = t('menuTrophiesBtn', { done: unlockedTrophyCount, total: TROPHIES.length });
+  }
+  if (ui.modesTrophiesBtn) {
+    ui.modesTrophiesBtn.classList.toggle('has-unseen-trophies', unseenTrophyCount > 0);
+    ui.modesTrophiesBtn.textContent = t('modesTrophiesBtn', { done: unlockedTrophyCount, total: TROPHIES.length });
+    ui.modesTrophiesBtn.title = t('modesTrophiesTitle');
+  }
+}
+
 function syncDOM() {
   const S = kernel.S;
   if (!S) return;
@@ -3769,6 +4765,9 @@ function syncDOM() {
   const isDaily = Boolean(daily && daily.active);
   const isBoss = Boolean(boss && boss.active);
   const dailyStageNum = isDaily ? Math.min(daily.stagesCleared + 1, daily.totalStages) : 1;
+  if (syncMilestoneRecords(view) && G.status() === 'playing') {
+    persistActiveState();
+  }
   syncOutcomeRecords(view);
 
   // Stage theme attributes: Day/Night shift + Context Zone + Run Map mode
@@ -3777,6 +4776,9 @@ function syncDOM() {
   ui.stage.classList.toggle('in-run-map', Boolean(run.active && run.phase === 'map' && view.status === 'playing'));
   ui.stage.classList.toggle('in-boss-fight', isBoss);
   ui.stage.classList.toggle('is-golden-bot', Boolean(meta.goldenBot && hasTrophy('survived_vibecode')));
+
+  // Sync unseen trophies badge on #pause (Menu), #menu-trophies, and #modes-trophies-btn
+  syncUnseenTrophiesUI();
 
   // Duel banner when opened via ?challenge=<base64> or ?duel=<base64> (bound strictly to matching seed+persona or date!)
   if (ui.duelBanner) {
@@ -3797,16 +4799,19 @@ function syncDOM() {
   ui.modesBtn.classList.toggle('in-daily', isDaily);
   if (isBoss) {
     ui.stageBadge.textContent = t('boss_stage_badge');
+    ui.stageBadge.title = t('stageBadgeModesTitle');
     ui.stageBadge.classList.add('practice-badge');
     ui.shiftPill.textContent = t(boss.phase >= 2 ? 'boss_shift_pill_p2' : 'boss_shift_pill_p1');
   } else if (isDaily) {
     ui.stageBadge.textContent = t('dailyBadge', { n: daily.dayNumber });
+    ui.stageBadge.title = t('stageBadgeModesTitle');
     ui.stageBadge.classList.add('practice-badge');
     ui.shiftPill.textContent = `🔥 ${daily.dateStr} · ${dailyStageNum}/${daily.totalStages} · ${shift.label}`;
   } else if (run.active) {
     ui.stageBadge.textContent = run.isOvertime
       ? t('runBadgeOvertime', { n: run.day })
       : t('runBadgeDay', { n: run.day });
+    ui.stageBadge.title = t('stageBadgeModesTitle');
     ui.stageBadge.classList.add('practice-badge');
     ui.shiftPill.textContent = run.phase === 'map'
       ? `🗺 ${t('runMapSeed', { seed: run.seed })} · ${t('shiftMapSub')}`
@@ -3817,17 +4822,35 @@ function syncDOM() {
     ui.stageBadge.textContent = campaign.practiceMode
       ? `${t('stageBadgePractice', { n: campaign.stageNum })} ▾`
       : `${t('stageBadgeCampaign', { n: campaign.stageNum, total: campaign.totalStages })} ▾`;
+    ui.stageBadge.title = t('stageBadgeTitle');
     ui.stageBadge.classList.toggle('practice-badge', campaign.practiceMode);
     ui.shiftPill.textContent = shift.id === 'night'
       ? `☾ ${shift.label} · ${shift.subtitle}`
       : `☀ ${shift.label} · ${shift.subtitle}`;
+  }
+  ui.stageBadge.setAttribute('aria-description', ui.stageBadge.title);
+
+  if (ui.cleanRunPill) {
+    const showCleanRun = isBoss
+      ? Boolean(boss.hardcoreQualified)
+      : Boolean(!campaign.practiceMode && !run.active && !isDaily && campaign.hardcoreQualified);
+    ui.cleanRunPill.hidden = !showCleanRun;
+    if (showCleanRun) {
+      ui.cleanRunPill.textContent = t('cleanRunHudBadge');
+    }
   }
 
   const isTouchUi = isTouchPrimary() || window.innerWidth <= 780;
   ui.hintBtn.setAttribute('aria-pressed', String(Boolean(hintData)));
   ui.hintBtn.textContent = isBoss
     ? (hintData ? t('bossAskBotActive') : t(isTouchUi ? 'bossAskBotBtnTouch' : 'bossAskBotBtn'))
-    : (hintData ? t('askMattActive') : t('askMattBtn'));
+    : !hintData
+      ? t('askMattBtn')
+      : hintData.checkShiftBlocked
+        ? t('askMattCheckShiftLocked')
+        : hintData.level === 1
+          ? (mission.checkShift ? t('askMattCheckShiftActive') : t('askMattRevealBtn'))
+          : t('askMattActive');
   ui.hintBtn.disabled = run.active && run.phase !== 'stage';
 
   // 3 Honest Resource Meters (validated numbers + dynamic zone label, Overtime 85k threshold & neutral map hours!)
@@ -3904,6 +4927,20 @@ function syncDOM() {
         : (mission.multiTicket ? t('core_scale_multi', { n: mission.ticketsTotal || 2 }) : t('core_scale_single'));
     }
   }
+  if (ui.missionCheckShiftPill) {
+    const showCheckShift = Boolean(mission.checkShift && !inRunMapNow && !mission.retroWindow);
+    ui.missionCheckShiftPill.hidden = !showCheckShift;
+    if (showCheckShift) {
+      ui.missionCheckShiftPill.textContent = t('checkShiftBadge');
+    }
+  }
+  if (ui.missionPersonaPill) {
+    const showPersona = Boolean(run.active && !inRunMapNow && view.persona && view.persona.name);
+    ui.missionPersonaPill.hidden = !showPersona;
+    if (showPersona) {
+      ui.missionPersonaPill.textContent = `👤 ${view.persona.name}`;
+    }
+  }
   if (ui.missionRankPill && view.rank) {
     ui.missionRankPill.hidden = inRunMapNow;
     ui.missionRankPill.dataset.rank = view.rank.rank;
@@ -3954,6 +4991,7 @@ function syncDOM() {
     ui.missionText.textContent = intro.text;
 
     if (isDaily && daily.modifier) {
+      refreshDailyStreakForToday();
       ui.dailyModBanner.hidden = false;
       const stripHtml = daily.moveStrip
         ? `<span class="daily-strip-pill" title="${escapeHtml(t('dailyStripTitle'))}">${escapeHtml(t('dailyStripLabel', { strip: daily.moveStrip }))}</span>`
@@ -4004,7 +5042,8 @@ function syncDOM() {
     const shieldUsed = Boolean(mission.tutorialShieldUsed);
     notes.push(`<span class="note-pill${shieldUsed ? ' trail-warn' : ''}">${escapeHtml(t(shieldUsed ? 'tutorialShieldUsedNote' : 'tutorialNote'))}</span>`);
   }
-  if (!campaign.showSymptomBadges && !mission.retroWindow) {
+  const hasAct2NoBadgesJit = !isBoss && !inRunMapNow && view.status === 'playing' && activeJitCues.includes('act2_no_badges');
+  if (!campaign.showSymptomBadges && !mission.retroWindow && !inRunMapNow && !hasAct2NoBadgesJit) {
     notes.push(`<span class="note-pill">${escapeHtml(t('noBadgesHint'))}</span>`);
   }
   for (const tr of (mission.trailEffects || [])) {
@@ -4078,11 +5117,18 @@ function syncDOM() {
     ui.news.dataset.tone = 'hint';
     ui.news.dataset.rolledBack = 'false';
     renderPortraitInto(ui.newsPortrait, hintData.speaker, hintData.emotion);
-    ui.newsStamp.textContent = t('mattHintStamp');
+    const hintStamp = isBoss
+      ? t('mattHintStamp')
+      : hintData.checkShiftBlocked
+        ? t('mattHintCheckShiftStamp')
+        : hintData.level === 1
+          ? t('mattHintL1Stamp')
+          : t('mattHintL2Stamp');
+    ui.newsStamp.textContent = hintStamp;
     ui.newsBark.textContent = hintData.bark;
     ui.newsConsequence.textContent = hintData.text;
     renderCascadeChips(ui.newsCascade, []);
-    syncHandFeedback(true, 'hint', false, t('mattHintStamp'), hintData.text, []);
+    syncHandFeedback(true, 'hint', false, hintStamp, hintData.text, []);
   } else {
     const isIntroDuplicate = !mission.retroWindow && (
       feedback.notice === 'opening'
@@ -4118,9 +5164,7 @@ function syncDOM() {
       } else {
         ui.newsStamp.textContent = t('stageStampShift', { n: campaign.stageNum, shift: shift.label.toUpperCase() });
         ui.newsBark.textContent = t('stageStartBark');
-        ui.newsConsequence.textContent = campaign.showSymptomBadges
-          ? t('stageStartConsequence', { n: campaign.stageNum })
-          : t('stageStartNoBadges', { n: campaign.stageNum });
+        ui.newsConsequence.textContent = t('stageStartConsequence', { n: campaign.stageNum });
       }
       renderCascadeChips(ui.newsCascade, []);
       syncHandFeedback(false, 'neutral', false, '', '', []);
@@ -4140,6 +5184,28 @@ function syncDOM() {
       ui.newsConsequence.textContent = resolvedConseq;
       renderCascadeChips(ui.newsCascade, feedback.cascade);
       syncHandFeedback(true, tone, isShield, resolvedStamp, resolvedConseq || (bark.text || ''), feedback.cascade);
+    }
+  }
+
+  // 3b. Compact collapsible history of the last 3–5 moves of the current stage
+  if (ui.moveHistoryDetails && ui.moveHistorySummary && ui.moveHistoryList) {
+    const stageEntries = (view.debrief && Array.isArray(view.debrief.entries)) ? view.debrief.entries : [];
+    const isRunMapNow = Boolean(run && run.active && run.phase === 'map');
+    const isBossNow = Boolean(boss && boss.active);
+    const showHistory = !isRunMapNow && !isBossNow && stageEntries.length > 0;
+    ui.moveHistoryDetails.hidden = !showHistory;
+    if (!showHistory) {
+      ui.moveHistoryDetails.open = false;
+      ui.moveHistoryList.innerHTML = '';
+    } else {
+      const recent = stageEntries.slice(-5);
+      ui.moveHistorySummary.textContent = t('moveHistorySummary', { n: recent.length });
+      ui.moveHistoryList.innerHTML = recent.map((entry) => {
+        const mark = entry.ok ? '✓' : '✗';
+        const cls = entry.ok ? 'mh-ok' : 'mh-bad';
+        const conseq = entry.consequence ? ` — <span class="mh-conseq">${escapeHtml(entry.consequence)}</span>` : '';
+        return `<li class="${cls}"><span class="mh-mark">${mark}</span><span class="mh-body"><span class="mh-cmd">${escapeHtml(entry.actionCmd || entry.action)}</span>${conseq}</span></li>`;
+      }).join('');
     }
   }
 
@@ -4265,24 +5331,47 @@ function syncDOM() {
     ui.shelfItems.innerHTML = `<div class="shelf-empty">${escapeHtml(t(emptyKey))}</div>`;
   } else {
     for (const item of fileArtifacts) {
-      const card = document.createElement('div');
-      card.className = `shelf-card scope-${item.scope} status-${item.status}`;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `shelf-card info-disclosure-btn scope-${item.scope} status-${item.status}`;
+      card.dataset.shelfId = item.id;
+      card.setAttribute('aria-expanded', 'false');
+      card.setAttribute('aria-controls', 'card-info');
       if (item.id === 'wayfinder-map') card.classList.add('is-wayfinder');
 
       const statusGlyph = item.status === 'done' ? '✓' : item.status === 'pending' ? '…' : '▸';
       let extraHtml = '';
       if (item.id === 'wayfinder-map' && Array.isArray(item.tickets)) {
         const destLabel = item.destination === 'inplace' ? t('wayfinderDestInplace') : t('wayfinderDestSpec');
+        const activeFogCount = Array.isArray(item.fogOfWar) ? item.fogOfWar.filter((f) => f.status === 'fog').length : 0;
+        const oosCount = Array.isArray(item.outOfScope) ? item.outOfScope.length : 0;
+        const fogBadgeText = activeFogCount > 0
+          ? t('wf_badge_fog', { n: activeFogCount })
+          : (item.hoursSavedTotal > 0
+            ? t('wf_badge_oos_saved', { n: oosCount, saved: formatUnit(currentLocale, 'hour', item.hoursSavedTotal) })
+            : t('wf_badge_oos', { n: oosCount }));
+        const fogMeta = `<span class="wf-fog-badge${activeFogCount > 0 ? '' : ' is-cleared'}">${escapeHtml(fogBadgeText)}</span>`;
         extraHtml = `<div class="shelf-label">${escapeHtml(destLabel)}</div>`
           + `<div class="wf-tickets">`
-          + item.tickets.map((tk) => `<span class="wf-ticket ${tk.resolved ? 'done' : ''}">${tk.resolved ? '✓ ' : '○ '}${escapeHtml(tk.title)}</span>`).join('')
-          + `</div>`;
+          + item.tickets.map((tk) => {
+            const cls = tk.status === 'auto_resolved' ? 'wf-ticket done is-auto' : (tk.resolved ? 'wf-ticket done' : 'wf-ticket');
+            const glyph = tk.resolved ? '✓ ' : '○ ';
+            const typePill = tk.type ? `<span class="wf-branch-type">${escapeHtml(tk.type)}</span>` : '';
+            return `<span class="${cls}">${glyph}${typePill}${escapeHtml(tk.title)}</span>`;
+          }).join('')
+          + `</div>`
+          + `<div class="wf-meta-row">${fogMeta}</div>`;
       }
 
       card.innerHTML =
         `<div class="shelf-card-head"><span class="shelf-code">${escapeHtml(item.code)}</span><span class="shelf-status-dot">${statusGlyph}</span></div>`
         + `<div class="shelf-label">${escapeHtml(item.label)}</div>`
         + extraHtml;
+      bindDisclosureTrigger(
+        card,
+        () => buildShelfItemDisclosurePayload(item),
+        { type: 'shelf-item', id: item.id },
+      );
       ui.shelfItems.appendChild(card);
     }
   }
@@ -4291,6 +5380,10 @@ function syncDOM() {
   ui.shelfChips.innerHTML = '';
   const synList = Array.isArray(synergies) ? synergies : [];
   const maxSlots = view.maxRetroSlots || 4;
+  const hideEmptyChipsBar = synList.length === 0 && !mission.retroWindow && !run.active && !daily.active && campaign.stageNum === 1;
+  if (ui.shelfChipsBar) {
+    ui.shelfChipsBar.hidden = hideEmptyChipsBar;
+  }
   if (ui.shelfChipsTitle) {
     ui.shelfChipsTitle.textContent = t('shelfChipsHeader', { cur: synList.length, max: maxSlots });
   }
@@ -4368,7 +5461,16 @@ function syncDOM() {
   }
 
   // 7. Settings, Review Choice, Overtime & Modals
-  ui.toggleHideBadges.checked = Boolean(campaign.hideBadgesFromAct1);
+  const forcedHiddenMode = Boolean(run.active || isDaily);
+  ui.toggleHideBadges.checked = forcedHiddenMode
+    ? Boolean(meta.hideBadgesFromAct1)
+    : Boolean(S.settings && S.settings.hideBadgesFromAct1);
+  if (ui.toggleHideBadgesModeNote) {
+    ui.toggleHideBadgesModeNote.hidden = !forcedHiddenMode;
+    if (forcedHiddenMode) {
+      ui.toggleHideBadgesModeNote.textContent = t('hideBadgesAlwaysOnModeNote');
+    }
+  }
   ui.soundBtn.textContent = soundEngine.sfxEnabled ? t('soundOn') : t('soundOff');
   ui.musicBtn.textContent = soundEngine.musicEnabled ? t('musicOn') : t('musicOff');
 
@@ -4391,13 +5493,11 @@ function syncDOM() {
     ui.debriefTitle.textContent = (view.debrief && view.debrief.title) || t('debriefTitle', { n: S.mission.num });
     renderDebriefInto(ui.debriefBody, S);
   }
-  if (ui.menuTrophiesBtn) {
-    const doneT = TROPHIES.filter((tr) => hasTrophy(tr.id)).length;
-    ui.menuTrophiesBtn.textContent = t('menuTrophiesBtn', { done: doneT, total: TROPHIES.length });
-  }
   syncResetAllBtn();
 
   renderReviewChoiceModal(view);
+  renderGlossaryChoiceModal(view);
+  renderWayfinderChoiceModal(view);
   renderOvertimeModal(view);
 
   // 8. End Modal, Backdrop & Dialog Focus/Inert (F7)
@@ -4405,6 +5505,8 @@ function syncDOM() {
   const anyModalVisible = activeModal !== null
     || !ui.end.hidden
     || !ui.reviewChoiceModal.hidden
+    || Boolean(ui.glossaryChoiceModal && !ui.glossaryChoiceModal.hidden)
+    || Boolean(ui.wayfinderChoiceModal && !ui.wayfinderChoiceModal.hidden)
     || !ui.overtimeModal.hidden;
   ui.modalBackdrop.hidden = !anyModalVisible;
   if (anyModalVisible) hideCardInfo();
@@ -4424,6 +5526,11 @@ function renderRunMap(view) {
   } else {
     ui.runRecordPill.hidden = true;
   }
+  if (ui.runPersonaPill) {
+    const pName = view.persona && view.persona.name ? view.persona.name : '';
+    ui.runPersonaPill.hidden = !pName;
+    if (pName) ui.runPersonaPill.textContent = `👤 ${pName}`;
+  }
 
   // 5-day progress strip (+ overtime badge if beyond day 5)
   ui.runDaysTrack.innerHTML = '';
@@ -4436,6 +5543,22 @@ function renderRunMap(view) {
     const prefix = d.completed ? '✓ ' : d.day === run.day ? '▸ ' : '';
     step.textContent = `${prefix}${d.label}`;
     ui.runDaysTrack.appendChild(step);
+  }
+
+  // Overtime current-day active modifiers strip above fork
+  if (ui.runMapOvertimeStrip) {
+    const otMods = Array.isArray(run.overtimeModifiers) ? run.overtimeModifiers : [];
+    if (run.overtimeDay > 0 && otMods.length > 0) {
+      ui.runMapOvertimeStrip.hidden = false;
+      ui.runMapOvertimeStrip.innerHTML =
+        `<span class="run-map-overtime-head">🔥 ${escapeHtml(t('overtimePreviewHead', { n: run.day }))}</span>`
+        + `<div class="run-map-overtime-pills">`
+        + otMods.map((mod) => `<span class="run-map-overtime-pill">${escapeHtml(mod.text)}</span>`).join('')
+        + `</div>`;
+    } else {
+      ui.runMapOvertimeStrip.hidden = true;
+      ui.runMapOvertimeStrip.innerHTML = '';
+    }
   }
 
   // Fork node cards (choose_node_0, choose_node_1)
@@ -4486,8 +5609,16 @@ function renderRunMap(view) {
   // Compact build summary bar below fork
   const repoFiles = shelf.filter((i) => i.scope === 'repo' && !i.id.startsWith('chip-')).map((i) => i.code);
   const synNames = (synergies || []).map((s) => s.name);
+  const personaPart = view.persona
+    ? `<span>${escapeHtml(t('runMapBuildPersona'))} <b>${escapeHtml(`${view.persona.icon ? `${view.persona.icon} ` : ''}${view.persona.name}`)}</b></span>`
+    : '';
+  const bonusPart = (run.bonusHoursCarry || 0) > 0
+    ? `<span class="run-map-bonus-pill">⏱ ${escapeHtml(t('runMapBuildBonusHours', { n: run.bonusHoursCarry }))}</span>`
+    : '';
   ui.runMapBuildBar.innerHTML =
-    `<span>${escapeHtml(t('runMapBuildShelf'))} <b>${escapeHtml(repoFiles.join(', ') || 'docs/agents')}</b></span>`
+    personaPart
+    + bonusPart
+    + `<span>${escapeHtml(t('runMapBuildShelf'))} <b>${escapeHtml(repoFiles.join(', ') || 'docs/agents')}</b></span>`
     + `<span>${escapeHtml(t('runMapBuildSynergies'))} <b>${escapeHtml(synNames.length ? synNames.join(', ') : t('runMapBuildNone'))}</b></span>`;
 }
 
@@ -4511,18 +5642,23 @@ function renderReviewChoiceModal(view) {
   const tddShieldReady = (view.synergies || []).some((s) => s.id === 'tdd_seams' && s.usesLeft > 0);
   const fixHours = pc.fixHours || 1;
   const canAffordFix = view.resources.hoursLeft >= fixHours;
+  const isFatalFix = Boolean(canAffordFix && pc.fixCausesDeadlineLoss);
+  const pushSurvivable = tddShieldReady || view.resources.repoHealth > (pc.pushDamage || 16);
   ui.reviewChoiceActions.innerHTML = '';
 
   const fixBtn = document.createElement('button');
   fixBtn.type = 'button';
-  fixBtn.className = 'ga-button review-opt-btn';
-  if (canAffordFix) fixBtn.dataset.primary = '';
+  fixBtn.className = 'ga-button review-opt-btn' + (isFatalFix ? ' is-fatal-fix' : '');
+  if (canAffordFix && !isFatalFix) fixBtn.dataset.primary = '';
   fixBtn.disabled = !canAffordFix;
   fixBtn.dataset.gaAction = 'review_fix';
+  const fixSubText = !canAffordFix
+    ? t('reviewChoiceFixNoHours')
+    : (isFatalFix ? t('reviewChoiceFixFatal') : t('reviewChoiceFixSub'));
   fixBtn.innerHTML =
     `<span class="review-opt-cost">−${escapeHtml(formatUnit(currentLocale, 'hour', fixHours))}</span>`
     + `<span class="review-opt-title">${escapeHtml(t('reviewChoiceFix'))}</span>`
-    + `<span class="review-opt-sub">${escapeHtml(canAffordFix ? t('reviewChoiceFixSub') : t('reviewChoiceFixNoHours'))}</span>`;
+    + `<span class="review-opt-sub">${escapeHtml(fixSubText)}</span>`;
   fixBtn.addEventListener('click', () => {
     if (canAffordFix) stepAction('review_fix');
   });
@@ -4530,7 +5666,7 @@ function renderReviewChoiceModal(view) {
   const pushBtn = document.createElement('button');
   pushBtn.type = 'button';
   pushBtn.className = 'ga-button review-opt-btn';
-  if (!canAffordFix) pushBtn.dataset.primary = '';
+  if (!canAffordFix || (isFatalFix && pushSurvivable)) pushBtn.dataset.primary = '';
   pushBtn.dataset.gaAction = 'review_push';
   pushBtn.innerHTML =
     `<span class="review-opt-cost">${escapeHtml(t('freeCost'))}</span>`
@@ -4539,6 +5675,75 @@ function renderReviewChoiceModal(view) {
   pushBtn.addEventListener('click', () => stepAction('review_push'));
 
   ui.reviewChoiceActions.append(fixBtn, pushBtn);
+}
+
+function renderGlossaryChoiceModal(view) {
+  if (!ui.glossaryChoiceModal) return;
+  const gc = view.mission.pendingGlossaryChoice;
+  const shouldShow = Boolean(
+    view.status === 'playing'
+    && gc
+    && activeModal === null
+    && !activeComic
+    && !activeTour
+  );
+  ui.glossaryChoiceModal.hidden = !shouldShow;
+  if (!shouldShow) return;
+
+  renderPortraitInto(ui.glossaryChoicePortrait, gc.speaker || 'matt', gc.emotion || 'explain');
+  ui.glossaryChoiceTitle.textContent = gc.title || '';
+  ui.glossaryChoiceText.textContent = gc.prompt || '';
+  ui.glossaryChoiceActions.innerHTML = '';
+
+  (gc.options || []).forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ga-button review-opt-btn';
+    if (idx === 0) btn.dataset.primary = '';
+    btn.dataset.gaAction = opt.id;
+    btn.innerHTML =
+      `<span class="review-opt-cost">${escapeHtml(t('freeCost'))}</span>`
+      + `<span class="review-opt-title">${escapeHtml(opt.title)}</span>`
+      + `<span class="review-opt-sub glossary-opt-line">${escapeHtml(opt.line)}</span>`;
+    btn.addEventListener('click', () => stepAction(opt.id));
+    ui.glossaryChoiceActions.appendChild(btn);
+  });
+}
+
+function renderWayfinderChoiceModal(view) {
+  if (!ui.wayfinderChoiceModal) return;
+  const wc = view.mission.pendingWayfinderChoice;
+  const shouldShow = Boolean(
+    view.status === 'playing'
+    && wc
+    && activeModal === null
+    && !activeComic
+    && !activeTour
+  );
+  ui.wayfinderChoiceModal.hidden = !shouldShow;
+  if (!shouldShow) return;
+
+  renderPortraitInto(ui.wayfinderChoicePortrait, wc.speaker || 'matt', wc.emotion || 'explain');
+  if (ui.wayfinderChoiceDest) {
+    ui.wayfinderChoiceDest.textContent = `/wayfinder · ${wc.destinationLabel || ''}`;
+  }
+  ui.wayfinderChoiceTitle.textContent = wc.title || '';
+  ui.wayfinderChoiceText.textContent = wc.prompt || '';
+  ui.wayfinderChoiceActions.innerHTML = '';
+
+  (wc.options || []).forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ga-button review-opt-btn';
+    if (idx === 0) btn.dataset.primary = '';
+    btn.dataset.gaAction = opt.id;
+    btn.innerHTML =
+      `<span class="review-opt-cost wf-opt-type">[${escapeHtml(opt.type || 'task')}]</span>`
+      + `<span class="review-opt-title">${escapeHtml(opt.title)}</span>`
+      + (opt.fogHint ? `<span class="review-opt-sub">${escapeHtml(opt.fogHint)}</span>` : '');
+    btn.addEventListener('click', () => stepAction(opt.id));
+    ui.wayfinderChoiceActions.appendChild(btn);
+  });
 }
 
 function renderOvertimeModal(view) {
@@ -4562,6 +5767,21 @@ function renderOvertimeModal(view) {
     ? t('overtimeContinueTitle', { n: run.day })
     : t('overtimeTitle');
   ui.overtimeDesc.textContent = t('overtimeDesc');
+  if (ui.overtimeLockedNote) {
+    ui.overtimeLockedNote.textContent = t('overtimeVictoryLockedNote');
+  }
+  if (ui.overtimePreview) {
+    const preview = run.nextOvertimePreview;
+    if (preview && Array.isArray(preview.modifiers) && preview.modifiers.length > 0) {
+      ui.overtimePreview.hidden = false;
+      ui.overtimePreview.innerHTML =
+        `<div class="overtime-preview-head">${escapeHtml(t('overtimePreviewHead', { n: preview.day }))}</div>`
+        + `<ul class="overtime-preview-list">${preview.modifiers.map((m) => `<li>${escapeHtml(m.text)}</li>`).join('')}</ul>`;
+    } else {
+      ui.overtimePreview.hidden = true;
+      ui.overtimePreview.innerHTML = '';
+    }
+  }
   ui.overtimeTally.innerHTML =
     `<div class="tally-item">${escapeHtml(t('tallyDaysCleared'))}<strong>${escapeHtml(formatUnit(currentLocale, 'day', (run.completedNodes || []).length))}</strong></div>`
     + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${resources.repoHealth}%</strong></div>`
@@ -4574,7 +5794,7 @@ function renderOvertimeModal(view) {
 function renderDeck(view) {
   const { resources, campaign, mission, actions, status } = view;
   const isPlaying = status === 'playing';
-  const recHintId = hintData ? hintData.actionId : '';
+  const recHintId = (hintData && hintData.actionId && hintData.level === 2) ? hintData.actionId : '';
   const activeDilemmas = mission.activeDilemmas || [];
   const dilemmaActionIds = new Set();
   for (const d of activeDilemmas) {
@@ -4788,14 +6008,25 @@ function renderDeck(view) {
     const hack = !mission.retroWindow && isPlaying ? view.denisHack : null;
     ui.denisHackPocket.hidden = !hack;
     if (hack) {
+      const S = kernel.S;
+      const hackCost = S ? GAME_RULES.tokenCost(S, 'denis_hack') : 0;
+      const willTornado = hackCost > 0 && (((S && S.contextK) || 0) + hackCost > 145);
+      const tornadoBadge = willTornado
+        ? `<span class="c-pill pill-tornado">⚡ ${escapeHtml(t('riskTornadoBadge'))}</span>`
+        : '';
       ui.denisHackPocket.innerHTML =
         `<button type="button" class="ga-button denis-hack-btn" data-ga-action="denis_hack">`
         + `<span class="dh-left"><strong>${escapeHtml(t('denisHackPrefix', { cmd: hack.cmd }))}</strong>`
-        + `<small>${escapeHtml(hack.bombDesc)}</small></span>`
+        + `<small>${escapeHtml(hack.bombDesc)}</small>${tornadoBadge}</span>`
         + `<span class="dh-cost">${escapeHtml(hack.costText)}</span>`
         + `</button>`;
       const dBtn = ui.denisHackPocket.querySelector('.denis-hack-btn');
-      if (dBtn) dBtn.addEventListener('click', () => stepAction('denis_hack'));
+      if (dBtn) {
+        dBtn.addEventListener('click', () => stepAction('denis_hack'));
+        dBtn.addEventListener('pointerenter', () => showStackHoverPreview('denis_hack'));
+        dBtn.addEventListener('pointerleave', () => clearStackHoverPreview());
+        dBtn.addEventListener('blur', () => clearStackHoverPreview());
+      }
     } else {
       ui.denisHackPocket.innerHTML = '';
     }
@@ -4867,10 +6098,6 @@ function renderDeck(view) {
       ui.boundaryControls.appendChild(slot);
     }
   }
-
-  const hasWait = !mission.retroWindow && actions.all.some((a) => a.id === 'wait');
-  ui.skipBtn.hidden = !hasWait;
-  ui.skipBtn.disabled = !isPlaying || !hasWait;
 }
 
 function updateEndScrollHint() {
@@ -4891,17 +6118,20 @@ function renderEndModal(view) {
   }
 
   const won = status === 'won';
-  ui.end.classList.toggle('lost', !won);
   const isDaily = Boolean(daily && daily.active);
   const isBoss = Boolean(boss && boss.active);
+  const isRun = Boolean(run && run.active);
+  const overtimeStopped = Boolean(isRun && !won && (run.overtimeStopped || run.victoryLocked));
+  const effectiveWin = won || overtimeStopped;
+  ui.end.classList.toggle('lost', !effectiveWin);
 
   // Reset Round 11 optional end blocks before filling per mode
   if (ui.endTeamFates) { ui.endTeamFates.hidden = true; ui.endTeamFates.innerHTML = ''; }
   if (ui.bossCertBox) { ui.bossCertBox.hidden = true; ui.bossCertBox.innerHTML = ''; }
   if (ui.endDuelVerdict) { ui.endDuelVerdict.hidden = true; ui.endDuelVerdict.innerHTML = ''; }
   if (ui.endViralBar) {
-    ui.endViralBar.hidden = !won;
-    if (ui.endDuelBtn) ui.endDuelBtn.hidden = !(won && (isDaily || (run && run.active)));
+    ui.endViralBar.hidden = !effectiveWin;
+    if (ui.endDuelBtn) ui.endDuelBtn.hidden = !(effectiveWin && (isDaily || isRun));
   }
 
   // Duel verdict comparison when playing a colleague's ?challenge=<base64> or ?duel=<base64>
@@ -4909,9 +6139,48 @@ function renderEndModal(view) {
     const verdict = buildDuelVerdictData(activeDuelChallenge, view, currentLocale);
     if (verdict.visible) {
       ui.endDuelVerdict.hidden = false;
-      ui.endDuelVerdict.className = `end-duel-verdict ${verdict.beat ? 'is-beat' : 'is-behind'}`;
+      const verdictClass = verdict.outcome === 'beat'
+        ? 'is-beat'
+        : verdict.outcome === 'draw'
+          ? 'is-draw'
+          : 'is-behind';
+      ui.endDuelVerdict.className = `end-duel-verdict ${verdictClass}`;
+      ui.endDuelVerdict.dataset.outcome = verdict.outcome || 'behind';
       ui.endDuelVerdict.textContent = verdict.text;
-      unlockTrophy('duel_challenger');
+      if (unlockTrophy('duel_challenger')) {
+        if (!lastRunEarnedTrophies.includes('duel_challenger')) {
+          lastRunEarnedTrophies.push('duel_challenger');
+        }
+        syncUnseenTrophiesUI();
+      }
+    }
+  }
+
+  // Newly unlocked trophies banner on end screen (visible across all modes)
+  if (ui.endTrophiesBox) {
+    if (lastRunEarnedTrophies.length > 0) {
+      ui.endTrophiesBox.hidden = false;
+      const itemsHtml = lastRunEarnedTrophies.map((id) => {
+        const tr = TROPHIES.find((item) => item.id === id);
+        const icon = tr ? tr.icon : '🏆';
+        return `<li class="end-trophy-item"><span>${icon} <strong>${escapeHtml(t(`trophy_${id}_title`))}</strong></span><span class="end-trophy-reward">— ${escapeHtml(t(`trophy_${id}_reward`))}</span></li>`;
+      }).join('');
+      ui.endTrophiesBox.innerHTML =
+        `<div class="end-trophies-head">`
+        + `<span class="end-trophies-title">🏆 ${escapeHtml(t('endTrophiesTitle'))}</span>`
+        + `</div>`
+        + `<ul class="end-trophies-list">${itemsHtml}</ul>`
+        + `<button type="button" class="ga-button tab-btn" id="end-trophies-btn">${escapeHtml(t('endTrophiesBtn'))}</button>`;
+      const openBtn = ui.endTrophiesBox.querySelector('#end-trophies-btn');
+      if (openBtn) {
+        openBtn.addEventListener('click', () => {
+          soundEngine.playClick();
+          setModal('trophies');
+        });
+      }
+    } else {
+      ui.endTrophiesBox.hidden = true;
+      ui.endTrophiesBox.innerHTML = '';
     }
   }
 
@@ -4957,6 +6226,7 @@ function renderEndModal(view) {
 
     ui.endBossBtn.hidden = true;
     ui.endDailyBtn.hidden = false;
+    ui.endArchiveBtn.hidden = true;
     ui.endFreeRunBtn.hidden = false;
     ui.endFreeRunBtn.textContent = t('toFreeRunCta');
     ui.endCodexBtn.hidden = false;
@@ -4980,8 +6250,8 @@ function renderEndModal(view) {
     return;
   }
 
-  // Personal «План на завтра» / Tomorrow's Plan on victory in ALL 3 modes!
-  const localizedPlan = won ? buildTomorrowPlan(kernel.S, currentLocale) : null;
+  // Personal «План на завтра» / Tomorrow's Plan on BOTH victory (incl. locked Overtime stop) and defeat in ALL 3 modes!
+  const localizedPlan = buildTomorrowPlan(kernel.S, currentLocale);
   renderTomorrowPlanInto(ui.tomorrowPlanBox, localizedPlan);
   ui.endBossBtn.hidden = true;
   ui.endBossBtn.removeAttribute('data-primary');
@@ -5010,6 +6280,7 @@ function renderEndModal(view) {
     const shareUrl = `${location.origin}${location.pathname}?mode=daily&date=${daily.dateStr}`;
     const shareText = buildDailyShareText(S, shareUrl, currentLocale);
     const tgShareText = buildDailyShareText(S, '', currentLocale);
+    refreshDailyStreakForToday();
     ui.dailyShareBox.hidden = false;
     ui.dailyEndStreak.textContent = t('dailyEndStreak', {
       days: formatUnit(currentLocale, 'day', dailyHistory.streak),
@@ -5032,6 +6303,8 @@ function renderEndModal(view) {
     renderDebriefInto(ui.endDebrief, S, { useFullRunLog: true });
 
     ui.endDailyBtn.hidden = true;
+    ui.endArchiveBtn.hidden = !hasTrophy('daily_streak_3');
+    ui.endArchiveBtn.textContent = t('openDailyArchiveBtn');
     ui.endFreeRunBtn.hidden = false;
     ui.endFreeRunBtn.textContent = t('toFreeRunCta');
     ui.endCodexBtn.hidden = false;
@@ -5065,11 +6338,17 @@ function renderEndModal(view) {
         : Math.max(0, daysDone - 5));
     const daysDoneFmt = formatUnit(currentLocale, 'day', daysDone);
     const bestDaysFmt = formatUnit(currentLocale, 'day', Math.max(daysDone, runRecord.bestDays));
-    renderPortraitInto(ui.endPortrait, won ? 'matt' : (feedback.cause === 'tornado' ? 'bot' : 'matt'), won ? 'approve' : (feedback.cause === 'tornado' ? 'tornado' : 'skeptic'));
+    renderPortraitInto(
+      ui.endPortrait,
+      effectiveWin ? 'matt' : (feedback.cause === 'tornado' ? 'bot' : 'matt'),
+      effectiveWin ? 'approve' : (feedback.cause === 'tornado' ? 'tornado' : 'skeptic'),
+    );
     ui.endSeal.textContent = won
       ? (otCleared > 0 ? t('runEndSealOvertime', { days: daysDoneFmt.toUpperCase() }) : t('runEndSealWon'))
-      : t('runEndSealLost', { n: run.day });
-    ui.endTitle.textContent = won ? t('runWonTitle') : t('runLostTitle');
+      : (overtimeStopped ? t('runEndSealOvertimeStop', { n: run.day }) : t('runEndSealLost', { n: run.day }));
+    ui.endTitle.textContent = won
+      ? t('runWonTitle')
+      : (overtimeStopped ? t('runOvertimeStopTitle', { n: run.day }) : t('runLostTitle'));
     ui.endArchetype.hidden = false;
     ui.endArchetype.textContent = t('runEndArchetype', { seed: run.seed, days: bestDaysFmt });
 
@@ -5084,7 +6363,10 @@ function renderEndModal(view) {
         deadline: t('runEndCauseDeadline', { n: run.day }),
         repoHealth: t('causeRepoHealth'),
       };
-      ui.endCause.textContent = causeMap[feedback.cause] || t('causeRepoHealth');
+      const rawCause = causeMap[feedback.cause] || t('causeRepoHealth');
+      ui.endCause.textContent = overtimeStopped
+        ? t('runEndCauseOvertimeStop', { reason: rawCause })
+        : rawCause;
     }
 
     const synNames = (synergies || []).map((s) => s.name);
@@ -5106,6 +6388,7 @@ function renderEndModal(view) {
     renderDebriefInto(ui.endDebrief, S, { useFullRunLog: true });
 
     ui.endDailyBtn.hidden = false;
+    ui.endArchiveBtn.hidden = true;
     ui.endFreeRunBtn.hidden = true;
     ui.endCodexBtn.hidden = false;
     ui.endSameSeedBtn.hidden = false;
@@ -5175,15 +6458,21 @@ function renderEndModal(view) {
           + `<div class="eval-glitch-line">${escapeHtml(t('epilogueEvalGlitchLine'))}</div>`;
       }
     } else {
-      ui.endFacts.hidden = true;
-      ui.endFacts.innerHTML = '';
+      ui.endFacts.hidden = false;
+      ui.endFacts.innerHTML = `<li>${escapeHtml(t('practiceNoProgressNote'))}</li>`;
     }
   } else {
     renderPortraitInto(ui.endPortrait, feedback.cause === 'tornado' ? 'bot' : 'matt', feedback.cause === 'tornado' ? 'tornado' : 'skeptic');
     ui.endSeal.textContent = t('endSealStageLost', { n: campaign.stageNum });
     ui.endTitle.textContent = t('lostTitle');
     ui.endArchetype.hidden = true;
-    ui.endFacts.hidden = true;
+    if (campaign.practiceMode) {
+      ui.endFacts.hidden = false;
+      ui.endFacts.innerHTML = `<li>${escapeHtml(t('practiceNoProgressNote'))}</li>`;
+    } else {
+      ui.endFacts.hidden = true;
+      ui.endFacts.innerHTML = '';
+    }
     const causeMap = {
       tornado: t('causeTornado'),
       misalignment: t('causeMisalignment'),
@@ -5206,14 +6495,8 @@ function renderEndModal(view) {
   const showSecretBoss = Boolean(won && !campaign.practiceMode);
   ui.endBossBtn.hidden = !showSecretBoss;
   ui.endBossBtn.textContent = t('bossModeBtn');
-  if (showSecretBoss) {
-    ui.endBossBtn.setAttribute('data-primary', '');
-    ui.restartBtn.removeAttribute('data-primary');
-  } else {
-    ui.endBossBtn.removeAttribute('data-primary');
-    ui.restartBtn.setAttribute('data-primary', '');
-  }
   ui.endDailyBtn.hidden = !(won && !campaign.practiceMode);
+  ui.endArchiveBtn.hidden = true;
   ui.endFreeRunBtn.hidden = !(won && !campaign.practiceMode);
   ui.endFreeRunBtn.textContent = t('toFreeRunCta');
   ui.endCodexBtn.hidden = !won;
@@ -5230,6 +6513,21 @@ function renderEndModal(view) {
   if (!ui.endResumeCampaignBtn.hidden) {
     ui.endResumeCampaignBtn.textContent = t('resumeCampaignBtn', { n: saved.state.mission.num });
   }
+  ui.endBossBtn.removeAttribute('data-primary');
+  ui.nextLevelBtn.removeAttribute('data-primary');
+  ui.endResumeCampaignBtn.removeAttribute('data-primary');
+  ui.restartBtn.removeAttribute('data-primary');
+  if (showSecretBoss) {
+    ui.endBossBtn.setAttribute('data-primary', '');
+  } else if (won && campaign.practiceMode) {
+    if (!ui.nextLevelBtn.hidden) {
+      ui.nextLevelBtn.setAttribute('data-primary', '');
+    } else if (!ui.endResumeCampaignBtn.hidden) {
+      ui.endResumeCampaignBtn.setAttribute('data-primary', '');
+    }
+  } else {
+    ui.restartBtn.setAttribute('data-primary', '');
+  }
   ui.restartBtn.textContent = meta.campaignRunCount > 0 ? t('startReplayBtn') : t('startCampaignBtn');
 
   if (!endWasVisible) {
@@ -5245,35 +6543,69 @@ function renderEndModal(view) {
 // =========================================================
 // EVENTS & KEYBOARD CONTROLS
 // =========================================================
+function hasBlockingModalOpen() {
+  if (activeModal === 'debrief' || activeModal === 'confirm') return true;
+  if (kernel.S && kernel.S.mission && (kernel.S.mission.pendingReviewChoice || kernel.S.mission.pendingGlossaryChoice || kernel.S.mission.pendingWayfinderChoice)) return true;
+  if (kernel.S && kernel.S.run && kernel.S.run.active && kernel.S.run.phase === 'overtime_choice') return true;
+  if (G.status() !== 'playing' && ui.end && !ui.end.hidden && activeModal === null) return true;
+  return false;
+}
+
+function isInFreeRunMap() {
+  return Boolean(kernel.S && kernel.S.run && kernel.S.run.active && kernel.S.run.phase === 'map');
+}
+
 function toggleAskMatt() {
-  if (activeModal !== null || activeComic !== null || activeTour !== null || G.status() !== 'playing') return;
-  if (hintData) {
-    hintData = null;
-    soundEngine.playClick();
-  } else {
-    // Round 11 (Q4-A): One-time Boss Phase 2 Bot Whisper hijack on Feint ONLY while Feint is active!
-    const b = kernel.S && kernel.S.boss;
-    if (b && b.active && b.whisperHijackPending && !b.whisperHijackUsed && b.currentAttack && b.currentAttack.isFeint) {
+  if (activeModal !== null || activeComic !== null || activeTour !== null || G.status() !== 'playing' || hasBlockingModalOpen() || isInFreeRunMap()) return;
+  const b = kernel.S && kernel.S.boss;
+  const isBossActive = Boolean(b && b.active);
+
+  if (isBossActive) {
+    if (hintData) {
+      hintData = null;
+      soundEngine.playClick();
+    } else if (b.whisperHijackPending && !b.whisperHijackUsed && b.currentAttack && b.currentAttack.isFeint) {
+      // Round 11 (Q4-A): One-time Boss Phase 2 Bot Whisper hijack on Feint ONLY while Feint is active!
       b.whisperHijackUsed = true;
       b.whisperHijackPending = false;
-      hintData = {
-        actionId: 'boss_guard',
-        speaker: 'matt',
-        emotion: 'boss',
-        isHijack: true,
-        bark: t('boss_whisper_hijack_bark'),
-        text: t('boss_whisper_hijack_text'),
-      };
+      hintData = buildBossHijackHint();
       soundEngine.playCue('bad');
     } else {
-      // Strictly R14: computed only on explicit player request!
-      hintData = requestHint(kernel.S, currentLocale);
+      hintData = requestHint(kernel.S, currentLocale, { level: 2, record: false });
       if (!hintCountedThisTurn) {
         hintsUsed += 1;
         hintCountedThisTurn = true;
       }
       soundEngine.playCue('good');
     }
+    syncDOM();
+    return;
+  }
+
+  // Strictly R14 two-step Ask Matt:
+  // 1st press on turn -> Level 1 symptom cue (where to look; no card highlight; S rank intact)
+  // 2nd press on same turn -> Level 2 direct optimal card (caps rank at A; disabled on Stage 9 Check Shift)
+  // 3rd press -> dismiss
+  if (!hintData) {
+    hintData = requestHint(kernel.S, currentLocale, { level: 1 });
+    if (!hintCountedThisTurn) {
+      hintsUsed += 1;
+      hintCountedThisTurn = true;
+    }
+    soundEngine.playCue('good');
+  } else if (hintData.level === 1 && !hintData.checkShiftBlocked) {
+    const nextHint = requestHint(kernel.S, currentLocale, { level: 2, record: !directHintCountedThisTurn });
+    hintData = nextHint;
+    if (nextHint.level === 2 && !nextHint.checkShiftBlocked) {
+      directHintCountedThisTurn = true;
+      persistCampaign();
+      soundEngine.playCue('good');
+    } else {
+      soundEngine.playClick();
+    }
+  } else {
+    hintData = null;
+    soundEngine.playClick();
   }
   syncDOM();
 }
@@ -5292,7 +6624,7 @@ soundEngine.bindUnlock(document);
 
 ui.stageBadge.addEventListener('click', () => {
   soundEngine.playClick();
-  if (kernel.S && ((kernel.S.run && kernel.S.run.active) || (kernel.S.daily && kernel.S.daily.active))) {
+  if (kernel.S && ((kernel.S.run && kernel.S.run.active) || (kernel.S.daily && kernel.S.daily.active) || (kernel.S.boss && kernel.S.boss.active))) {
     setModal(activeModal === 'modes' ? null : 'modes');
   } else {
     setModal(activeModal === 'levels' ? null : 'levels');
@@ -5309,7 +6641,6 @@ for (const btn of getLocaleSwitchButtons()) {
   });
 }
 ui.pauseBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(activeModal === 'pause' ? null : 'pause'); });
-ui.skipBtn.addEventListener('click', () => stepAction('wait'));
 
 if (ui.missionCapricePill) {
   bindDisclosureTrigger(
@@ -5345,6 +6676,7 @@ ui.dailyShareCopyBtn.addEventListener('click', async () => {
   const txt = ui.dailyShareCopyBtn.dataset.shareText || ui.dailySharePreview.textContent || '';
   const ok = await copyToClipboard(txt);
   if (ok) {
+    awardDuelChallengerWithToast();
     ui.dailyShareCopyBtn.textContent = t('dailyShareCopied');
   } else {
     selectElementText(ui.dailySharePreview);
@@ -5354,6 +6686,7 @@ ui.dailyShareCopyBtn.addEventListener('click', async () => {
 });
 ui.dailyShareTgBtn.addEventListener('click', () => {
   soundEngine.playClick();
+  awardDuelChallengerWithToast();
   const txt = ui.dailyShareTgBtn.dataset.shareText || '';
   const url = ui.dailyShareTgBtn.dataset.shareUrl || location.href;
   const tgLink = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(txt)}`;
@@ -5369,11 +6702,28 @@ ui.comicSkip.addEventListener('click', () => { soundEngine.playClick(); closeCom
 
 ui.menuClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 ui.resumeBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
-ui.menuDailyBtn.addEventListener('click', () => { soundEngine.playClick(); startDailyGrill(); });
-ui.menuFreeRunBtn.addEventListener('click', () => { soundEngine.playClick(); startFreeRun(); });
+function openFreeRunEntry() {
+  const unlockedCount = PERSONAS.filter((p) => isPersonaUnlocked(p)).length;
+  if (unlockedCount >= 2) {
+    previewPersonaId = null;
+    setModal('modes');
+    const runCard = ui.modesGrid && ui.modesGrid.querySelector('.mode-run');
+    if (runCard) {
+      runCard.classList.add('is-focused');
+      runCard.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      const playBtn = runCard.querySelector('.mode-run-play-btn');
+      if (playBtn) playBtn.focus({ preventScroll: true });
+    }
+    return;
+  }
+  startFreeRun();
+}
+
+if (ui.menuModesBtn) ui.menuModesBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('modes'); });
 ui.menuLevelsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('levels'); });
 ui.menuCodexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('codex'); });
 if (ui.menuTrophiesBtn) ui.menuTrophiesBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('trophies'); });
+if (ui.modesTrophiesBtn) ui.modesTrophiesBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('trophies'); });
 if (ui.menuGuideBtn) ui.menuGuideBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('guide'); });
 if (ui.trophiesClose) ui.trophiesClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 if (ui.mobileShelfToggle) {
@@ -5383,15 +6733,37 @@ if (ui.mobileShelfToggle) {
     syncDOM();
   });
 }
-if (ui.endBodyScroll) ui.endBodyScroll.addEventListener('scroll', updateEndScrollHint);
+if (ui.endBodyScroll) {
+  ui.endBodyScroll.addEventListener('scroll', updateEndScrollHint);
+  ui.endBodyScroll.addEventListener('toggle', () => {
+    requestAnimationFrame(updateEndScrollHint);
+  }, true);
+}
+function scrollContainerByStep(container, onAfterScroll) {
+  if (!container) return;
+  soundEngine.playClick();
+  const step = Math.max(180, Math.round(container.clientHeight * 0.75));
+  container.scrollTop = Math.min(
+    Math.max(0, container.scrollHeight - container.clientHeight),
+    container.scrollTop + step,
+  );
+  if (typeof onAfterScroll === 'function') onAfterScroll();
+}
+
+if (ui.endScrollHint) {
+  ui.endScrollHint.addEventListener('click', () => {
+    scrollContainerByStep(ui.endBodyScroll, updateEndScrollHint);
+  });
+}
 if (ui.endSharePngBtn) {
   ui.endSharePngBtn.addEventListener('click', async () => {
     soundEngine.playClick();
     const view = getViewModel(kernel.S, currentLocale);
+    const isPractice = Boolean(view.campaign && view.campaign.practiceMode);
     const pass = buildReleasePassData(view, currentLocale);
     const res = await generateAndShareResultPng(view);
     if (res === 'shared' || res === 'downloaded') {
-      unlockTrophy('duel_challenger');
+      if (!isPractice) awardDuelChallengerWithToast();
       ui.endSharePngBtn.textContent = pass.readyStatus;
       setTimeout(() => { ui.endSharePngBtn.textContent = t('sharePngBtn'); }, 2200);
     } else if (res === 'failed') {
@@ -5404,16 +6776,20 @@ if (ui.endDuelBtn) {
   ui.endDuelBtn.addEventListener('click', async () => {
     soundEngine.playClick();
     const view = getViewModel(kernel.S, currentLocale);
+    const isPractice = Boolean(view.campaign && view.campaign.practiceMode);
     const url = buildDuelUrl(view);
     const shareText = buildDuelShareText(view, url, currentLocale);
     const ok = await copyToClipboard(shareText);
-    if (ok) unlockTrophy('duel_challenger');
+    if (ok && !isPractice) awardDuelChallengerWithToast();
     ui.endDuelBtn.textContent = ok ? t('duelChallengeCopied') : t('copyFailedBtn');
     setTimeout(() => { ui.endDuelBtn.textContent = t('duelChallengeBtn'); }, 2400);
   });
 }
 ui.menuComicsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('comics'); });
-ui.resetBtn.addEventListener('click', () => { soundEngine.playClick(); requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
+ui.resetBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  guardIsolatedLeave(() => requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1));
+});
 
 function syncResetAllBtn() {
   if (!ui.menuResetAllBtn) return;
@@ -5435,6 +6811,9 @@ function resetAllProgress() {
   const progressKeys = [
     META_KEY,
     CAMPAIGN_SAVE_KEY,
+    RUN_SAVE_KEY,
+    DAILY_SAVE_KEY,
+    ACTIVE_MODE_KEY,
     SEEN_STRIPS_KEY,
     UNLOCKED_STRIPS_KEY,
     TOUR_SEEN_KEY,
@@ -5442,9 +6821,18 @@ function resetAllProgress() {
     DAILY_HISTORY_KEY,
     CODEX_SEEN_KEY,
   ];
+  const nextGen = Math.max(localResetGeneration, readResetGeneration()) + 1;
+  localResetGeneration = nextGen;
   try {
     for (const k of progressKeys) localStorage.removeItem(k);
+    localStorage.setItem(RESET_GEN_KEY, String(nextGen));
   } catch { /* ignore storage errors */ }
+
+  isolatedSession = false;
+  activeSessionId = null;
+  activeSessionRev = 0;
+  staleSession = false;
+  fridayMilestoneRecorded = false;
 
   Object.assign(meta, loadMetaFromStorage());
   Object.assign(runRecord, loadRunRecordFromStorage());
@@ -5470,7 +6858,7 @@ function resetAllProgress() {
   if (ui.comicOverlay) ui.comicOverlay.hidden = true;
   hideCardInfo();
   hideMobileToast();
-  startFreshCampaign(initialSeed);
+  startFreshCampaign(initialSeed, { skipRecordPlayed: true });
 }
 
 if (ui.menuResetAllBtn) {
@@ -5486,14 +6874,46 @@ if (ui.menuResetAllBtn) {
   });
 }
 
-ui.toggleHideBadges.addEventListener('change', () => {
-  saveMeta({ hideBadgesFromAct1: ui.toggleHideBadges.checked });
-  if (kernel.S) {
-    setSettings(kernel.S, { hideBadgesFromAct1: meta.hideBadgesFromAct1 });
+function applyHideBadgesToggle(checked) {
+  saveMeta({ hideBadgesFromAct1: checked });
+  if (kernel.S && !(kernel.S.run && kernel.S.run.active) && !(kernel.S.daily && kernel.S.daily.active)) {
+    setSettings(kernel.S, { hideBadgesFromAct1: checked });
+    if (!checked && levelEntrySnapshot) {
+      enforceMonotonicCleanRunForfeit(levelEntrySnapshot, kernel.S);
+    }
     persistCampaign();
   }
   soundEngine.playClick();
   syncDOM();
+}
+
+ui.toggleHideBadges.addEventListener('change', () => {
+  const checked = ui.toggleHideBadges.checked;
+  const S = kernel.S;
+  const isQualifiedActiveRun = Boolean(
+    !checked
+    && S
+    && G.status() === 'playing'
+    && S.hardcoreQualified === true
+    && !S.practiceMode
+    && !(S.run && S.run.active)
+    && !(S.daily && S.daily.active)
+  );
+  if (isQualifiedActiveRun) {
+    ui.toggleHideBadges.checked = true;
+    soundEngine.playClick();
+    pendingConfirm = {
+      run: () => applyHideBadgesToggle(false),
+      titleKey: 'confirmForfeitCleanRunTitle',
+      textKey: 'confirmForfeitCleanRunText',
+      yesKey: 'confirmForfeitCleanRunYes',
+      noKey: 'confirmForfeitCleanRunNo',
+    };
+    applyConfirmModalCopy(pendingConfirm);
+    setModal('confirm');
+    return;
+  }
+  applyHideBadgesToggle(checked);
 });
 
 ui.soundBtn.addEventListener('click', () => { soundEngine.toggleSfx(); syncDOM(); });
@@ -5501,11 +6921,20 @@ ui.musicBtn.addEventListener('click', () => { soundEngine.toggleMusic(); syncDOM
 
 ui.comicsClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 ui.levelsClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
-ui.resumeCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); resumeSavedCampaign(); });
-ui.startCampaignBtn.addEventListener('click', () => { soundEngine.playClick(); requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
+ui.resumeCampaignBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  guardIsolatedLeave(() => { resumeSavedCampaign(); });
+});
+ui.startCampaignBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  guardIsolatedLeave(() => { requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
+});
 
 ui.guideCodexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('codex'); });
 ui.guideClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+if (ui.guideHeaderClose) {
+  ui.guideHeaderClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+}
 ui.guideTourBtn.addEventListener('click', () => { soundEngine.playClick(); startSpotlightTour(); });
 
 ui.tourPrev.addEventListener('click', () => advanceTourStep(-1));
@@ -5521,6 +6950,7 @@ window.addEventListener('resize', () => {
     syncTourMobileShelfForStep(activeTour.steps[activeTour.currentIdx]);
     positionTourElements();
   }
+  if (activeModal === 'guide') updateGuideScrollHint();
   const nowMobile = window.innerWidth <= 780;
   if (nowMobile !== lastWasMobileViewport) {
     lastWasMobileViewport = nowMobile;
@@ -5556,10 +6986,17 @@ ui.confirmYes.addEventListener('click', () => {
 ui.overtimeFinishBtn.addEventListener('click', () => stepAction('finish_run'));
 ui.overtimeEnterBtn.addEventListener('click', () => stepAction('enter_overtime'));
 ui.endBossBtn.addEventListener('click', () => { soundEngine.playClick(); startBossFight(); });
-ui.endDailyBtn.addEventListener('click', () => { soundEngine.playClick(); startDailyGrill(); });
+ui.endDailyBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  if (!resumeSavedDaily()) startDailyGrill();
+});
+ui.endArchiveBtn.addEventListener('click', () => { soundEngine.playClick(); openDailyArchiveInModes(); });
 ui.missionPortrait.addEventListener('click', () => handleMattPortraitPoke(ui.missionPortrait));
 ui.newsPortrait.addEventListener('click', () => handleMattPortraitPoke(ui.newsPortrait));
-ui.endFreeRunBtn.addEventListener('click', () => { soundEngine.playClick(); startFreeRun(); });
+ui.endFreeRunBtn.addEventListener('click', () => {
+  soundEngine.playClick();
+  if (!resumeSavedFreeRun()) openFreeRunEntry();
+});
 ui.endCodexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('codex'); });
 ui.endSameSeedBtn.addEventListener('click', () => {
   soundEngine.playClick();
@@ -5589,10 +7026,9 @@ ui.nextLevelBtn.addEventListener('click', () => {
 });
 ui.retryLevelBtn.addEventListener('click', () => {
   soundEngine.playClick();
-  hintsUsed = 0;
-  hintData = null;
-  victoryRecordedForRun = false;
+  resetRunUIState();
   if (!kernel.S.practiceMode && levelEntrySnapshot) {
+    enforceMonotonicCleanRunForfeit(levelEntrySnapshot, kernel.S);
     G.restore(levelEntrySnapshot);
     persistCampaign();
   } else {
@@ -5608,18 +7044,50 @@ ui.restartBtn.addEventListener('click', () => {
   if (kernel.S && kernel.S.boss && kernel.S.boss.active) {
     startBossFight();
   } else if (kernel.S && kernel.S.daily && kernel.S.daily.active) {
-    startDailyGrill(kernel.S.daily.dateStr);
+    const isMatchingDuel = Boolean(
+      activeDuelChallenge
+      && activeDuelChallenge.mode === 'daily'
+      && normalizeDailyDate(kernel.S.daily.dateStr) === normalizeDailyDate(activeDuelChallenge.date)
+    );
+    startDailyGrill(kernel.S.daily.dateStr, { keepDuel: isMatchingDuel, isolated: isMatchingDuel });
   } else if (kernel.S && kernel.S.run && kernel.S.run.active) {
-    startFreeRun();
+    const savedRun = (isolatedSession || activeDuelChallenge) ? loadSavedFreeRun() : null;
+    if (savedRun) {
+      const runDayNum = savedRun.state && savedRun.state.run ? (savedRun.state.run.day || 1) : 1;
+      openConfirmModal({
+        titleKey: 'confirmRunTitle',
+        textKey: 'confirmNewRun',
+        textParams: { n: runDayNum },
+        yesKey: 'confirmYes',
+        noKey: 'confirmStay',
+        run: () => startFreeRun(),
+      });
+    } else {
+      startFreeRun();
+    }
   } else {
     requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1);
   }
 });
 
 ui.panelRules.addEventListener('scroll', updateGuideScrollHint);
+if (ui.guide) {
+  ui.guide.addEventListener('toggle', () => {
+    requestAnimationFrame(updateGuideScrollHint);
+  }, true);
+}
+if (ui.guideScrollHint) {
+  ui.guideScrollHint.addEventListener('click', () => {
+    scrollContainerByStep(ui.panelRules, updateGuideScrollHint);
+  });
+}
+window.addEventListener('resize', () => {
+  updateEndScrollHint();
+  updateGuideScrollHint();
+});
 ui.mobileToast.addEventListener('click', hideMobileToast);
 ui.modalBackdrop.addEventListener('click', () => {
-  if (activeModal && activeModal !== 'debrief') {
+  if (activeModal) {
     if (activeModal === 'confirm') pendingConfirm = null;
     soundEngine.playClick();
     setModal(null);
@@ -5719,7 +7187,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  const isEditableTarget = Boolean(
+    e.target && typeof e.target.closest === 'function' && e.target.closest('input, textarea, select, [contenteditable="true"]'),
+  );
+  const blockingModal = hasBlockingModalOpen();
+
   if (e.key === 'Escape') {
+    if (blockingModal) return;
     if (pendingRetroReplaceChoice) { pendingRetroReplaceChoice = null; syncDOM(); return; }
     if (activeModal === 'confirm') pendingConfirm = null;
     if (activeModal !== null) { setModal(null); return; }
@@ -5727,11 +7201,14 @@ window.addEventListener('keydown', (e) => {
     if (G.status() === 'playing') { setModal('pause'); return; }
     return;
   }
+  if (isEditableTarget) return;
   if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+    if (blockingModal || G.status() !== 'playing') return;
     setModal(activeModal === 'guide' ? null : 'guide');
     return;
   }
   if (e.key === 'l' || e.key === 'L' || e.key === 'д' || e.key === 'Д') {
+    if (blockingModal || G.status() !== 'playing') return;
     setModal(activeModal === 'levels' ? null : 'levels');
     return;
   }
@@ -5741,6 +7218,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'p' || e.key === 'P' || e.key === 'з' || e.key === 'З') {
+    if (blockingModal || isInFreeRunMap()) return;
     toggleAskMatt();
     return;
   }
@@ -5768,6 +7246,20 @@ window.addEventListener('keydown', (e) => {
     else if (e.key === '2') { e.preventDefault(); stepAction('review_push'); }
     return;
   }
+  if (view.mission.pendingGlossaryChoice) {
+    if (e.key === '1') { e.preventDefault(); stepAction('glossary_precise'); }
+    else if (e.key === '2') { e.preventDefault(); stepAction('glossary_vague'); }
+    return;
+  }
+  if (view.mission.pendingWayfinderChoice) {
+    const opts = view.mission.pendingWayfinderChoice.options || [];
+    const idx = Number(e.key) - 1;
+    if (idx >= 0 && idx < opts.length) {
+      e.preventDefault();
+      stepAction(opts[idx].id);
+    }
+    return;
+  }
   if (view.run.active && view.run.phase === 'map') {
     if (e.key === '1') { e.preventDefault(); stepAction('choose_node_0'); }
     else if (e.key === '2') { e.preventDefault(); stepAction('choose_node_1'); }
@@ -5780,8 +7272,9 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (view.mission.retroWindow) {
-    const shelfFull = (view.synergies || []).length >= (view.maxRetroSlots || 4);
-    if (pendingRetroReplaceChoice && shelfFull && e.key >= '1' && e.key <= '4') {
+    const maxSlots = view.maxRetroSlots || 4;
+    const shelfFull = (view.synergies || []).length >= maxSlots;
+    if (pendingRetroReplaceChoice && shelfFull && e.key >= '1' && e.key <= String(maxSlots)) {
       const slotIdx = Number(e.key) - 1;
       if (slotIdx < (view.synergies || []).length) {
         e.preventDefault();
@@ -5817,10 +7310,6 @@ window.addEventListener('keydown', (e) => {
     stepAction('subagent');
   } else if (e.key === 'k' || e.key === 'K' || e.key === 'л' || e.key === 'Л') {
     stepAction('compact');
-  } else if (e.key === ' ' || e.code === 'Space') {
-    if (e.target instanceof HTMLButtonElement) return;
-    e.preventDefault();
-    stepAction('wait');
   }
 });
 
@@ -5828,8 +7317,10 @@ kernel.on((ev, payload) => {
   if (ev === 'reset' || ev === 'restore') {
     hintData = null;
     hintCountedThisTurn = false;
+    directHintCountedThisTurn = false;
     if (G.status() === 'playing') {
       victoryRecordedForRun = false;
+      lastRunEarnedTrophies = [];
     }
     if (ev === 'reset') {
       hintsUsed = 0;
@@ -5839,6 +7330,7 @@ kernel.on((ev, payload) => {
     syncDOM();
   } else if (ev === 'step') {
     recordCodexFromStep(kernel.S, payload && payload.id);
+    persistActiveState();
     syncJitCuesOnView(kernel.S ? getViewModel(kernel.S, currentLocale) : null, { reset: false });
     syncDOM();
   }
@@ -5876,24 +7368,35 @@ async function boot() {
   if (parsedChallenge) {
     activeDuelChallenge = parsedChallenge;
     if (parsedChallenge.mode === 'daily') {
-      startDailyGrill(parsedChallenge.date || getTodayDateStr(), { keepDuel: true });
+      startDailyGrill(parsedChallenge.date || getTodayDateStr(), { keepDuel: true, isolated: true });
     } else if (parsedChallenge.mode === 'run') {
       startFreeRun(Number(parsedChallenge.seed) || generateFreshRunSeed(), parsedChallenge.personaId || 'default', {
         allowDuelPersona: true,
         keepDuel: true,
+        isolated: true,
       });
     }
   } else if (query.get('mode') === 'boss') {
     startBossFight(hasSeedParam ? initialSeed : generateFreshRunSeed());
   } else if (query.get('mode') === 'daily') {
-    startDailyGrill(query.get('date') || getTodayDateStr());
+    const targetDate = query.get('date') ? normalizeDailyDate(query.get('date')) : getTodayDateStr();
+    if (targetDate === getTodayDateStr() && !hasSeedParam) {
+      if (!resumeSavedDaily(targetDate)) startDailyGrill(targetDate);
+    } else {
+      startDailyGrill(targetDate, { isolated: hasSeedParam });
+    }
   } else if (query.get('mode') === 'run') {
-    startFreeRun(hasSeedParam ? initialSeed : generateFreshRunSeed());
+    if (!hasSeedParam) {
+      if (!resumeSavedFreeRun()) startFreeRun(generateFreshRunSeed());
+    } else {
+      startFreeRun(initialSeed, null, { isolated: true });
+    }
   } else if (Number.isInteger(startLvl) && startLvl >= 1 && startLvl <= STAGE_SLOTS.length) {
     jumpToStage(startLvl - 1, initialSeed);
-  } else if (!hasSeedParam && !query.has('level') && resumeSavedCampaign()) {
-    // Resumed saved campaign seamlessly
+  } else if (!hasSeedParam && resumeLastActiveMode()) {
+    // Resumed last active mode (Campaign, Free Run, or today's Daily Grill) seamlessly
   } else {
+    isolatedSession = false;
     const rng = makeRng(initialSeed);
     const next = {
       _rng: rng.state,
@@ -5909,7 +7412,7 @@ async function boot() {
     next._rng = rng.state;
     G.restore(next);
     levelEntrySnapshot = G.snapshot();
-    if (!hasSeedParam) persistCampaign();
+    if (!hasSeedParam) persistActiveState();
     maybeOpenStripForCurrentState();
   }
 

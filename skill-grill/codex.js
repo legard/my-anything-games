@@ -63,7 +63,6 @@ export const CASCADE_ONLY_SKILL_IDS = new Set([
   'codebase-design',
 ]);
 const NON_SHELF_CODEX_IDS = new Set(['clear', 'compact', 'handoff', 'subagent', 'continue', 'wait-what', 'grill-me']);
-const COPY_EXAMPLE_CODEX_IDS = new Set(['continue', 'subagent']);
 
 export function normalizeSkillId(rawId) {
   if (typeof rawId !== 'string' || !rawId) return '';
@@ -199,11 +198,12 @@ export function getCodex(locale = DEFAULT_LOCALE) {
     cascadeOnly: Boolean(meta.cascadeOnly) || CASCADE_ONLY_SKILL_IDS.has(meta.id),
     requiresSetup: meta.requiresSetup,
     writesToShelf: !NON_SHELF_CODEX_IDS.has(meta.id),
-    copiesExample: COPY_EXAMPLE_CODEX_IDS.has(meta.id),
+    copiesExample: true,
     knowledgeIds: meta.knowledgeIds.slice(),
     symptom: t(loc, `codex_cards.${meta.id}.symptom`),
     shelfEffect: t(loc, `codex_cards.${meta.id}.shelfEffect`),
     promptExample: t(loc, `codex_cards.${meta.id}.promptExample`),
+    transferPrompt: t(loc, `codex_cards.${meta.id}.transferPrompt`, { task: '{task}' }),
     avoidWhen: t(loc, `codex_cards.${meta.id}.avoidWhen`),
     flavor: t(loc, `codex_cards.${meta.id}.flavor`),
   }));
@@ -297,7 +297,7 @@ const NOTICE_TO_PATTERN = {
   setupAlready: 'setup_tracker',
   misalignment: 'grill_docs',
   alreadyGrilled: 'grill_docs',
-  offRepoUseGrillMe: 'grill_docs',
+  offRepoUseGrillMe: 'off_repo_grill_me',
   needResearch: 'research_api',
   researchUnneeded: 'research_api',
   needWaitWhat: 'jargon_clarify',
@@ -333,6 +333,7 @@ const PATTERN_PICKS = {
   tornado: ['clear', 'subagent'],
   clear_hygiene: ['clear', 'compact'],
   grill_docs: ['grill', 'to-spec'],
+  off_repo_grill_me: ['grill-me', 'clear'],
   setup_tracker: ['setup', 'triage'],
   wayfinder_map: ['wayfinder', 'clear'],
   handoff_proto: ['handoff', 'prototype'],
@@ -385,20 +386,33 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE) {
   }
 
   const patternKey = PATTERN_PICKS[topPattern] ? topPattern : 'clean';
-  const pickIds = PATTERN_PICKS[patternKey];
+  const pickIds = PATTERN_PICKS[patternKey].slice();
+  const hasOffRepoMiss = mistakes.some((m) => m.notice === 'offRepoUseGrillMe');
+  if (hasOffRepoMiss && patternKey !== 'off_repo_grill_me') {
+    const grillIdx = pickIds.indexOf('grill');
+    if (grillIdx !== -1) {
+      pickIds[grillIdx] = 'grill-me';
+    } else if (!pickIds.includes('grill-me') && pickIds.length > 0) {
+      pickIds[pickIds.length - 1] = 'grill-me';
+    }
+  }
   const codex = getCodex(loc);
   const cardsById = Object.fromEntries(codex.cards.map((c) => [c.id, c]));
 
   const recommendations = pickIds.map((pickId) => {
     const card = cardsById[pickId] || codex.cards[0];
+    const reasonPatternKey = (pickId === 'grill-me' && patternKey !== 'off_repo_grill_me')
+      ? 'off_repo_grill_me'
+      : patternKey;
     return {
       id: card.id,
       cmd: card.cmd,
       title: card.title,
-      reason: t(loc, `plan_patterns.${patternKey}.reasons.${pickId}`),
+      reason: t(loc, `plan_patterns.${reasonPatternKey}.reasons.${pickId}`),
       symptom: card.symptom,
       shelfEffect: card.shelfEffect,
       promptExample: card.promptExample,
+      transferPrompt: card.transferPrompt,
       copiesExample: Boolean(card.copiesExample),
     };
   });
@@ -412,6 +426,25 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE) {
     recommendations,
     boundaryTree: codex.boundaryTree,
   };
+}
+
+export function toBareAgentPrompt(promptExample) {
+  const trimmed = typeof promptExample === 'string' ? promptExample.trim() : '';
+  if (!trimmed) return '';
+  const stripped = trimmed.replace(/^\/[a-z0-9-]+(?:\s+[^—–:\n]+?)?\s*(?:—|–|:)\s*/i, '');
+  if (!stripped) return trimmed;
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+
+export function formatPromptWithTask(promptExample, taskText = '', locale = DEFAULT_LOCALE) {
+  const loc = ensureLocale(locale);
+  const prompt = toBareAgentPrompt(promptExample);
+  const cleanedTask = typeof taskText === 'string' ? taskText.replace(/\s+/g, ' ').trim() : '';
+  const task = cleanedTask || t(loc, 'tpTaskPlaceholder');
+  if (prompt.includes('{task}')) {
+    return prompt.replaceAll('{task}', task);
+  }
+  return t(loc, 'tpTaskPromptLine', { task, prompt });
 }
 
 export function buildAgentsMdSnippet(planOrState, stateOrLocale = {}, localeArg) {
@@ -470,5 +503,7 @@ export default {
   getPhaseBoundaryTree,
   getSkillFlavor,
   buildTomorrowPlan,
+  toBareAgentPrompt,
+  formatPromptWithTask,
   buildAgentsMdSnippet,
 };
