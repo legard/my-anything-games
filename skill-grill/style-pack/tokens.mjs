@@ -12,8 +12,13 @@ export default {
     "ground": "#c7709f"
   },
   "type": {
-    "family": "Anton",
-    "weight": 400,
+    "family": "Oswald",
+    "weight": 700,
+    "uiFamily": "Onest",
+    "uiWeights": [
+      400,
+      700
+    ],
     "serif": false,
     "scale": [
       12,

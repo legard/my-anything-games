@@ -69,6 +69,17 @@ export function normalizeSkillId(rawId) {
   return rawId === 'diagnosing-bugs' ? 'diagnose' : rawId;
 }
 
+export function getCodexCardArtPath(rawId, shift = 'day') {
+  const id = normalizeSkillId(rawId);
+  if (!id || !CODEX_VALID_ID_SET.has(id)) return '';
+  if (id === 'continue') return 'assets/boundaries/continue.webp';
+  if (CODEX_BOUNDARY_ID_SET.has(id)) {
+    const suffix = shift === 'night' ? 'night' : 'day';
+    return `assets/boundaries/${id}-${suffix}.webp`;
+  }
+  return `assets/cards/${id}.webp`;
+}
+
 export function hasAutoSkillCascade(feedback) {
   if (!feedback || !Array.isArray(feedback.cascade) || feedback.cascade.length === 0) return false;
   const actionNorm = normalizeSkillId(feedback.action || '');
@@ -206,6 +217,8 @@ export function getCodex(locale = DEFAULT_LOCALE) {
     transferPrompt: t(loc, `codex_cards.${meta.id}.transferPrompt`, { task: '{task}' }),
     avoidWhen: t(loc, `codex_cards.${meta.id}.avoidWhen`),
     flavor: t(loc, `codex_cards.${meta.id}.flavor`),
+    artPathDay: getCodexCardArtPath(meta.id, 'day'),
+    artPathNight: getCodexCardArtPath(meta.id, 'night'),
   }));
 
   const flavors = Object.fromEntries(cards.map((c) => [c.id, c.flavor]));
@@ -325,7 +338,9 @@ const NOTICE_TO_PATTERN = {
   needQuestionnaire: 'human_blockers',
   questionnaireUnneeded: 'human_blockers',
   archUnneeded: 'debt_trail',
+  debt_spike: 'debt_trail',
   reviewPushFatal: 'review_quality',
+  noisySpec: 'review_quality',
   subagentUnneeded: 'general_habits',
 };
 
@@ -486,6 +501,118 @@ export function buildAgentsMdSnippet(planOrState, stateOrLocale = {}, localeArg)
   return rules.join('\n');
 }
 
+export function predictActionContextPreview(rulesApi, S, actId) {
+  if (!rulesApi || !S || !actId || CASCADE_ONLY_SKILL_IDS.has(actId)) return null;
+  if (S.mission && S.mission.retroWindow) return null;
+  const curStatus = typeof rulesApi.status === 'function' ? rulesApi.status(S) : (S.status || 'playing');
+  if (curStatus !== 'playing') return null;
+
+  const curK = S.contextK || 0;
+  const smartMax = S.smartZoneLimit || 100;
+  const riskMax = (rulesApi.config && rulesApi.config.zoneThresholds && rulesApi.config.zoneThresholds.RISK_MAX) || 145;
+  const zoneFor = (k, limit = smartMax) => (k > riskMax ? 'dumb' : (k > limit ? 'risk' : 'smart'));
+
+  const clone = typeof structuredClone === 'function'
+    ? structuredClone(S)
+    : JSON.parse(JSON.stringify(S));
+  const legalActions = typeof rulesApi.actions === 'function' ? (rulesApi.actions(clone) || []) : [];
+  const legalAct = legalActions.find((a) => a && a.id === actId);
+  if (legalAct && typeof rulesApi.apply === 'function') {
+    try {
+      rulesApi.apply(clone, { ...legalAct });
+    } catch {
+      return null;
+    }
+    const nextStatus = typeof rulesApi.status === 'function' ? rulesApi.status(clone) : (clone.status || 'playing');
+    const stageChanged = clone.stage !== S.stage
+      || (clone.run?.day !== S.run?.day)
+      || (clone.run?.phase !== S.run?.phase)
+      || nextStatus !== 'playing';
+    const nextSmartMax = clone.smartZoneLimit || smartMax;
+    const nextK = Math.max(0, clone.contextK || 0);
+    if (stageChanged) {
+      return {
+        curK,
+        nextK,
+        deltaK: nextK - curK,
+        zone: zoneFor(nextK, nextSmartMax),
+        smartMax: nextSmartMax,
+        riskMax,
+        stageChanged: true,
+        nextStatus,
+        nextRunPhase: clone.run?.phase || null,
+        removedIds: [],
+        removedAll: false,
+        unchanged: nextK === curK,
+        rolledBack: Boolean(clone.rolledBack),
+        ok: Boolean(clone.ok),
+        lastNotice: clone.lastNotice || '',
+        simulated: true,
+      };
+    }
+    const nextIds = new Set((clone.stack || []).map((b) => b.id));
+    const prevStack = Array.isArray(S.stack) ? S.stack : [];
+    const removedIds = prevStack.filter((b) => !nextIds.has(b.id)).map((b) => b.id);
+    const removedAll = prevStack.length > 0 && removedIds.length === prevStack.length;
+    return {
+      curK,
+      nextK,
+      deltaK: nextK - curK,
+      zone: zoneFor(nextK, nextSmartMax),
+      smartMax: nextSmartMax,
+      riskMax,
+      stageChanged: false,
+      nextStatus,
+      nextRunPhase: clone.run?.phase || null,
+      removedIds,
+      removedAll,
+      unchanged: nextK === curK && removedIds.length === 0,
+      rolledBack: Boolean(clone.rolledBack),
+      ok: Boolean(clone.ok),
+      lastNotice: clone.lastNotice || '',
+      simulated: true,
+    };
+  }
+
+  if (actId === 'subagent' && typeof rulesApi.getSubagentNetAfterK === 'function') {
+    const nextK = Math.max(0, rulesApi.getSubagentNetAfterK(S));
+    return {
+      curK,
+      nextK,
+      deltaK: nextK - curK,
+      zone: zoneFor(nextK),
+      smartMax,
+      riskMax,
+      removedIds: [],
+      removedAll: false,
+      unchanged: nextK === curK,
+      rolledBack: false,
+      ok: true,
+      lastNotice: '',
+      simulated: false,
+    };
+  }
+  if (typeof rulesApi.tokenCost !== 'function') return null;
+  const addK = rulesApi.tokenCost(S, actId);
+  if (!Number.isFinite(addK)) return null;
+  const nextK = Math.max(0, curK + addK);
+  return {
+    curK,
+    nextK,
+    deltaK: nextK - curK,
+    zone: zoneFor(nextK),
+    smartMax,
+    riskMax,
+    removedIds: [],
+    removedAll: false,
+    unchanged: nextK === curK,
+    rolledBack: false,
+    ok: true,
+    lastNotice: '',
+    simulated: false,
+  };
+}
+
 export default {
   CODEX_CATEGORIES,
   SKILL_CODEX,
@@ -506,4 +633,5 @@ export default {
   toBareAgentPrompt,
   formatPromptWithTask,
   buildAgentsMdSnippet,
+  predictActionContextPreview,
 };
