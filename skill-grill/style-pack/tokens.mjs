@@ -17,6 +17,14 @@ export default {
     "uiFamily": "Onest",
     "uiWeights": [
       400,
+      500,
+      600,
+      700
+    ],
+    "monoFamily": "JetBrains Mono",
+    "monoWeights": [
+      500,
+      600,
       700
     ],
     "serif": false,

@@ -21,7 +21,7 @@ const SKILL_CODEX_META = [
   { id: 'implement', cmd: '/implement', category: 'build', modelInvoked: false, requiresSetup: false, knowledgeIds: ['K7'] },
   { id: 'implement-spec', cmd: '/implement-spec', category: 'build', modelInvoked: false, requiresSetup: true, knowledgeIds: ['K7'] },
   { id: 'tdd', cmd: '/tdd', category: 'build', modelInvoked: false, cascadeOnly: true, requiresSetup: false, knowledgeIds: ['K8'] },
-  { id: 'code-review', cmd: '/code-review', category: 'build', modelInvoked: false, cascadeOnly: true, requiresSetup: true, knowledgeIds: ['K8'] },
+  { id: 'code-review', cmd: '/code-review', category: 'build', modelInvoked: false, cascadeOnly: true, requiresSetup: false, knowledgeIds: ['K8'] },
   { id: 'pr', cmd: '/pr', category: 'build', modelInvoked: false, cascadeOnly: true, requiresSetup: false, knowledgeIds: ['K8'] },
   { id: 'retro', cmd: '/retro', category: 'build', modelInvoked: false, requiresSetup: false, knowledgeIds: ['K10'] },
 
@@ -508,9 +508,32 @@ export function predictActionContextPreview(rulesApi, S, actId) {
   if (curStatus !== 'playing') return null;
 
   const curK = S.contextK || 0;
-  const smartMax = S.smartZoneLimit || 100;
+  const smartMax = typeof rulesApi.getEffectiveSmartMax === 'function'
+    ? rulesApi.getEffectiveSmartMax(S)
+    : (S.smartZoneLimit || 100);
   const riskMax = (rulesApi.config && rulesApi.config.zoneThresholds && rulesApi.config.zoneThresholds.RISK_MAX) || 145;
   const zoneFor = (k, limit = smartMax) => (k > riskMax ? 'dumb' : (k > limit ? 'risk' : 'smart'));
+  const hours = typeof rulesApi.hourCost === 'function' ? rulesApi.hourCost(S, actId) : 0;
+  const reviewRisk = (actId === 'implement' || actId === 'implement-spec') && typeof rulesApi.getReviewRisk === 'function'
+    ? rulesApi.getReviewRisk(S, actId)
+    : 0;
+  const glossaryMismatchPending = (actId === 'implement' || actId === 'implement-spec')
+    && typeof rulesApi.isGlossaryMismatchBouncePending === 'function'
+    && rulesApi.isGlossaryMismatchBouncePending(S, actId);
+  const guaranteed = typeof rulesApi.getGuaranteedActionHpLoss === 'function'
+    ? rulesApi.getGuaranteedActionHpLoss(S, actId)
+    : { riskZoneHpLoss: 0, compactedCloseHpLoss: 0, debtHpLoss: 0, immediateHpLoss: 0, total: 0 };
+
+  const classifyClearStatus = (cloneState) => {
+    if (actId !== 'clear') return null;
+    const notice = cloneState && cloneState.lastNotice ? cloneState.lastNotice : '';
+    const hadStackGrillNoSpec = Boolean(S.mission && S.mission.grilled && S.mission.grillSource === 'stack' && !(S.shelf && S.shelf.spec));
+    if (notice === 'clearWipedGrillMe' || (notice === 'clearWayfinder' && hadStackGrillNoSpec)) return 'wipes_grill_me';
+    if (notice === 'clearTooEarly') return 'rollback_before_spec';
+    if (notice === 'clearLostThread' || notice === 'clearLostThreadCompact') return 'lost_thread';
+    if (notice === 'clearUnneeded') return 'unneeded';
+    return cloneState && cloneState.ok === false ? 'unneeded' : 'ok';
+  };
 
   const clone = typeof structuredClone === 'function'
     ? structuredClone(S)
@@ -524,12 +547,30 @@ export function predictActionContextPreview(rulesApi, S, actId) {
       return null;
     }
     const nextStatus = typeof rulesApi.status === 'function' ? rulesApi.status(clone) : (clone.status || 'playing');
-    const stageChanged = clone.stage !== S.stage
-      || (clone.run?.day !== S.run?.day)
-      || (clone.run?.phase !== S.run?.phase)
-      || nextStatus !== 'playing';
+    const sameBoard = clone.stage === S.stage
+      && (clone.run?.day === S.run?.day)
+      && (clone.run?.phase === S.run?.phase);
+    const stageChanged = !sameBoard || nextStatus !== 'playing';
     const nextSmartMax = clone.smartZoneLimit || smartMax;
     const nextK = Math.max(0, clone.contextK || 0);
+    const clearStatus = classifyClearStatus(clone);
+    const simHpLoss = Math.max(0, (S.repoHealth || 0) - (clone.repoHealth || 0));
+    const isDeterministicPenaltyAction = actId === 'clear' || actId === 'compact' || actId === 'handoff';
+    const guaranteedHpLoss = guaranteed.total > 0
+      ? guaranteed.total
+      : ((isDeterministicPenaltyAction && clone.ok === false) ? simHpLoss : 0);
+    const extraForecast = {
+      hourCost: Number.isFinite(legalAct.hours) ? legalAct.hours : hours,
+      reviewRisk,
+      glossaryMismatchPending: Boolean(glossaryMismatchPending),
+      riskZoneHpLoss: guaranteed.riskZoneHpLoss || 0,
+      compactedCloseHpLoss: guaranteed.compactedCloseHpLoss || 0,
+      debtHpLoss: guaranteed.debtHpLoss || 0,
+      immediateHpLoss: guaranteed.immediateHpLoss || 0,
+      guaranteedHpLoss,
+      clearStatus,
+      clearHpLoss: actId === 'clear' ? simHpLoss : 0,
+    };
     if (stageChanged) {
       return {
         curK,
@@ -539,6 +580,7 @@ export function predictActionContextPreview(rulesApi, S, actId) {
         smartMax: nextSmartMax,
         riskMax,
         stageChanged: true,
+        sameBoard,
         nextStatus,
         nextRunPhase: clone.run?.phase || null,
         removedIds: [],
@@ -548,6 +590,7 @@ export function predictActionContextPreview(rulesApi, S, actId) {
         ok: Boolean(clone.ok),
         lastNotice: clone.lastNotice || '',
         simulated: true,
+        ...extraForecast,
       };
     }
     const nextIds = new Set((clone.stack || []).map((b) => b.id));
@@ -562,6 +605,7 @@ export function predictActionContextPreview(rulesApi, S, actId) {
       smartMax: nextSmartMax,
       riskMax,
       stageChanged: false,
+      sameBoard: true,
       nextStatus,
       nextRunPhase: clone.run?.phase || null,
       removedIds,
@@ -571,8 +615,22 @@ export function predictActionContextPreview(rulesApi, S, actId) {
       ok: Boolean(clone.ok),
       lastNotice: clone.lastNotice || '',
       simulated: true,
+      ...extraForecast,
     };
   }
+
+  const fallbackExtra = {
+    hourCost: hours,
+    reviewRisk,
+    glossaryMismatchPending: Boolean(glossaryMismatchPending),
+    riskZoneHpLoss: guaranteed.riskZoneHpLoss || 0,
+    compactedCloseHpLoss: guaranteed.compactedCloseHpLoss || 0,
+    debtHpLoss: guaranteed.debtHpLoss || 0,
+    immediateHpLoss: guaranteed.immediateHpLoss || 0,
+    guaranteedHpLoss: guaranteed.total || 0,
+    clearStatus: actId === 'clear' ? 'ok' : null,
+    clearHpLoss: 0,
+  };
 
   if (actId === 'subagent' && typeof rulesApi.getSubagentNetAfterK === 'function') {
     const nextK = Math.max(0, rulesApi.getSubagentNetAfterK(S));
@@ -590,6 +648,7 @@ export function predictActionContextPreview(rulesApi, S, actId) {
       ok: true,
       lastNotice: '',
       simulated: false,
+      ...fallbackExtra,
     };
   }
   if (typeof rulesApi.tokenCost !== 'function') return null;
@@ -610,6 +669,7 @@ export function predictActionContextPreview(rulesApi, S, actId) {
     ok: true,
     lastNotice: '',
     simulated: false,
+    ...fallbackExtra,
   };
 }
 

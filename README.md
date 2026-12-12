@@ -25,8 +25,7 @@ Static HTML5 game collection published on GitHub Pages with live `RU / EN` langu
 ### Attribution & Asset Licenses
 
 - **Skill Grill** domain methodology: [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock).
-- `Anton` font: OFL-1.1 (`skill-grill/assets/style-bold-comic/OFL.txt`).
-- `Kenney` audio & sprites: CC0-1.0 (`skill-grill/assets/style-bold-comic/CC0.txt`, `skill-grill/assets/style-bold-comic/art-cc0.txt`).
+- `Oswald`, `Onest` & `JetBrains Mono` fonts: OFL-1.1 (`skill-grill/assets/style-bold-comic/OFL.txt`).
 
 ---
 
@@ -55,5 +54,4 @@ Static HTML5 game collection published on GitHub Pages with live `RU / EN` langu
 ### Атрибуция и лицензии ассетов
 
 - Доменная методология **«Скилл-Гриля»**: [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock).
-- Шрифт `Anton`: OFL-1.1 (`skill-grill/assets/style-bold-comic/OFL.txt`).
-- Аудио и спрайты `Kenney`: CC0-1.0 (`skill-grill/assets/style-bold-comic/CC0.txt`, `skill-grill/assets/style-bold-comic/art-cc0.txt`).
+- Шрифты `Oswald`, `Onest` и `JetBrains Mono`: OFL-1.1 (`skill-grill/assets/style-bold-comic/OFL.txt`).

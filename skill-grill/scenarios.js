@@ -2442,25 +2442,27 @@ export const DAILY_MODIFIERS = [
 const DAILY_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DAILY_EPOCH_UTC_MS = Date.UTC(2026, 0, 1);
 
-export function normalizeDailyDate(dateStr) {
-  if (typeof dateStr === 'string') {
-    const trimmed = dateStr.trim();
-    const m = trimmed.match(DAILY_DATE_RE);
-    if (m) {
-      const y = Number(m[1]);
-      const mo = Number(m[2]);
-      const d = Number(m[3]);
-      const dt = new Date(Date.UTC(y, mo - 1, d));
-      if (
-        dt.getUTCFullYear() === y
-        && dt.getUTCMonth() === mo - 1
-        && dt.getUTCDate() === d
-      ) {
-        return trimmed;
-      }
-    }
+export function parseStrictDailyDate(dateStr) {
+  if (typeof dateStr !== 'string') return null;
+  const trimmed = dateStr.trim();
+  const m = trimmed.match(DAILY_DATE_RE);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (
+    dt.getUTCFullYear() === y
+    && dt.getUTCMonth() === mo - 1
+    && dt.getUTCDate() === d
+  ) {
+    return trimmed;
   }
-  return '2026-12-08';
+  return null;
+}
+
+export function normalizeDailyDate(dateStr) {
+  return parseStrictDailyDate(dateStr) || '2026-12-08';
 }
 
 export function getDailyDayNumber(dateStr) {
@@ -2645,11 +2647,11 @@ function defaultTodayIso() {
  * Legacy entries without liveWin default to liveWin: true.
  */
 export function recomputeDailyStats(playedDatesRaw, todayIso = defaultTodayIso()) {
-  const normToday = normalizeDailyDate(todayIso || defaultTodayIso());
+  const normToday = parseStrictDailyDate(todayIso) || defaultTodayIso();
   const cleanDates = {};
   if (playedDatesRaw && typeof playedDatesRaw === 'object' && !Array.isArray(playedDatesRaw)) {
     for (const [k, v] of Object.entries(playedDatesRaw)) {
-      if (typeof k !== 'string' || normalizeDailyDate(k) !== k || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+      if (typeof k !== 'string' || parseStrictDailyDate(k) !== k || !v || typeof v !== 'object' || Array.isArray(v)) continue;
       const won = Boolean(v.won);
       cleanDates[k] = {
         won,
@@ -2662,8 +2664,9 @@ export function recomputeDailyStats(playedDatesRaw, todayIso = defaultTodayIso()
     }
   }
 
+  // Isolate future dates (> local todayIso) from aggregate wins, streaks, and lastWonDate
   const wonDates = Object.keys(cleanDates)
-    .filter((d) => cleanDates[d].won)
+    .filter((d) => cleanDates[d].won && d <= normToday)
     .sort();
   const liveWonDates = wonDates.filter((d) => cleanDates[d].liveWin);
 
@@ -2705,10 +2708,10 @@ export function applyDailyOutcome(playedDatesRaw, {
   tornadoCount = 0,
   repoHealth = 0,
 } = {}) {
-  const normToday = normalizeDailyDate(todayIso || defaultTodayIso());
+  const normToday = parseStrictDailyDate(todayIso) || defaultTodayIso();
   const base = recomputeDailyStats(playedDatesRaw, normToday);
-  if (!dateStr) return base;
-  const canonicalDate = normalizeDailyDate(dateStr);
+  const canonicalDate = parseStrictDailyDate(dateStr);
+  if (!canonicalDate) return base;
   const prev = base.playedDates[canonicalDate];
   const prevWon = Boolean(prev && prev.won);
   const prevLiveWin = prevWon && prev.liveWin !== false;

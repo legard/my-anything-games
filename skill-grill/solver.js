@@ -229,10 +229,11 @@ export function chooseOptimalAction(O, legal, opts = {}) {
     const fixFatal = Boolean(O.reviewFixFatal);
     const pushDmg = O.reviewPushDamage || 0;
     const pushFatal = (O.repoHealth ?? 100) <= pushDmg;
+    const realisticPushFatal = (O.repoHealth ?? 100) <= (O.reviewPushBaseDamage ?? pushDmg);
     if (mode === 'risky' && !pushFatal && (O.hoursLeft ?? 0) <= needH + 1) {
       return pick('review_push');
     }
-    if (mode === 'realistic' && !pushFatal) {
+    if (mode === 'realistic' && !realisticPushFatal) {
       const h = O.hoursLeft ?? 0;
       const pushThreshold = h >= 6 ? 75 : 55;
       if ((((O.runDay || 1) * 19 + Math.floor(O.contextK || 0) * 7 + h * 11) % 100) < pushThreshold) {
@@ -561,7 +562,10 @@ export function chooseOptimalAction(O, legal, opts = {}) {
     const needSerialH = remTickets * impH + Math.max(0, remTickets - 1) * clearH;
     const needSerialWithInitClear = needSerialH + ((contextK + impK > smartMax || O.windowCompacted || O.implementDirtyInWindow) ? clearH : 0);
 
-    const canFan = has(legalIds, 'implement-spec') && remTickets >= 2;
+    const canFan = has(legalIds, 'implement-spec') && (
+      remTickets >= 2
+      || (mode !== 'realistic' && O.implementDirtyInWindow && hrsLeft < clearH + impH && hrsLeft >= fanH)
+    );
     let pickFan = false;
     if (canFan) {
       if (d4Force === 'implement-spec') {

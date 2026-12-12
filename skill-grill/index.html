@@ -28,9 +28,9 @@
         <div class="bot-top-bar">
           <div class="bot-world-label">
             <span class="bot-led" aria-hidden="true"></span>
-            <span class="bot-world-title" data-i18n="stackTitle">Bot's Context Stack</span>
+            <span class="bot-world-title" data-i18n="botSessionTitle">Bot Session</span>
           </div>
-          <span class="zone-pill" id="bot-zone-pill" data-i18n="zoneSmart">Smart Zone</span>
+          <button type="button" class="zone-pill-btn info-disclosure-btn" id="bot-zone-pill" data-stat-id="zone" aria-expanded="false" aria-controls="card-info" data-i18n="zoneSmart">Smart Zone</button>
         </div>
 
         <div class="bot-hero-grid">
@@ -121,11 +121,12 @@
           <button type="button" class="ga-button tool-btn tool-mode" id="modes-btn" data-i18n="modesBtn" data-i18n-title="modesBtnTitle" title="Choose mode: Ship Week, Free Run, Daily Grill">Modes ▾</button>
           <button type="button" class="ga-button tool-btn tool-codex" id="codex-btn" data-i18n="codexBtn" data-i18n-title="codexBtnTitle" title="Open Skill Codex (20 skills + 5 phase boundaries)">Codex</button>
           <span class="tool-matt-group">
-            <button type="button" class="ga-button tool-btn tool-matt" id="hint-btn" aria-keyshortcuts="P" data-i18n-title="hintBtnTitle" title="Ask Matt (P): 1st click — symptom cue, no penalty; 2nd — show card (stage rank max A)">Ask Matt</button>
-            <button type="button" class="tool-matt-info info-disclosure-btn" id="hint-info-btn" aria-expanded="false" aria-controls="card-info" data-i18n-title="hintInfoBtnAria" data-i18n-aria="hintInfoBtnAria" title="How Ask Matt works" aria-label="How Ask Matt works">?</button>
+            <button type="button" class="ga-button tool-btn tool-matt" id="hint-btn" aria-keyshortcuts="P" data-i18n-title="hintBtnTitle" title="Ask Matt (P): 1st click — symptom cue (no penalty); 2nd — reveal card (caps run rank at A, even after Retry)">Ask Matt</button>
+            <button type="button" class="tool-matt-info info-disclosure-btn" id="hint-info-btn" aria-expanded="false" aria-controls="card-info" data-i18n-title="hintInfoBtnAria" data-i18n-aria="hintInfoBtnAria" title="How Ask Matt works" aria-label="How Ask Matt works">ⓘ</button>
           </span>
           <button type="button" class="ga-button tool-btn" id="guide-btn" aria-keyshortcuts="?" data-i18n-title="guideBtnTitle" data-i18n-aria="guideBtnTitle" title="Game Rules (?)" aria-label="Game Rules (?)"><span class="guide-btn-full" data-i18n="guideBtn">Rules ?</span><span class="guide-btn-compact" aria-hidden="true">?</span></button>
           <button type="button" class="ga-button tool-btn tool-lang" id="locale-btn" data-ga-locale-switch="ru" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Switch language to Russian (RU)" aria-label="Switch language: currently English"><span class="lang-opt" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt is-active" data-lang-opt="en">EN</span></button>
+          <button type="button" class="ga-button tool-btn tool-mute" id="mute-btn" aria-keyshortcuts="M" aria-pressed="false" data-i18n-title="muteBtnTitle" data-i18n-aria="muteBtnAriaOn" title="Mute or unmute all audio (M)" aria-label="Audio on — click to mute (M)">🔊</button>
           <button type="button" class="ga-button tool-btn" id="pause" aria-keyshortcuts="Escape" data-i18n="pauseBtn" data-i18n-title="pauseBtnTitle" title="Menu & Settings (Esc)">Menu</button>
         </div>
       </header>
@@ -299,7 +300,7 @@
       <div id="inspector-anchor" class="inspector-anchor">
         <div id="inspector-rest" class="inspector-rest">
           <span class="tray-hint" id="deck-hint" data-i18n="deckHintMouse">Hover a card or Phase Boundary for Stack forecast · Click a Repo File to preview</span>
-          <span class="insp-rest-keys" aria-hidden="true">1–5 · C/H/S/K · Esc</span>
+          <span class="insp-rest-keys" id="insp-rest-keys" aria-hidden="true">1–5 · C · Esc</span>
         </div>
         <div id="card-info" class="card-info" role="tooltip" aria-live="polite" aria-atomic="true" hidden></div>
       </div>
@@ -346,6 +347,7 @@
     <div id="mobile-sheet-backdrop" class="mobile-sheet-backdrop" hidden aria-hidden="true"></div>
     <div id="modal-backdrop" class="modal-backdrop" hidden aria-hidden="true"></div>
     <div id="mobile-toast" class="mobile-feedback-toast" hidden role="status" aria-live="polite"></div>
+    <div id="audio-toast" class="audio-status-toast" hidden role="status" aria-live="polite"></div>
 
     <!-- Interactive 4-Step Spotlight Tour by Matt -->
     <section id="tour-overlay" class="tour-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
@@ -357,6 +359,7 @@
             <span class="tour-counter" id="tour-counter">Step 1 of 4</span>
             <h2 class="tour-title" id="tour-title"></h2>
           </div>
+          <button type="button" class="ga-button tab-btn tool-btn tool-mute" id="tour-mute-btn" aria-pressed="false" title="Mute / unmute all sound (M)" aria-label="Mute all sound">🔊</button>
           <button type="button" class="ga-button tab-btn tool-lang end-locale-btn" id="tour-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Switch language to Russian (RU)" aria-label="Switch language: currently English"><span class="lang-opt" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt is-active" data-lang-opt="en">EN</span></button>
         </div>
         <p class="tour-text" id="tour-text"></p>
@@ -380,6 +383,7 @@
           </div>
           <div class="comic-head-actions">
             <span class="comic-counter" id="comic-counter"></span>
+            <button type="button" class="ga-button tab-btn tool-btn tool-mute" id="comic-mute-btn" aria-pressed="false" title="Mute / unmute all sound (M)" aria-label="Mute all sound">🔊</button>
             <button type="button" class="ga-button tab-btn tool-lang" id="comic-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Switch language to Russian (RU)" aria-label="Switch language: currently English"><span class="lang-opt" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt is-active" data-lang-opt="en">EN</span></button>
             <button type="button" class="ga-button tab-btn" id="comic-skip" data-i18n="comicSkip">Skip</button>
           </div>
@@ -405,6 +409,10 @@
       </div>
       <p class="review-choice-text" id="review-choice-text"></p>
       <div class="review-choice-actions" id="review-choice-actions"></div>
+      <details class="choice-modal-help" id="review-choice-help">
+        <summary data-i18n="choiceModalHelpSummary">ⓘ How does this choice work?</summary>
+        <p data-i18n="reviewChoiceHelpBody">At most 1 /code-review bounce per stage. “Fix” spends the listed hours (2h in a compacted window or on fan-out; 1h normally) with no review hit, though Risk Zone (−5%/−10%) and compacted-close (−4%) costs still apply. “Push” saves hours at the cost of Repo Health (shielded by /tdd Seams).</p>
+      </details>
     </section>
 
     <!-- Ticket 05: Interactive GLOSSARY.md Wording Choice Modal -->
@@ -419,6 +427,10 @@
       </div>
       <p class="review-choice-text" id="glossary-choice-text"></p>
       <div class="review-choice-actions" id="glossary-choice-actions"></div>
+      <details class="choice-modal-help" id="glossary-choice-help">
+        <summary data-i18n="choiceModalHelpSummary">ⓘ How does this choice work?</summary>
+        <p data-i18n="glossaryChoiceHelpBody">Saving a term to GLOSSARY.md is free (0h, 0k), and the wording is tested after your next /clear: precise wording earns +10 score on build, while vague wording triggers a review mismatch.</p>
+      </details>
     </section>
 
     <!-- Ticket 07: Interactive /wayfinder Frontier Branch Picker Modal -->
@@ -433,6 +445,10 @@
       </div>
       <p class="review-choice-text" id="wayfinder-choice-text"></p>
       <div class="review-choice-actions" id="wayfinder-choice-actions"></div>
+      <details class="choice-modal-help" id="wayfinder-choice-help">
+        <summary data-i18n="choiceModalHelpSummary">ⓘ How does this choice work?</summary>
+        <p data-i18n="wayfinderChoiceHelpBody">Pick one open frontier branch per session. Run /clear between branches — wayfinder:map stays safe in Repo Files. A key branch lifts Fog of War into Out of Scope and saves hours.</p>
+      </details>
     </section>
 
     <!-- Round 06: Overtime Choice Modal -->
@@ -553,6 +569,23 @@
           </button>
         </div>
 
+        <div class="audio-sliders-row" id="audio-sliders-row">
+          <label class="audio-slider-control" for="music-vol">
+            <span class="audio-slider-head">
+              <span data-i18n="musicVolLabel">Music</span>
+              <output class="audio-slider-val" id="music-vol-val" for="music-vol">100%</output>
+            </span>
+            <input type="range" class="audio-slider" id="music-vol" min="0" max="100" step="1" value="100">
+          </label>
+          <label class="audio-slider-control" for="sfx-vol">
+            <span class="audio-slider-head">
+              <span data-i18n="sfxVolLabel">SFX</span>
+              <output class="audio-slider-val" id="sfx-vol-val" for="sfx-vol">100%</output>
+            </span>
+            <input type="range" class="audio-slider" id="sfx-vol" min="0" max="100" step="1" value="100">
+          </label>
+        </div>
+
         <label class="setting-toggle menu-clean-toggle" for="toggle-hide-badges">
           <input type="checkbox" id="toggle-hide-badges">
           <span class="setting-copy">
@@ -604,7 +637,7 @@
       </div>
       <p class="codex-model-note">💡 <span data-i18n="codexModelInvokedNote">Auto-Invoked (model-invoked) — the agent triggers these automatically in real work; playable cards are clicked by you in-game.</span></p>
       <div class="codex-scroll" id="codex-scroll">
-        <div class="codex-grid" id="codex-grid"></div>
+        <div class="codex-grid" id="codex-grid" role="tabpanel"></div>
       </div>
       <div class="codex-footer">
         <button type="button" class="ga-button" data-primary id="codex-done-btn" data-i18n="codexDoneBtn">Back to game</button>
@@ -676,58 +709,160 @@
         </div>
       </div>
 
-      <div id="panel-rules" class="guide-grid">
-        <div class="guide-col">
-          <h3 data-i18n="guideRulesH1">Two Spaces and Two Shifts</h3>
-          <ul>
-            <li data-i18n-html="guideRulesS1Li1"><b>Bot's Context Stack (Session):</b> live chat blocks measured in tokens. Anything not saved to Repo Files is wiped on <code>/clear</code>.</li>
-            <li data-i18n-html="guideRulesS1Li2"><b>Repo Files:</b> persistent files (<code>docs/agents</code>, <code>GLOSSARY.md</code>, <code>SPEC.md</code>, <code>TICKETS</code>, <code>prototype/</code>, <code>research.md</code>, <code>wayfinder:map</code>, <code>/retro</code> guardrails) — survive <code>/clear</code>.</li>
-            <li data-i18n-html="guideRulesS1Li3"><b>Day Shift → Night Shift:</b> clarify scope and write the plan to Repo Files by day; Bot and subagents build tickets by night.</li>
-          </ul>
-          <h3 data-i18n="guideRulesH2">Three Resources and Smooth Degradation</h3>
-          <ul>
-            <li data-i18n-html="guideRulesS2Li1"><b>Smart Zone (0–100k tokens; may narrow to 85k/75k/65k):</b> clean Stack — Bot reasons cleanly and follows domain rules.</li>
-            <li data-i18n-html="guideRulesS2Li2"><b>Risk Zone (above Smart Zone up to 145k tokens):</b> <code>/code-review</code> bounce risk rises from exceeding Smart Zone, <code>/compact</code>, missing <code>GLOSSARY.md</code>, Debt Tax, and <code>Repo Health &lt; 55%</code> (on fan-out) — gamble to save hours, or clear/compact the Stack.</li>
-            <li data-i18n-html="guideRulesS2Li3"><b>Dumb Zone (&gt;145k tokens):</b> Tactical Tornado — Bot forgets the spec and damages <b>Repo Health</b>.</li>
-            <li data-i18n-html="guideRulesS2Li4"><b>Hours to Ship:</b> time budget <b>for the current stage</b> (resets each stage). Hitting <code>0</code> with open work misses the deadline.</li>
-            <li data-i18n-html="guideRulesS2Li5"><b>Repo Health (0–100%):</b> codebase integrity across the whole run. Drops on Tactical Tornado, pushed PR defects, and wrong moves; at <code>0%</code> the release fails.</li>
-          </ul>
-          <h3 data-i18n="guideRulesH3">Quick Glossary</h3>
-          <ul class="glossary-compact">
-            <li data-i18n-html="guideRulesS3Li1"><b>Auto-Invoked</b> — a playable card the agent triggers on its own in real work, clicked by you in-game; a <b>Cascade Step</b> (<code>▸ /...</code>) fires automatically inside a move.</li>
-            <li data-i18n-html="guideRulesS3Li2"><b>Noise</b> — stray logs and scraps in Bot's Context: they don't enter the <code>/code-review</code> formula directly, but burn tokens pushing the Stack into the Risk Zone; <code>Subagent</code> offloads a heavy <code>≥ 18k</code> noise block.</li>
-            <li data-i18n-html="guideRulesS3Li3"><b>Seams</b> — clean module boundaries built for fast, reliable tests.</li>
-            <li data-i18n-html="guideRulesS3Li4"><code>ADR</code> — a concise Repo Files note capturing why an architectural decision was made.</li>
-            <li data-i18n-html="guideRulesS3Li5"><b>Harness</b> — the shell running the agent (terminal, IDE, or CI).</li>
-            <li data-i18n-html="guideRulesS3Li6"><b>Failing test</b> — a reproducible check that reliably catches the bug before editing.</li>
-            <li data-i18n-html="guideRulesS3Li7"><code>docs/agents</code> — issue-tracker config that <code>/setup-matt-pocock-skills</code> writes to Repo Files once.</li>
-            <li data-i18n-html="guideRulesS3Li8"><b>Fan-out</b> (<code>/implement-spec</code>) — running parallel subagents across separate tickets at once.</li>
-            <li data-i18n-html="guideRulesS3Li9"><b>Grilling &amp; vertical slices:</b> questioning requirements before coding (<code>/grill-with-docs</code>) and splitting work into small end-to-end tickets (<code>/to-tickets</code>).</li>
-            <li data-i18n-html="guideRulesS3Li10"><b>Env Guardrail (<code>/retro</code>):</b> a permanent upgrade to repo rules, linters, and tests mounted in Repo Files after a cleared stage.</li>
-            <li data-i18n-html="guideRulesS3Li11"><b><code>/wayfinder</code> map &amp; Fog of War:</b> clears an epic 1 branch per <code>/clear</code>; a key branch lifts <b>Fog of War</b> into Out of Scope (<code>+1 h</code>), grilling auto-closes with the map, and the exit goes either straight to <code>/implement</code> (inplace) or to <code>/to-spec</code>.</li>
-          </ul>
+      <div class="guide-tabbar" role="tablist" data-i18n-aria="guideTablistAria" aria-label="Rules sections">
+        <button type="button" role="tab" class="guide-tab-btn is-active" id="guide-tab-quick" aria-selected="true" aria-controls="guide-panel-quick" tabindex="0" data-guide-tab="quick" data-i18n="guideTabQuick">Quick Start</button>
+        <button type="button" role="tab" class="guide-tab-btn" id="guide-tab-ref" aria-selected="false" aria-controls="guide-panel-ref" tabindex="-1" data-guide-tab="ref" data-i18n="guideTabRef">Mechanics Reference</button>
+      </div>
+
+      <div id="panel-rules" class="guide-body" tabindex="0">
+        <div id="guide-panel-quick" class="guide-panel-quick" role="tabpanel" aria-labelledby="guide-tab-quick">
+          <div class="guide-routes-strip">
+            <p class="guide-quick-goal" data-i18n-html="guideQuickGoal"><b>Ship Week goal:</b> clear 10 stages (Mon–Fri) before <b>Hours to Ship</b> hit 0 and keep <b>Repo Health</b> above 0%.</p>
+            <div class="guide-routes-grid" id="guide-routes-grid">
+              <div class="guide-route-card" data-route="bug">
+                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteBugName">Bug</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                <div class="guide-route-path" data-i18n-html="guideRouteBugPath"><code>/diagnosing-bugs</code> (1 window, no <code>/clear</code>)</div>
+              </div>
+              <div class="guide-route-card" data-route="off_repo">
+                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteOffRepoName">Off-Repo Task</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                <div class="guide-route-path" data-i18n-html="guideRouteOffRepoPath">Prep → <code>/grill-me</code> (no code or PR)</div>
+              </div>
+              <div class="guide-route-card" data-route="single">
+                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteSingleName">1 Ticket</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                <div class="guide-route-path" data-i18n-html="guideRouteSinglePath">Prep → <code>/grill-with-docs</code> → <code>/implement</code></div>
+              </div>
+              <div class="guide-route-card" data-route="multi">
+                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteMultiName">Multi-Ticket</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                <div class="guide-route-path" data-i18n-html="guideRouteMultiPath"><code>/grill-with-docs</code> → <code>/to-spec</code> → <code>/to-tickets</code> → <code>/implement</code> (+<code>/clear</code>) or <code>/implement-spec</code></div>
+              </div>
+              <div class="guide-route-card" data-route="epic">
+                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteEpicName">Epic</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                <div class="guide-route-path" data-i18n-html="guideRouteEpicPath"><code>/wayfinder</code> (1 branch per <code>/clear</code>) → <code>/implement</code> or <code>/to-spec</code></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-grid guide-quick-grid">
+            <div class="guide-col">
+              <h3 data-i18n="guideRulesH1">Two Spaces and Two Shifts</h3>
+              <ul>
+                <li data-i18n-html="guideRulesS1Li1"><b>Bot's Context Stack (Session):</b> live chat blocks measured in tokens. Anything not saved to Repo Files is wiped on <code>/clear</code>.</li>
+                <li data-i18n-html="guideRulesS1Li2"><b>Repo Files:</b> persistent files (<code>docs/agents</code>, <code>GLOSSARY.md</code>, <code>SPEC.md</code>, <code>TICKETS</code>, <code>prototype/</code>, <code>research.md</code>, <code>wayfinder:map</code>, <code>/retro</code> guardrails) — survive <code>/clear</code>.</li>
+                <li data-i18n-html="guideRulesS1Li3"><b>Day Shift → Night Shift:</b> clarify scope and write the plan to Repo Files by day; in Night Shift the plan is ready and it's time to run the build (<code>/implement</code> or <code>/implement-spec</code>).</li>
+              </ul>
+              <h3 data-i18n="guideQuickHelpH">Help &amp; Reading the Table</h3>
+              <ul>
+                <li data-i18n-html="guideQuickHelp1"><b><code>ⓘ</code> badges &amp; Codex:</b> tap any <code>ⓘ</code> pill for inline rules. <b>Rules ?</b> explains table mechanics; <b>Skill Codex</b> holds real-world <code>/skill</code> prompts.</li>
+                <li data-i18n-html="guideQuickHelp2"><b>Card in hand ≠ required move:</b> read the stage mission and symptoms first — not every dealt card belongs in this stage.</li>
+                <li data-i18n-html="guideQuickHelp3"><b>Auto-Invoked vs Cascade:</b> <code>Auto-Invoked</code> cards trigger on their own in real tools, but you click them manually in-game; <code>▸ /…</code> Cascade Steps run automatically.</li>
+                <li data-i18n-html="guideQuickHelp4"><b>Rank &amp; Ask Matt (P):</b> Rank (<code>S/A/B/C</code>) grades cleanliness across the run without blocking victory. 1st click on <b>Ask Matt</b> = free cue; 2nd = reveal card (caps run rank at <code>A</code>, even after Retry).</li>
+              </ul>
+            </div>
+            <div class="guide-col">
+              <h3 data-i18n="guideRulesH2">Three Resources and Smooth Degradation</h3>
+              <ul>
+                <li data-i18n-html="guideRulesS2Li1"><b>Smart Zone (0–100k tokens; 80k with Daily's “Narrow Smart Zone: 80k” modifier, down to 50k in Overtime, and −15k to a 45k floor with Async Senior):</b> clean Stack — Bot reasons cleanly and follows domain rules.</li>
+                <li data-i18n-html="guideRulesS2Li2"><b>Risk Zone (above Smart Zone up to 145k tokens):</b> building here always costs <code>−5%</code> Repo Health (<code>−10%</code> with YOLO Deploy), and <code>/code-review</code> bounce risk rises from exceeding Smart Zone, <code>/compact</code>, missing <code>GLOSSARY.md</code>, Debt Tax, and <code>Repo Health &lt; 60%</code> (on fan-out) — gamble to save hours, or clear/compact the Stack.</li>
+                <li data-i18n-html="guideRulesS2Li3"><b>Dumb Zone (&gt;145k tokens):</b> Tactical Tornado — the work fails, the hour is spent, Tornado noise stays in Stack, and <b>Repo Health</b> takes a hit while Repo Files survive (only Stage 1 Tutorial Shield rolls back a mistake).</li>
+                <li data-i18n-html="guideRulesS2Li4"><b>Hours to Ship:</b> time budget <b>for the current stage</b> (resets each stage). Hitting <code>0</code> with open work misses the deadline.</li>
+                <li data-i18n-html="guideRulesS2Li5"><b>Repo Health (0–100%):</b> codebase integrity across the whole run. Drops on Tactical Tornado, pushed PR defects, and wrong moves; at <code>0%</code> the release fails.</li>
+                <li data-i18n-html="guideQuickGlossaryDiscount"><b><code>GLOSSARY.md</code> discount:</b> writing domain terms via <code>/grill-with-docs</code> cuts later skill token costs by <code>−25%</code>.</li>
+              </ul>
+            </div>
+          </div>
         </div>
-        <div class="guide-col">
-          <h3 data-i18n="guideRulesH4">Four Tactical Dilemmas</h3>
-          <ol>
-            <li data-i18n-html="guideRulesS4Li1">Inside a repo use <code>/grill-with-docs</code> (scope interview + <code>GLOSSARY.md</code> and ADR in Repo Files); outside a repo or stateless — <code>/grill-me</code> (interview in Stack only, wiped on <code>/clear</code>).</li>
-            <li data-i18n-html="guideRulesS4Li2">Gamble on a Risk Zone build vs <code>/clear</code> (when the plan is in Repo Files) vs <code>/compact</code> (lossy gray summary).</li>
-            <li data-i18n-html="guideRulesS4Li3"><code>/improve-codebase-architecture</code> (audit + run the candidate through the flow to remove Debt Tax forever) vs shipping on top of a Ball of Mud.</li>
-            <li data-i18n-html="guideRulesS4Li4">Ticket-by-ticket <code>/implement</code> (with <code>/clear</code> between tickets, safer on fragile repos) vs parallel <code>/implement-spec</code> (no main-chat <code>/clear</code>).</li>
-          </ol>
-          <h3 data-i18n="guideRulesH5">Phase Boundary (Top to Bottom)</h3>
-          <ol>
-            <li data-i18n-html="guideRulesS5Li1"><b>Continue:</b> simply play the next card in the same window.</li>
-            <li data-i18n-html="guideRulesS5Li2"><code>/clear</code> — reset Stack to <code>0k</code> once a phase is ready in Repo Files (after <code>TICKETS</code>, between <code>/implement</code> tickets, between <code>/wayfinder</code> branches, or after single-ticket prep from <code>30k</code> — even lower if build would exceed Smart Zone or the window was compacted). When premature (phase not ready), <code>&lt; 50k</code> is a needless clear and <code>≥ 50k</code> loses the thread (before <code>/to-spec</code> wipes grilling).</li>
-            <li data-i18n-html="guideRulesS5Li3"><code>/handoff</code> — pass context via a handoff file into a clean session (≤ 42k) in 3 cases: separate directory for <code>/prototype</code> (and returning findings), handing to a colleague, or switching harness/fork. Blocked by Jargon Fog — run <code>/wait-what</code> first.</li>
-            <li data-i18n-html="guideRulesS5Li4"><code>Subagent</code> — useful in two cases: offloads the 1 heaviest noise block <code>≥ 18k</code> (<code>+4k</code> summary), OR runs an isolated review cutting <code>/code-review</code> bounce risk by <code>−45%</code> (<code>×0.55</code>, even without an <code>≥ 18k</code> block). A wasted call costs <code>−1h</code>, <code>−6%</code> Repo Health, and <code>+4k</code> noise.</li>
-            <li data-i18n-html="guideRulesS5Li5"><code>/compact</code> — squash the Stack into a Compacted Summary mid-phase (threshold narrows with Smart Zone: 85k/80k/70k/60k): adds <code>+16%</code> <code>/implement</code> risk (or <code>+25%</code> on <code>/implement-spec</code> if compacted before <code>/to-spec</code>, surviving <code>/clear</code>), costs <code>−4%</code> Repo Health on stage close while still compacted (<code>0%</code> with Smart <code>/compact</code> or Iron Lint), and raises serial review fix cost to <code>2h</code> while the current window stays compacted (normal <code>1h</code> after <code>/clear</code>, no last-hour discount).</li>
-          </ol>
+
+        <div id="guide-panel-ref" class="guide-panel-ref" role="tabpanel" aria-labelledby="guide-tab-ref" hidden>
+          <details class="guide-ref-section">
+            <summary data-i18n="guideRef1Title">1. Five Phase Boundaries &amp; Stack Block Types</summary>
+            <div class="guide-ref-body">
+              <h4 data-i18n="guideRulesH5">Phase Boundary (Top to Bottom)</h4>
+              <ol>
+                <li data-i18n-html="guideRulesS5Li1"><b>Continue:</b> simply play the next card in the same window.</li>
+                <li data-i18n-html="guideRulesS5Li2"><code>/clear</code> (<code>1h</code>) — reset Stack to <code>0k</code> once a phase is ready in Repo Files (after <code>TICKETS</code> at <code>&gt; 45k</code>, between <code>/implement</code> tickets, between <code>/wayfinder</code> branches, or after single-ticket prep from <code>30k</code> — even lower if build would exceed Smart Zone or the window was compacted). When premature (phase not ready), <code>&lt; 50k</code> is a needless clear and <code>≥ 50k</code> loses the thread (before <code>/to-spec</code> wipes grilling).</li>
+                <li data-i18n-html="guideRulesS5Li3"><code>/handoff</code> — pass context via a handoff file into a clean session (≤ 42k) in 3 cases: separate directory for <code>/prototype</code> (and returning findings), handing to a colleague, or switching harness/fork. Blocked by Jargon Fog — run <code>/wait-what</code> first.</li>
+                <li data-i18n-html="guideRulesS5Li4"><code>Subagent</code> — useful in two cases: offloads the 1 heaviest noise block <code>≥ 18k</code> (<code>+4k</code> summary), OR runs an isolated review cutting <code>/code-review</code> bounce risk by <code>−45%</code> (<code>×0.55</code>, even without an <code>≥ 18k</code> block). A wasted call costs <code>−1h</code>, <code>−6%</code> Repo Health, and <code>+4k</code> noise.</li>
+                <li data-i18n-html="guideRulesS5Li5"><code>/compact</code> — squash the Stack into a Compacted Summary mid-phase (threshold <code>max(55k, Smart Zone − 25k)</code>: <code>75k</code> at <code>100k</code> base, down to a <code>55k</code> floor): adds <code>+16%</code> <code>/implement</code> risk (or <code>+25%</code> on <code>/implement-spec</code> if compacted before <code>/to-spec</code>, surviving <code>/clear</code>), costs <code>−4%</code> Repo Health on stage close while still compacted (<code>0%</code> with Smart <code>/compact</code> or Iron Lint), and raises serial review fix cost to <code>2h</code> while the current window stays compacted (normal <code>1h</code> after <code>/clear</code>, no last-hour discount).</li>
+              </ol>
+              <h4 data-i18n="guideRef1BlocksH">Stack Block Types</h4>
+              <ul>
+                <li data-i18n-html="guideRef1BlockWork"><b>Working block:</b> normal session progress; disappears on <code>/clear</code> (keep durable files in Repo Files).</li>
+                <li data-i18n-html="guideRulesS3Li2"><b>Noise</b> — stray logs and scraps in Bot's Context: they don't enter the <code>/code-review</code> formula directly, but burn tokens pushing the Stack into the Risk Zone; <code>Subagent</code> offloads a heavy <code>≥ 18k</code> noise block.</li>
+                <li data-i18n-html="guideRef1BlockJargon"><b>Jargon → Clarified:</b> Jargon Fog blocks builds and <code>/handoff</code>; <code>/wait-what</code> (+6k) turns it into a clean Clarified block (also cleared by <code>/clear</code>).</li>
+                <li data-i18n-html="guideRef1BlockCompact"><b>Compacted Summary &amp; Tornado:</b> gray summary from <code>/compact</code> raises review risk and fix cost until <code>/clear</code>; passing <code>145k</code> triggers a Tactical Tornado (work fails, hour is spent, noise stays, Repo Files survive).</li>
+              </ul>
+            </div>
+          </details>
+
+          <details class="guide-ref-section">
+            <summary data-i18n="guideRef2Title">2. /code-review, Noisy Spec, GLOSSARY.md &amp; Four Dilemmas</summary>
+            <div class="guide-ref-body">
+              <ul>
+                <li data-i18n-html="guideRef2Review"><b><code>/code-review</code> rules:</b> at most <b>1 bounce per stage</b>. Fix costs <code>1h</code> normally, or <code>2h</code> in a compacted window or on <code>/implement-spec</code>. On fan-out, <code>Repo Health &lt; 60%</code> adds <code>+18%</code> risk. Guaranteed Risk Zone (<code>−5%/−10%</code>) and compacted-close (<code>−4%</code>) Repo Health costs still apply on Fix.</li>
+                <li data-i18n-html="guideRef2NoisySpec"><b>Noisy Spec:</b> triggered when grilling, <code>/to-spec</code>, or <code>/to-tickets</code> ends inside the Risk Zone (or via Denis's shortcut). Survives <code>/clear</code> and adds <code>+15%</code> risk to <code>/implement</code> and <code>+25%</code> to <code>/implement-spec</code>.</li>
+                <li data-i18n-html="guideRef2Glossary"><b><code>GLOSSARY.md</code> choice:</b> free (<code>0h</code>, <code>0k</code>) wording check tested after your next <code>/clear</code> — precise wording grants <code>+10</code> score on build, while vague wording triggers a review mismatch.</li>
+              </ul>
+              <h4 data-i18n="guideRulesH4">Four Tactical Dilemmas</h4>
+              <ol>
+                <li data-i18n-html="guideRulesS4Li1">Inside a repo use <code>/grill-with-docs</code> (scope interview + <code>GLOSSARY.md</code> and ADR in Repo Files); outside a repo or stateless — <code>/grill-me</code> (interview in Stack only, wiped on <code>/clear</code>).</li>
+                <li data-i18n-html="guideRulesS4Li2">Gamble on a Risk Zone build vs <code>/clear</code> (when the plan is in Repo Files) vs <code>/compact</code> (lossy gray summary).</li>
+                <li data-i18n-html="guideRulesS4Li3"><code>/improve-codebase-architecture</code> (audit + run the candidate through the flow to remove Debt Tax forever) vs shipping on top of a Ball of Mud.</li>
+                <li data-i18n-html="guideRulesS4Li4">Ticket-by-ticket <code>/implement</code> (with <code>/clear</code> between tickets, safer on fragile repos) vs parallel <code>/implement-spec</code> (no main-chat <code>/clear</code>).</li>
+              </ol>
+            </div>
+          </details>
+
+          <details class="guide-ref-section">
+            <summary data-i18n="guideRef3Title">3. Act 2–3 Mechanics, Blocker Order &amp; Glossary</summary>
+            <div class="guide-ref-body">
+              <ul>
+                <li data-i18n-html="guideRef3Carry"><b>Cross-stage carryover:</b> skipping <code>GLOSSARY.md</code> adds <code>+14k</code> drift on later stages; <b>Denis's Time Bomb</b> persists across the run; unresolved tech debt leaves a <b>Debt Tax</b> trail; clean <code>/retro</code> grants a <code>−4k</code> start bonus.</li>
+                <li data-i18n-html="guideRef3DebtBug"><b>Ball of Mud &amp; Echo-Bug:</b> clear tech debt in 3 steps (<code>Survey → /grill-with-docs → build</code>) or pay recurring token/risk tax; skipping bugs or dirty fixes can trigger an echo-bug later.</li>
+                <li data-i18n-html="guideRef3Events"><b>Challenges, Shortcuts, Events &amp; Check Shift:</b> Lena's Challenges give bonus rewards (forfeited if you use Denis's Shortcut); Mid-Stage Events can add OAuth walls or jargon bursts; <b>Check Shift</b> keeps Level 1 cues free while locking Level 2 direct spoilers.</li>
+                <li data-i18n-html="guideRef3Retro"><b>Double <code>/clear</code> &amp; <code>/retro</code> slots:</b> inside <code>/retro</code>, 1st <code>/clear</code> drops to a 1-card session-log pick, 2nd skips. Slots hold 4 guardrails (5 for Lena); full slots unlock <b>Replace</b> or <b>Salvage</b> (<code>+1h</code> or <code>+15%</code> / <code>+8%</code> in Overtime). Risky Guardrails cannot be removed until all slots are full.</li>
+                <li data-i18n-html="guideRef3Order"><b>Blocker order &amp; Tutorial Shield:</b> Jargon Fog → Triage → Bug → Research/Questionnaire → Wayfinder → Prototype → Human Wall. Stage 1 <b>Tutorial Shield</b> rolls back the first mistake of each type with 0 loss.</li>
+              </ul>
+              <h4 data-i18n="guideRulesH3">Quick Glossary</h4>
+              <ul class="glossary-compact">
+                <li data-i18n-html="guideRulesS3Li1"><b>Auto-Invoked</b> — a playable card the agent triggers on its own in real work, clicked by you in-game; a <b>Cascade Step</b> (<code>▸ /...</code>) fires automatically inside a move.</li>
+                <li data-i18n-html="guideRulesS3Li3"><b>Seams</b> — clean module boundaries built for fast, reliable tests.</li>
+                <li data-i18n-html="guideRulesS3Li4"><code>ADR</code> — a concise Repo Files note capturing why an architectural decision was made.</li>
+                <li data-i18n-html="guideRulesS3Li5"><b>Harness</b> — the shell running the agent (terminal, IDE, or CI).</li>
+                <li data-i18n-html="guideRulesS3Li6"><b>Failing test</b> — a reproducible check that reliably catches the bug before editing.</li>
+                <li data-i18n-html="guideRulesS3Li7"><code>docs/agents</code> — issue-tracker config that <code>/setup-matt-pocock-skills</code> writes to Repo Files once.</li>
+                <li data-i18n-html="guideRulesS3Li8"><b>Fan-out</b> (<code>/implement-spec</code>) — running parallel subagents across separate tickets at once.</li>
+                <li data-i18n-html="guideRulesS3Li9"><b>Grilling &amp; vertical slices:</b> questioning requirements before coding (<code>/grill-with-docs</code>) and splitting work into small end-to-end tickets (<code>/to-tickets</code>).</li>
+                <li data-i18n-html="guideRulesS3Li10"><b>Env Guardrail (<code>/retro</code>):</b> a permanent upgrade to repo rules, linters, and tests mounted in Repo Files after a cleared stage.</li>
+                <li data-i18n-html="guideRulesS3Li11"><b><code>/wayfinder</code> map &amp; Fog of War:</b> clears an epic 1 branch per <code>/clear</code>; a key branch lifts <b>Fog of War</b> into Out of Scope (<code>+1 h</code>), grilling auto-closes with the map, and the exit goes either straight to <code>/implement</code> (inplace) or to <code>/to-spec</code>.</li>
+              </ul>
+            </div>
+          </details>
+
+          <details class="guide-ref-section">
+            <summary data-i18n="guideRef4Title">4. Score, Ranks S/A/B/C, Damage Scaling &amp; Retry</summary>
+            <div class="guide-ref-body">
+              <ul>
+                <li data-i18n-html="guideRef4Score"><b>Score &amp; Ranks:</b> total = base move/stage score + <code>Repo Health × 2</code>. <b>S</b>: score <code>≥ 180×N + 160</code>, <code>Repo Health ≥ 85%</code>, <code>0</code> Tornadoes, <code>0</code> Denis's Shortcuts, within mistake limit (<code>≤ 1</code>, Daily <code>0</code>), and <code>0</code> Level 2 Ask Matt reveals. <b>A</b>: <code>0</code> Tornadoes, <code>Repo Health ≥ 65%</code>, score <code>≥ 130×N + 130</code> (or S capped by L2/Shortcut). <b>B</b>: <code>Repo Health ≥ 40%</code>. <b>C</b>: <code>&lt; 40%</code>.</li>
+                <li data-i18n-html="guideRef4Damage"><b>Damage scaling:</b> Stage 1 mistakes deal <code>×0.5</code> damage; Stages 2–3 deal <code>×1.0</code>; Stages 4–10, Free Run, and Daily Grill deal <code>×1.25</code> (Overtime and YOLO Deploy scale further).</li>
+                <li data-i18n-html="guideRef4Retry"><b>Retry rules:</b> retrying a stage resets that stage's board and hours, but run-wide flags persist — a Level 2 Ask Matt reveal keeps the run capped at <code>A</code>, and forfeiting Clean Run stays forfeited.</li>
+              </ul>
+            </div>
+          </details>
+
+          <details class="guide-ref-section">
+            <summary data-i18n="guideRef5Title">5. Game Modes &amp; Practice</summary>
+            <div class="guide-ref-body">
+              <ul>
+                <li data-i18n-html="guideRef5Modes"><b>Modes:</b> <b>Ship Week</b> (10-stage campaign), <b>Free Run</b> (5-day branching map with <b>Personas</b>), endless <b>Overtime</b> (narrowing Smart Zone down to <code>50k</code>, halved healing), <b>Daily Grill</b> (shared daily seed + modifier), and <b>Duel</b> (head-to-head seed challenge).</li>
+                <li data-i18n-html="guideRef5Clean"><b>Clean Run &amp; Practice:</b> enable “No symptom badges from Act 1” before starting for Clean Run credit. Click <code>STAGE 1/10 ▾</code> to jump into <b>Practice</b> on any stage without changing campaign progress or trophies.</li>
+              </ul>
+            </div>
+          </details>
         </div>
       </div>
 
       <button type="button" class="guide-scroll-hint" id="guide-scroll-hint" hidden data-i18n="scrollMoreHint">↓ Scroll down for more rules</button>
-      <div class="guide-keys" data-i18n-html="guideKeys">Keys: <code>1–5</code> cards · <code>C</code> /clear · <code>H</code> /handoff · <code>S</code> Subagent · <code>K</code> /compact · <code>P</code> tip · <code>Space</code> comic · <code>L</code> campaign · <code>?</code> rules · <code>Esc</code> menu.</div>
+      <div class="guide-keys" data-i18n-html="guideKeys">Keys: <code>1–5</code> cards · <code>C</code> /clear · <code>H</code> /handoff · <code>S</code> Subagent · <code>K</code> /compact · <code>P</code> tip · <code>M</code> mute · <code>Space</code> comic · <code>L</code> campaign · <code>?</code> rules · <code>Esc</code> menu.</div>
       <div class="guide-footer">
         <button type="button" class="ga-button tab-btn" id="guide-codex-btn" data-i18n="guideCodexBtn">Skill Codex</button>
         <button type="button" class="ga-button tab-btn" id="guide-tour-btn" data-i18n="guideTourBtn">Table tour</button>

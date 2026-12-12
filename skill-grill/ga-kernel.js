@@ -72,7 +72,7 @@
         step,
         progress: () => Math.max(0, Math.min(1, def.progress(S))),
         snapshot: () => clone(S),
-        restore: (snap) => { S = clone(snap); emit('restore'); },
+        restore: (snap) => { S = clone(snap); if (typeof def.onRestore === 'function') def.onRestore(S); emit('restore'); },
         actionTags: (a) => { const act = find(a); return act && def.tags ? def.tags(S, act) : []; },
         phase: () => (def.phase ? String(def.phase(S)) : 'all'),
       },

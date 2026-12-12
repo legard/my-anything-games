@@ -36,6 +36,7 @@ import {
   getOvertimeSmartMax,
   getRunDayDescriptor,
   normalizeDailyDate,
+  parseStrictDailyDate,
   recomputeDailyStats,
 } from './scenarios.js';
 import {
@@ -579,7 +580,7 @@ export const RETRO_UPGRADES = [
   {
     id: 'tdd_seams',
     name: 'Границы /tdd',
-    effect: '−6k на /implement и 1 раз за этап страхует срыв сборки или Торнадо (0% потерь репо)',
+    effect: '−6k на /implement и 1 раз за этап страхует срыв сборки/пуша или Торнадо при сборке (0% потерь репо)',
     rarity: 'common',
     perStageUses: 1,
     bark: { speaker: 'matt', emotion: 'approve', text: 'Тесты не дали Боту гнать вслепую!' },
@@ -651,7 +652,7 @@ export const RETRO_UPGRADES = [
   {
     id: 'spec_fanout',
     name: 'Веер /implement-spec',
-    effect: '−8k и −10% риска на /implement-spec, плюс +4% Здоровья репо за чистый веер',
+    effect: '−8k и −10% риска [Спека] на /implement-spec, плюс +4% Здоровья репо за чистый веер',
     rarity: 'rare',
     perStageUses: null,
     bark: { speaker: 'bot', emotion: 'smart', text: 'Веер субагентов теперь ещё чище!' },
@@ -660,7 +661,7 @@ export const RETRO_UPGRADES = [
   {
     id: 'yolo_deploy',
     name: 'YOLO-деплой Дениса',
-    effect: 'В Зоне риска скиллы −6k и риск зоны ×0.5, но сборка в Зоне риска −10% репо, а срывы сборки и Торнадо ×1.5',
+    effect: 'В Зоне риска скиллы −6k и риск зоны ×0.5, но сборка в Зоне риска −10% репо, а все масштабируемые ошибки (срывы сборки, Торнадо и промахи) ×1.5',
     rarity: 'cursed',
     cursed: true,
     perStageUses: null,
@@ -794,7 +795,10 @@ function resolveMsg(loc, value, fallback = '', state = null) {
       }
     }
     if ((value.key === 'notice_clear_lost_compact' || value.key === 'notice_compact_early') && resolvedParams.minK === undefined) {
-      resolvedParams.minK = state ? getCompactMinK(state) : 85;
+      resolvedParams.minK = state ? getCompactMinK(state) : 75;
+    }
+    if ((value.key === 'stamp_retro_salvage_heal' || value.key === 'notice_retro_salvage_heal' || value.key === 'bark_retro_salvage_heal') && resolvedParams.pct === undefined) {
+      resolvedParams.pct = state ? getRetroSalvageHealPct(state) : 15;
     }
     if ((value.key === 'notice_clear_unneeded' || value.key === 'notice_research_unneeded') && resolvedParams.hours === undefined) {
       resolvedParams.hours = formatUnit(loc, 'hour', 1);
@@ -1091,6 +1095,11 @@ export function getDebtTaxK(S) {
   return hasChip(S, 'deep_modules') ? Math.round(base * 0.5) : base;
 }
 
+export function getRetroSalvageHealPct(S) {
+  const mult = (S && S.mission && Number.isFinite(S.mission.healMult)) ? S.mission.healMult : 1;
+  return Math.round(15 * mult);
+}
+
 export function applyHeal(S, rawAmount) {
   if (!S || rawAmount <= 0) return 0;
   const mult = (S.mission && Number.isFinite(S.mission.healMult)) ? S.mission.healMult : 1;
@@ -1240,10 +1249,11 @@ function computeShiftId(S) {
   if (!m || (S.run && S.run.active && S.run.phase !== 'stage')) {
     return 'day';
   }
+  if (m.pendingGlossaryChoice || m.pendingWayfinderChoice) {
+    return 'day';
+  }
   const nightReady = m.retroWindow
     || Boolean(m.pendingReviewChoice)
-    || Boolean(m.pendingGlossaryChoice)
-    || Boolean(m.pendingWayfinderChoice)
     || (m.multiTicket && m.ticketsDone && (!m.humanWall || m.wizardDone))
     || (!m.multiTicket && !hasBlockingOpenWork(S) && !m.bugOnly);
   return nightReady ? 'night' : 'day';
@@ -2200,6 +2210,18 @@ function getUnderlyingReviewRisk(S, actionId, opts = {}) {
 /**
  * Deterministic /code-review defect risk (0..85%) when building.
  */
+export function isGlossaryMismatchBouncePending(S, actionId) {
+  if (actionId !== 'implement' && actionId !== 'implement-spec') return false;
+  const m = S && S.mission;
+  if (!m || m.reviewBouncedOnce) return false;
+  if (m.jargonFog && !m.jargonCleared) return false;
+  if (firstBlocker(m)) return false;
+  if (m.humanWall && !m.wizardDone) return false;
+  if (actionId === 'implement-spec' && (!m.multiTicket || !m.ticketsDone)) return false;
+  if (actionId === 'implement' && ((m.multiTicket && !m.ticketsDone) || (m.multiTicket && m.implementDirtyInWindow))) return false;
+  return Boolean(m.glossaryWordingReadyForProof && S.shelf && S.shelf.glossaryWording === 'vague');
+}
+
 export function getReviewRisk(S, actionId, opts = {}) {
   if (actionId !== 'implement' && actionId !== 'implement-spec') return 0;
   const m = S.mission;
@@ -2211,6 +2233,10 @@ export function getReviewRisk(S, actionId, opts = {}) {
   if (m.humanWall && !m.wizardDone) return 0;
   if (actionId === 'implement-spec' && (!m.multiTicket || !m.ticketsDone)) return 0;
   if (actionId === 'implement' && ((m.multiTicket && !m.ticketsDone) || (m.multiTicket && m.implementDirtyInWindow))) return 0;
+
+  if (!opts.ignoreGlossaryMismatch && isGlossaryMismatchBouncePending(S, actionId)) {
+    return 100;
+  }
 
   return getUnderlyingReviewRisk(S, actionId, opts);
 }
@@ -2338,11 +2364,11 @@ function pickRetroChoices(S) {
     return picked;
   }
 
-  // Decked distribution in Free Run: prefer unoffered upgrades until full pool cycled
+  // Decked distribution in Free Run: prefer unoffered upgrades until full pool cycled (pure read)
   let pool = available;
   if (S.run && S.run.active && S.shelf) {
-    if (!Array.isArray(S.shelf.offeredRetroIds)) S.shelf.offeredRetroIds = [];
-    const offeredSet = new Set(S.shelf.offeredRetroIds);
+    const offeredList = Array.isArray(S.shelf.offeredRetroIds) ? S.shelf.offeredRetroIds : [];
+    const offeredSet = new Set(offeredList);
     const fresh = available.filter((u) => !offeredSet.has(u.id));
     if (fresh.length >= wantCount) {
       pool = fresh;
@@ -2350,7 +2376,6 @@ function pickRetroChoices(S) {
       const rest = shuffleDeterministic(available.filter((u) => offeredSet.has(u.id)), S.seed, salt + 29);
       pool = [...fresh, ...rest.slice(0, wantCount - fresh.length)];
     } else {
-      S.shelf.offeredRetroIds = [];
       pool = available;
     }
   }
@@ -2465,8 +2490,7 @@ function isReadyForClear(S) {
 
 function canSubagentHelp(S) {
   const m = S.mission;
-  const noisyK = S.stack.filter((b) => b.noise && !b.jargon).reduce((s, b) => s + b.tokensK, 0);
-  if (noisyK >= 18) return true;
+  if (S.stack.some((b) => b.noise && !b.jargon && b.tokensK >= 18)) return true;
   if (!m.subagentReviewed && (
     getUnderlyingReviewRisk(S, 'implement') > 0
     || getUnderlyingReviewRisk(S, 'implement-spec') > 0
@@ -2654,28 +2678,29 @@ function getUnlockedBoundaryIds(S) {
   return boundaries;
 }
 
-export function legalActionIds(S) {
+function computeHandLayout(S) {
   // Secret Boss Fighting Mode (Round 08 + 1B shuffle-bag & Phase 2 lock)
   if (S.boss && S.boss.active) {
-    if (S.boss.bossHp <= 0 || S.boss.playerHp <= 0) return [];
+    if (S.boss.bossHp <= 0 || S.boss.playerHp <= 0) return { legalIds: [], handSlots: null };
     const list = ['boss_clear', 'boss_wait_what', 'boss_grill', 'boss_subagent'];
     if (S.boss.phase >= 2) list.push('boss_wizard');
     list.push('boss_guard', 'boss_vibecode');
     if (S.boss.superCharge >= 100) list.push('boss_super');
-    return list.filter((id) => id !== S.boss.lockedMoveId);
+    return { legalIds: list.filter((id) => id !== S.boss.lockedMoveId), handSlots: null };
   }
 
   // Free Run non-stage phases
   if (S.run && S.run.active) {
     if (S.run.phase === 'map') {
-      const count = (S.run.currentChoices || []).length;
-      return count >= 2 ? ['choose_node_0', 'choose_node_1'] : ['choose_node_0'];
+      const count = Array.isArray(S.run.currentChoices) ? S.run.currentChoices.length : 0;
+      if (count <= 0) return { legalIds: [], handSlots: null };
+      return { legalIds: count >= 2 ? ['choose_node_0', 'choose_node_1'] : ['choose_node_0'], handSlots: null };
     }
     if (S.run.phase === 'overtime_choice') {
-      return ['finish_run', 'enter_overtime'];
+      return { legalIds: ['finish_run', 'enter_overtime'], handSlots: null };
     }
     if (S.run.phase === 'finished') {
-      return [];
+      return { legalIds: [], handSlots: null };
     }
   }
 
@@ -2683,13 +2708,16 @@ export function legalActionIds(S) {
   // Mid-stage /code-review tactical choice — enforce hour affordability for review_fix (F3)
   if (m.pendingReviewChoice) {
     const fixHours = m.pendingReviewChoice.fixHours ?? 1;
-    return S.hoursLeft >= fixHours ? ['review_fix', 'review_push'] : ['review_push'];
+    return { legalIds: S.hoursLeft >= fixHours ? ['review_fix', 'review_push'] : ['review_push'], handSlots: null };
   }
   if (m.pendingGlossaryChoice) {
-    return ['glossary_precise', 'glossary_vague'];
+    return { legalIds: ['glossary_precise', 'glossary_vague'], handSlots: null };
   }
   if (m.pendingWayfinderChoice) {
-    return (m.pendingWayfinderChoice.options || []).map((o) => o.id);
+    const wfOpts = Array.isArray(m.pendingWayfinderChoice.options)
+      ? m.pendingWayfinderChoice.options.map((o) => (o && typeof o.id === 'string' ? o.id : '')).filter(Boolean)
+      : [];
+    return { legalIds: wfOpts, handSlots: null };
   }
 
   const filterAffordable = (ids) => ids.filter((id) => hourCost(S, id) <= S.hoursLeft);
@@ -2698,12 +2726,11 @@ export function legalActionIds(S) {
   const stageSalt = S.stage * 97 + ((S.run && S.run.day) || 0) * 31 + (m.retroWindow ? 7 : 0);
   const slotOrder = shuffleDeterministic(ALL_HAND_IDS, S.seed, stageSalt);
   const sortStable = (arr) => arr.slice().sort((a, b) => slotOrder.indexOf(a) - slotOrder.indexOf(b));
-  const pinSlots = (arr) => {
+  const computePinnedSlots = (arr) => {
     const desired = sortStable(arr).slice(0, 5);
     const prev = Array.isArray(S.handSlots) ? S.handSlots.slice(0, 5) : [];
     if (prev.length === 0) {
-      S.handSlots = desired.slice();
-      return desired;
+      return { slots: desired.slice(), ordered: desired };
     }
     const desiredSet = new Set(desired);
     const slotLen = Math.max(prev.length, desired.length);
@@ -2730,8 +2757,7 @@ export function legalActionIds(S) {
     while (result.length > 0 && result[result.length - 1] === null) {
       result.pop();
     }
-    S.handSlots = result.slice();
-    return result.filter(Boolean);
+    return { slots: result, ordered: result.filter(Boolean) };
   };
   const known = knownSkills(m.num || 1);
   const boundaries = boundaryIds(known, S);
@@ -2744,20 +2770,20 @@ export function legalActionIds(S) {
       : [];
     const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
     if (m.retroCleared) {
-      return [...(choices.length > 0 ? ['retro-log'] : []), ...salvageActs, 'clear'];
+      return { legalIds: [...(choices.length > 0 ? ['retro-log'] : []), ...salvageActs, 'clear'], handSlots: null };
     }
     const retroActs = [];
     if (choices.length >= 1) retroActs.push('retro-a');
     if (choices.length >= 2) retroActs.push('retro-b');
     if (choices.length >= 3) retroActs.push('retro-c');
-    return [...retroActs, ...salvageActs, 'clear'];
+    return { legalIds: [...retroActs, ...salvageActs, 'clear'], handSlots: null };
   }
 
   if (!S.shelf.docsAgents && m.num === 1 && !(S.run && S.run.active)) {
     const openingPool = ['setup', ...(m.grilled ? [] : ['grill']), 'to-spec'].filter((id) => known.has(id));
-    const orderedOpening = pinSlots(openingPool);
+    const { slots, ordered } = computePinnedSlots(openingPool);
     const openingBoundaries = S.contextK > 95 ? boundaries : ['clear'];
-    return filterAffordable([...orderedOpening, ...openingBoundaries, 'wait']);
+    return { legalIds: filterAffordable([...ordered, ...openingBoundaries, 'wait']), handSlots: slots };
   }
 
   const activeObstacles = [];
@@ -2828,24 +2854,200 @@ export function legalActionIds(S) {
   shuffleDeterministic(FLOW_IDS, S.seed, stageSalt + 5).forEach(pushFill);
   foreignOnramps.slice(1).forEach(pushFill);
 
-  const ordered = pinSlots(cards);
+  const { slots, ordered } = computePinnedSlots(cards);
   const hackExtra = getAvailableDenisHack(S) ? ['denis_hack'] : [];
-  return filterAffordable([...ordered, ...boundaries, ...hackExtra, 'wait']);
+  return { legalIds: filterAffordable([...ordered, ...boundaries, ...hackExtra, 'wait']), handSlots: slots };
+}
+
+export function syncHandSlots(S) {
+  if (!S || !S.mission) return Array.isArray(S && S.handSlots) ? S.handSlots : [];
+  const layout = computeHandLayout(S);
+  if (layout.handSlots !== null) {
+    S.handSlots = layout.handSlots.slice();
+  }
+  return Array.isArray(S.handSlots) ? S.handSlots : [];
+}
+
+export function legalActionIds(S) {
+  return computeHandLayout(S).legalIds;
 }
 
 // --- Canonical Recommendation (used by explicit P hint & solver verification) ---
 
-function isReviewFixFatal(S, choice = null) {
+function getDebtSettlementHpLoss(S) {
+  const m = S && S.mission;
+  if (!m || !m.mudDebt || m.archRefactored || m.archPlanned) return 0;
+  const baseDebt = hasChip(S, 'deep_modules') ? 9 : 18;
+  return damageAmount(S, baseDebt);
+}
+
+export function getGuaranteedActionHpLoss(S, actionId) {
+  const empty = { riskZoneHpLoss: 0, compactedCloseHpLoss: 0, debtHpLoss: 0, immediateHpLoss: 0, total: 0 };
+  const m = S && S.mission;
+  if (!m || m.retroWindow || m.pendingReviewChoice || m.pendingGlossaryChoice || m.pendingWayfinderChoice) {
+    return empty;
+  }
+  const hasCompactedPenalty = Boolean(
+    m.windowCompacted
+    && !m.offRepo
+    && !hasChip(S, 'smart_compact')
+    && !hasChip(S, 'iron_lint')
+  );
+  if (actionId === 'denis_hack') {
+    const hack = getAvailableDenisHack(S);
+    if (!hack) return empty;
+    const addK = tokenCost(S, 'denis_hack');
+    if (addK > 0 && (S.contextK || 0) + addK > ZONE_THRESHOLDS.RISK_MAX) return empty;
+    const immediateHpLoss = (hack.id === 'hack_ts_ignore' && m.bugOnly) ? 16 : 10;
+    const closesBugOnly = Boolean(
+      m.bugOnly
+      && ((hack.id === 'hack_ts_ignore' && (!m.humanWall || m.wizardDone))
+        || (hack.id === 'hack_copypaste' && m.bugFixed && m.humanWall && !m.wizardDone))
+    );
+    const compactedCloseHpLoss = (closesBugOnly && hasCompactedPenalty) ? 4 : 0;
+    const debtHpLoss = closesBugOnly ? getDebtSettlementHpLoss(S) : 0;
+    return {
+      riskZoneHpLoss: 0,
+      compactedCloseHpLoss,
+      debtHpLoss,
+      immediateHpLoss,
+      total: immediateHpLoss + compactedCloseHpLoss + debtHpLoss,
+    };
+  }
+  if (actionId === 'implement' || actionId === 'implement-spec') {
+    const addK = tokenCost(S, actionId);
+    if ((S.contextK || 0) + addK > ZONE_THRESHOLDS.RISK_MAX) return empty;
+    if (m.jargonFog && !m.jargonCleared) return empty;
+    if (firstBlocker(m)) return empty;
+    if (m.humanWall && !m.wizardDone) return empty;
+    if (actionId === 'implement-spec' && (!m.multiTicket || !m.ticketsDone)) return empty;
+    if (actionId === 'implement' && (
+      m.offRepo
+      || m.bugOnly
+      || !m.grilled
+      || (m.multiTicket && (!m.ticketsDone || m.implementDirtyInWindow))
+    )) {
+      return empty;
+    }
+    const smartMax = getEffectiveSmartMax(S);
+    const riskyBuild = ((S.contextK || 0) + addK) > smartMax;
+    const riskZoneHpLoss = riskyBuild ? (hasChip(S, 'yolo_deploy') ? 10 : 5) : 0;
+    const closesStage = actionId === 'implement-spec' || !m.multiTicket || (m.ticketsRemaining || 1) <= 1;
+    const compactedCloseHpLoss = (closesStage && hasCompactedPenalty) ? 4 : 0;
+    const debtHpLoss = closesStage ? getDebtSettlementHpLoss(S) : 0;
+    return {
+      riskZoneHpLoss,
+      compactedCloseHpLoss,
+      debtHpLoss,
+      immediateHpLoss: 0,
+      total: riskZoneHpLoss + compactedCloseHpLoss + debtHpLoss,
+    };
+  }
+  if (actionId === 'diagnose' || actionId === 'wizard') {
+    const addK = tokenCost(S, actionId);
+    if ((S.contextK || 0) + addK > ZONE_THRESHOLDS.RISK_MAX) return empty;
+    if (m.jargonFog && !m.jargonCleared) return empty;
+    const diagBugOnlyActive = Boolean(actionId === 'diagnose' && m.bugOnly && m.bugActive && !m.bugFixed);
+    const closesBugOnly = Boolean(
+      m.bugOnly
+      && ((actionId === 'diagnose' && m.bugActive && !m.bugFixed && (!m.humanWall || m.wizardDone))
+        || (actionId === 'wizard' && m.bugFixed && m.humanWall && !m.wizardDone))
+    );
+    const diagRisky = diagBugOnlyActive && ((S.contextK || 0) + addK > getEffectiveSmartMax(S));
+    const riskZoneHpLoss = diagRisky ? (hasChip(S, 'yolo_deploy') ? 10 : 5) : 0;
+    const compactedCloseHpLoss = (closesBugOnly && hasCompactedPenalty) ? 4 : 0;
+    const debtHpLoss = closesBugOnly ? getDebtSettlementHpLoss(S) : 0;
+    return {
+      riskZoneHpLoss,
+      compactedCloseHpLoss,
+      debtHpLoss,
+      immediateHpLoss: 0,
+      total: riskZoneHpLoss + compactedCloseHpLoss + debtHpLoss,
+    };
+  }
+  return empty;
+}
+
+function getPendingBuildGuaranteedHpLoss(S, choice = null) {
   const m = S && S.mission;
   const c = choice || (m && m.pendingReviewChoice);
-  if (!m || !c) return false;
+  if (!m || !c) return { riskZoneHpLoss: 0, compactedCloseHpLoss: 0, debtHpLoss: 0, total: 0 };
+  const meta = c.sourceMeta || {};
+  const riskZoneHpLoss = meta.riskyBuild ? (hasChip(S, 'yolo_deploy') ? 10 : 5) : 0;
+  const closesStage = !meta.multiTicketTicketOnly;
+  const compactedCloseHpLoss = (
+    closesStage
+    && m.windowCompacted
+    && !m.offRepo
+    && !hasChip(S, 'smart_compact')
+    && !hasChip(S, 'iron_lint')
+  ) ? 4 : 0;
+  const debtHpLoss = closesStage ? getDebtSettlementHpLoss(S) : 0;
+  return {
+    riskZoneHpLoss,
+    compactedCloseHpLoss,
+    debtHpLoss,
+    total: riskZoneHpLoss + compactedCloseHpLoss + debtHpLoss,
+  };
+}
+
+function analyzeReviewFixDeadline(S, choice = null) {
+  const m = S && S.mission;
+  const c = choice || (m && m.pendingReviewChoice);
+  if (!m || !c) return { fatal: false, fanoutOnly: false, hoursAfterFix: S ? (S.hoursLeft || 0) : 0 };
   const fixHours = c.fixHours ?? 1;
   const isIntermediateTicket = Boolean(
     (c.sourceMeta && c.sourceMeta.multiTicketTicketOnly)
     || (m.multiTicket && m.ticketsRemaining > 1 && c.sourceAction !== 'implement-spec')
   );
-  const needAfterFix = isIntermediateTicket ? (hourCost(S, 'clear') + hourCost(S, 'implement')) : 0;
-  return Boolean(S.hoursLeft >= fixHours && isIntermediateTicket && (S.hoursLeft - fixHours) < needAfterFix);
+  if (!(S.hoursLeft >= fixHours && isIntermediateTicket)) {
+    return { fatal: false, fanoutOnly: false, hoursAfterFix: Math.max(0, (S.hoursLeft || 0) - fixHours) };
+  }
+  const hoursAfterFix = S.hoursLeft - fixHours;
+  // Finishing an intermediate ticket with 0h left triggers immediate status(S) === 'lost' (even if a 0h skill exists)
+  if (hoursAfterFix <= 0) {
+    return { fatal: true, fanoutOnly: false, hoursAfterFix: 0 };
+  }
+  const serialNeed = hourCost(S, 'clear') + hourCost(S, 'implement');
+  if (hoursAfterFix >= serialNeed) {
+    return { fatal: false, fanoutOnly: false, hoursAfterFix };
+  }
+  const dailyMod = S.daily && S.daily.active && S.daily.modifier ? S.daily.modifier.id : null;
+  const fanoutEligible = Boolean(
+    m.multiTicket
+    && m.ticketsDone
+    && dailyMod !== 'single_implement'
+    && knownSkills(m.num || 1).has('implement-spec')
+  );
+  if (fanoutEligible) {
+    const fanH = hourCost(S, 'implement-spec');
+    const fanDirectOk = hoursAfterFix >= fanH
+      && ((S.contextK || 0) + tokenCost(S, 'implement-spec')) <= ZONE_THRESHOLDS.RISK_MAX;
+    if (fanDirectOk) {
+      return { fatal: false, fanoutOnly: true, hoursAfterFix };
+    }
+    // Check legal noise offload via Subagent (0h with subagent_pool, or paid if hours allow) before fan-out
+    const heaviestNoise = knownSkills(m.num || 1).has('subagent')
+      ? (S.stack || [])
+        .filter((b) => b && b.noise && !b.jargon && b.tokensK >= 18)
+        .reduce((best, b) => (!best || b.tokensK > best.tokensK ? b : best), null)
+      : null;
+    if (heaviestNoise) {
+      const subH = hourCost(S, 'subagent');
+      const freeSub = hasChip(S, 'subagent_pool') && getSynergyUsesLeft(S, 'subagent_pool') > 0;
+      const summaryCost = freeSub ? 0 : SKILLS.subagent.baseTokens;
+      const afterOffloadK = Math.max(0, (S.contextK || 0) - heaviestNoise.tokensK + summaryCost);
+      const fanCostAfterOffload = tokenCost({ ...S, contextK: afterOffloadK }, 'implement-spec');
+      if (hoursAfterFix >= subH + fanH && (hoursAfterFix - subH) > 0 && (afterOffloadK + fanCostAfterOffload) <= ZONE_THRESHOLDS.RISK_MAX) {
+        return { fatal: false, fanoutOnly: true, hoursAfterFix };
+      }
+    }
+  }
+  return { fatal: true, fanoutOnly: false, hoursAfterFix };
+}
+
+function isReviewFixFatal(S, choice = null) {
+  return analyzeReviewFixDeadline(S, choice).fatal;
 }
 
 export function recommendAction(S, legal) {
@@ -3591,6 +3793,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
     ? stripComicForState(COMIC_STRIPS[nextMission.stripBefore])
     : null;
   syncMirrors(S, { trackSmartExceed: false });
+  syncHandSlots(S);
 }
 
 function makeRunMapMission(day, overtimeDay = 0) {
@@ -4092,14 +4295,14 @@ function completeMissionRelease(S, actionId, {
         }
       }
     } else {
-      const baseDebt = hasChip(S, 'deep_modules') ? 9 : 18;
       if (hasChip(S, 'deep_modules')) markSynergyTriggered(S, 'deep_modules');
-      const debtDmg = damageAmount(S, baseDebt);
+      const debtDmg = getDebtSettlementHpLoss(S);
       S.repoHealth = clamp(S.repoHealth - debtDmg, 0, S.maxRepoHealth);
       S.trail.unresolvedDebt += 1;
       debtOutcome = m.archSurveyed ? 'unplanned' : 'skipped';
     }
   }
+  let stageCloseFatalCause = (debtOutcome === 'unplanned' || debtOutcome === 'skipped') && S.repoHealth <= 0 ? 'debt' : null;
 
   // Risk Zone build HP cost (-5% HP, or -10% with yolo_deploy) & compacted-window close penalty (-4% HP, 0% with smart_compact/iron_lint)
   const onTheEdge = Boolean(riskyBuild && reviewClean && !fixedReview);
@@ -4109,6 +4312,7 @@ function completeMissionRelease(S, actionId, {
     const riskHpLoss = hasChip(S, 'yolo_deploy') ? 10 : 5;
     if (hasChip(S, 'yolo_deploy')) markSynergyTriggered(S, 'yolo_deploy');
     S.repoHealth = clamp(S.repoHealth - riskHpLoss, 0, S.maxRepoHealth);
+    if (S.repoHealth <= 0 && !stageCloseFatalCause) stageCloseFatalCause = 'risk_zone';
   }
   if (m.windowCompacted && !offRepoFinish) {
     if (hasChip(S, 'smart_compact')) {
@@ -4117,15 +4321,32 @@ function completeMissionRelease(S, actionId, {
       markSynergyTriggered(S, 'iron_lint');
     } else {
       S.repoHealth = clamp(S.repoHealth - 4, 0, S.maxRepoHealth);
+      if (S.repoHealth <= 0 && !stageCloseFatalCause) stageCloseFatalCause = 'compact';
     }
   }
   if (S.repoHealth <= 0) {
-    recordOutcome(S, actionId, false, 'debtCollapseFatal', msg('stamp_debt_collapse_fatal'), {
-      consequence: msg('notice_debt_collapse_fatal'),
-      speaker: 'matt',
-      emotion: 'skeptic',
-      bark: msg('bark_debt_collapse_fatal'),
-    });
+    if (stageCloseFatalCause === 'debt') {
+      recordOutcome(S, actionId, false, 'debtCollapseFatal', msg('stamp_debt_collapse_fatal'), {
+        consequence: msg('notice_debt_collapse_fatal'),
+        speaker: 'matt',
+        emotion: 'skeptic',
+        bark: msg('bark_debt_collapse_fatal'),
+      });
+    } else if (stageCloseFatalCause === 'risk_zone') {
+      recordOutcome(S, actionId, false, 'riskZoneCollapseFatal', msg('stamp_risk_zone_collapse_fatal'), {
+        consequence: msg('notice_risk_zone_collapse_fatal', { hp: hasChip(S, 'yolo_deploy') ? 10 : 5 }),
+        speaker: 'matt',
+        emotion: 'skeptic',
+        bark: msg('bark_risk_zone_collapse_fatal'),
+      });
+    } else {
+      recordOutcome(S, actionId, false, 'compactCollapseFatal', msg('stamp_compact_collapse_fatal'), {
+        consequence: msg('notice_compact_collapse_fatal'),
+        speaker: 'matt',
+        emotion: 'skeptic',
+        bark: msg('bark_compact_collapse_fatal'),
+      });
+    }
     checkLossCause(S, 'repoHealth');
     return;
   }
@@ -4273,6 +4494,10 @@ function completeMissionRelease(S, actionId, {
   const nextRetroChoices = pickRetroChoices(S);
   if (S.run && S.run.active && S.shelf && nextRetroChoices.length > 0) {
     if (!Array.isArray(S.shelf.offeredRetroIds)) S.shelf.offeredRetroIds = [];
+    const offeredSet = new Set(S.shelf.offeredRetroIds);
+    if (!nextRetroChoices.some((cid) => !offeredSet.has(cid))) {
+      S.shelf.offeredRetroIds = [];
+    }
     for (const cid of nextRetroChoices) {
       if (!S.shelf.offeredRetroIds.includes(cid)) S.shelf.offeredRetroIds.push(cid);
     }
@@ -4288,6 +4513,7 @@ function completeMissionRelease(S, actionId, {
         subagents,
       });
     } else {
+      S.score += 25;
       const debtStamp = withOnTheEdgeStamp(
         S,
         (S.run && S.run.active && S.run.day > 5)
@@ -4892,6 +5118,7 @@ function startBossState(seed, _tools, options = {}) {
     events: [],
   };
   syncMirrors(S);
+  syncHandSlots(S);
   return S;
 }
 
@@ -5381,6 +5608,7 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
   };
 
   syncMirrors(S);
+  syncHandSlots(S);
   return S;
 }
 
@@ -5540,6 +5768,7 @@ function startRunState(seed, _tools, options = {}) {
   };
 
   syncMirrors(S);
+  syncHandSlots(S);
   return S;
 }
 
@@ -5694,6 +5923,7 @@ function startDailyState(dateStr, _tools, options = {}) {
   };
 
   syncMirrors(S, { trackSmartExceed: false });
+  syncHandSlots(S);
   return S;
 }
 
@@ -6021,13 +6251,18 @@ function normalizeDuelObject(obj, { defaultVersion = 1 } = {}) {
   if (!obj || typeof obj !== 'object') return null;
   const verNum = Number(obj.v);
   const v = Number.isInteger(verNum) && verNum >= 1 ? verNum : defaultVersion;
-  const rulesetNum = Number(obj.ruleset);
-  const ruleset = Number.isInteger(rulesetNum) && rulesetNum >= 1 ? rulesetNum : undefined;
+  let ruleset;
+  if (Object.prototype.hasOwnProperty.call(obj, 'ruleset') && obj.ruleset !== undefined) {
+    if (typeof obj.ruleset !== 'number' || !Number.isInteger(obj.ruleset) || obj.ruleset < 1) {
+      return null;
+    }
+    ruleset = obj.ruleset;
+  }
   const nickname = sanitizeDuelNickname(obj.nickname);
   const archetypeId = sanitizeDuelArchetypeId(obj.archetypeId);
 
   if (obj.mode === 'daily') {
-    const normDate = normalizeDailyDate(obj.date);
+    const normDate = parseStrictDailyDate(obj.date);
     if (!normDate) return null;
     const info = getDailyInfo(normDate);
     const rawMod = obj.modifierId ?? obj.modId ?? obj.mod;
@@ -6193,14 +6428,14 @@ export function buildDuelUrl(stateOrView, baseUrl = '', opts = {}) {
 
 export function isDuelMatchingView(duel, stateOrView) {
   if (!duel || !stateOrView) return false;
+  if (duel.ruleset !== undefined && Number(duel.ruleset) !== DUEL_RULESET_VERSION) return false;
   if (duel.mode === 'daily') {
     if (!stateOrView.daily || !stateOrView.daily.active) return false;
-    const normDate = normalizeDailyDate(duel.date);
+    const normDate = parseStrictDailyDate(duel.date);
     if (!normDate || stateOrView.daily.dateStr !== normDate) return false;
     const viewModId = stateOrView.daily.modifier && stateOrView.daily.modifier.id;
     const duelModId = duel.modifierId || duel.modId || duel.mod || '';
     if (duelModId && viewModId && duelModId !== viewModId) return false;
-    if (duel.ruleset !== undefined && Number(duel.ruleset) !== DUEL_RULESET_VERSION) return false;
     return true;
   }
   if (duel.mode === 'run') {
@@ -6556,6 +6791,9 @@ function applyWithTeaching(S, act) {
     S.rolledBack = false;
     S.repeatMiss = Boolean(before && !S.ok && alreadyShielded);
   }
+  if (status(S) === 'playing') {
+    syncHandSlots(S);
+  }
 
   if (
     inMapOrOvertime
@@ -6602,6 +6840,147 @@ function isFinalStage(S) {
   if (S.daily && S.daily.active) return S.stagesCleared >= S.totalStages - 1;
   if (S.practiceMode) return S.mission.num >= STAGE_SLOTS.length;
   return (S.stagesCleared + 1 >= S.totalStages) || S.mission.num >= STAGE_SLOTS.length;
+}
+
+function applyRetroAction(S, act) {
+  const id = act.id;
+  const m = S.mission;
+
+  if (id === 'retro-salvage-hours') {
+    S.nextStageBonusHours = (S.nextStageBonusHours || 0) + 1;
+    recordOutcome(S, id, true, 'retroSalvaged', msg('stamp_retro_salvage_hours'), {
+      consequence: msg('notice_retro_salvage_hours'),
+      speaker: 'bot',
+      emotion: 'smart',
+      bark: msg('bark_retro_salvage_hours'),
+    });
+    advanceStage(S, true);
+    return;
+  }
+
+  if (id === 'retro-salvage-heal') {
+    const healPct = getRetroSalvageHealPct(S);
+    applyHeal(S, 15);
+    recordOutcome(S, id, true, 'retroSalvaged', msg('stamp_retro_salvage_heal', { pct: healPct }), {
+      consequence: msg('notice_retro_salvage_heal', { pct: healPct }),
+      speaker: 'matt',
+      emotion: 'approve',
+      bark: msg('bark_retro_salvage_heal', { pct: healPct }),
+    });
+    advanceStage(S, true);
+    return;
+  }
+
+  const installRetroChip = (chipObj) => {
+    if (!chipObj || S.shelf.retroChips.includes(chipObj.id)) return null;
+    if (!Array.isArray(S.shelf.collectedRetroChips)) {
+      S.shelf.collectedRetroChips = (S.shelf.retroChips || []).slice();
+    }
+    if (!S.shelf.collectedRetroChips.includes(chipObj.id)) {
+      S.shelf.collectedRetroChips.push(chipObj.id);
+    }
+    if (!S.shelf.retroChipMeta || typeof S.shelf.retroChipMeta !== 'object') {
+      S.shelf.retroChipMeta = {};
+    }
+    const originStage = (S.run && S.run.active)
+      ? (S.run.day || S.stage + 1)
+      : ((S.mission && S.mission.num) || S.stage + 1);
+    S.shelf.retroChipMeta[chipObj.id] = {
+      stageNum: originStage,
+      isRunDay: Boolean(S.run && S.run.active),
+    };
+    const maxSlots = getMaxRetroSlots(S);
+    if (S.shelf.retroChips.length < maxSlots) {
+      S.shelf.retroChips.push(chipObj.id);
+      return null;
+    }
+    const explicitSlot = Number.isInteger(act.replaceSlot) ? act.replaceSlot : 0;
+    const slotIdx = clamp(explicitSlot, 0, S.shelf.retroChips.length - 1);
+    const replacedId = S.shelf.retroChips[slotIdx];
+    S.shelf.retroChips[slotIdx] = chipObj.id;
+    return RETRO_UPGRADES.find((u) => u.id === replacedId) || null;
+  };
+
+  if ((id === 'retro-a' || id === 'retro-b' || id === 'retro-c') && !m.retroCleared) {
+    const choiceIdx = id === 'retro-c' ? 2 : (id === 'retro-b' ? 1 : 0);
+    const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
+    const chosenId = choices[choiceIdx] || choices[0];
+    const chipObj = RETRO_UPGRADES.find((u) => u.id === chosenId);
+    const replaced = installRetroChip(chipObj);
+    const stamp = chipObj ? msg('stamp_retro_synergy', { name: { chipId: chipObj.id, upper: true } }) : msg('stamp_retro_default');
+    let conseqDesc = msg('notice_retro_default');
+    if (chipObj) {
+      const candDesc = replaced
+        ? msg('notice_retro_replaced', {
+          name: { chipId: chipObj.id },
+          replaced: { chipId: replaced.id },
+          effect: { key: `synergy_${chipObj.id}_effect` },
+        })
+        : msg('notice_retro_installed', {
+          name: { chipId: chipObj.id },
+          effect: { key: `synergy_${chipObj.id}_effect` },
+        });
+      conseqDesc = {
+        ...candDesc,
+        maxLen: { ru: 120, en: 125 },
+        shortFallback: msg('notice_retro_installed_short', { name: { chipId: chipObj.id } }),
+      };
+    }
+    recordOutcome(S, id, true, 'retroUpgraded', stamp, {
+      consequence: conseqDesc,
+      speaker: chipObj ? chipObj.bark.speaker : 'matt',
+      emotion: chipObj ? chipObj.bark.emotion : 'approve',
+      bark: chipObj ? msg(`synergy_${chipObj.id}_bark`) : msg('bark_retro_default'),
+      chip: chipObj ? chipObj.id : 'mastery',
+    });
+    advanceStage(S, true);
+    return;
+  }
+
+  if (id === 'retro-log' && m.retroCleared) {
+    const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
+    const pickIdx = Math.floor(deterministicFloat(S.seed, S.stage, S.turn, 77) * Math.max(1, choices.length));
+    const chosenId = choices[pickIdx] || choices[0];
+    const chipObj = RETRO_UPGRADES.find((u) => u.id === chosenId);
+    const replaced = installRetroChip(chipObj);
+    const stamp = chipObj ? msg('stamp_retro_log_synergy', { name: { chipId: chipObj.id, upper: true } }) : msg('stamp_retro_log_default');
+    recordOutcome(S, id, true, 'retroFromLog', stamp, {
+      consequence: chipObj
+        ? (replaced
+          ? msg('notice_retro_log_replaced', { name: { chipId: chipObj.id }, replaced: { chipId: replaced.id } })
+          : msg('notice_retro_log_installed', { name: { chipId: chipObj.id } }))
+        : msg('notice_retro_log_default'),
+      speaker: 'matt',
+      emotion: 'calm',
+      bark: msg('bark_retro_log'),
+      chip: chipObj ? chipObj.id : 'mastery',
+    });
+    advanceStage(S, true);
+    return;
+  }
+
+  if (id === 'clear') {
+    const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
+    if (!m.retroCleared && choices.length > 0) {
+      S.stack = [];
+      m.retroCleared = true;
+      recordOutcome(S, id, true, 'retroClearToLog', msg('stamp_retro_clear_to_log'), {
+        consequence: msg('notice_retro_clear_to_log'),
+        speaker: 'matt',
+        emotion: 'explain',
+        bark: msg('bark_retro_clear_to_log'),
+      });
+      return;
+    }
+    recordOutcome(S, id, true, 'retroSkippedClean', msg('stamp_retro_skip'), {
+      consequence: msg('notice_retro_skip'),
+      speaker: 'bot',
+      emotion: 'smart',
+      bark: msg('bark_retro_skip'),
+    });
+    advanceStage(S, false);
+    return;
+  }
 }
 
 function applyAction(S, act) {
@@ -6783,13 +7162,16 @@ function applyAction(S, act) {
   // --- Interactive /wayfinder frontier branch choice (`wayfinder_pick_<branchId>`) ---
   if (m.pendingWayfinderChoice) {
     const choice = m.pendingWayfinderChoice;
-    const chosenOpt = (choice.options || []).find((o) => o.id === id);
-    if (chosenOpt && S.shelf && S.shelf.wayfinderMap) {
+    const opts = Array.isArray(choice.options) ? choice.options : [];
+    const chosenOpt = opts.find((o) => o && o.id === id);
+    if (chosenOpt && S.shelf && S.shelf.wayfinderMap && Array.isArray(S.shelf.wayfinderMap.tickets)) {
       const wf = S.shelf.wayfinderMap;
-      const branch = (wf.tickets || []).find((t) => t.id === chosenOpt.branchId && !t.resolved);
-      m.pendingWayfinderChoice = null;
-      resolveWayfinderBranch(S, wf, branch, choice.pendingCost || 0, id);
-      checkLossCause(S);
+      const branch = wf.tickets.find((t) => t && t.id === chosenOpt.branchId && !t.resolved);
+      if (branch) {
+        m.pendingWayfinderChoice = null;
+        resolveWayfinderBranch(S, wf, branch, choice.pendingCost || 0, id);
+        checkLossCause(S);
+      }
     }
     return;
   }
@@ -6811,15 +7193,22 @@ function applyAction(S, act) {
     m.denisHackUsedThisStage = true;
     const onFinalStage = isFinalStage(S);
     S.shelf.denisBombs = S.shelf.denisBombs || [];
-    if (!S.shelf.denisBombs.includes(hack.id)) S.shelf.denisBombs.push(hack.id);
+    const alreadyHadBomb = S.shelf.denisBombs.includes(hack.id);
+    if (!alreadyHadBomb) S.shelf.denisBombs.push(hack.id);
     S.trail.denisHacksUsed = (S.trail.denisHacksUsed || 0) + 1;
 
     // Immediate Repo Health cost (-10% HP; -16% on bugOnly hack_ts_ignore)
     const hackHpLoss = (hack.id === 'hack_ts_ignore' && m.bugOnly) ? 16 : 10;
+    const hackStampKey = hack.id === 'hack_ts_ignore'
+      ? 'stamp_hack_ts_ignore'
+      : (hack.id === 'hack_copypaste' ? 'stamp_hack_copypaste' : 'stamp_hack_make_pretty');
+    const hackBaseNoticeKey = hack.id === 'hack_ts_ignore'
+      ? (m.bugOnly ? 'notice_hack_ts_ignore_bug' : 'notice_hack_ts_ignore')
+      : (hack.id === 'hack_copypaste' ? 'notice_hack_copypaste' : 'notice_hack_make_pretty');
     S.repoHealth = clamp(S.repoHealth - hackHpLoss, 0, S.maxRepoHealth);
     if (S.repoHealth <= 0) {
-      recordOutcome(S, id, false, 'denisHackFatal', msg('stamp_hack_ts_ignore'), {
-        consequence: msg('notice_hack_ts_ignore'),
+      recordOutcome(S, id, false, 'denisHackFatal', msg(hackStampKey), {
+        consequence: msg(hackBaseNoticeKey),
         speaker: 'denis',
         emotion: 'cocky',
       });
@@ -6829,7 +7218,9 @@ function applyAction(S, act) {
 
     if (hack.id === 'hack_ts_ignore') {
       if (onFinalStage) {
-        m.finalStageDenisHackRisk = (m.finalStageDenisHackRisk || 0) + 25;
+        // Adding hack_ts_ignore to denisBombs already contributes +15% in getUnderlyingReviewRisk;
+        // add +10% (or +25% if the bomb was already present from an earlier stage) so this final hack adds exactly +25%.
+        m.finalStageDenisHackRisk = (m.finalStageDenisHackRisk || 0) + (alreadyHadBomb ? 25 : 10);
       }
       if (m.bugActive && !m.bugFixed) {
         m.bugFixed = true;
@@ -6839,7 +7230,7 @@ function applyAction(S, act) {
         if (idxNoise >= 0) S.stack.splice(idxNoise, 1);
       }
       recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_ts_ignore'), {
-        consequence: msg(onFinalStage ? 'notice_hack_final_stage' : 'notice_hack_ts_ignore'),
+        consequence: msg(onFinalStage ? (m.bugOnly ? 'notice_hack_ts_ignore_bug' : 'notice_hack_final_stage') : hackBaseNoticeKey),
         speaker: 'denis',
         emotion: 'cocky',
         bark: msg(`denisHack_${hack.id}_bark`),
@@ -6852,9 +7243,11 @@ function applyAction(S, act) {
     }
 
     if (hack.id === 'hack_copypaste') {
+      let copypasteAddedNoise = false;
       if (onFinalStage) {
         if (S.contextK + 18 <= 138) {
           pushStackBlock(S, { kind: 'logs', msgKey: 'stack_denis_bomb_copy', tokensK: 18, noise: true });
+          copypasteAddedNoise = true;
         } else {
           m.finalStageDenisHackRisk = (m.finalStageDenisHackRisk || 0) + 25;
         }
@@ -6869,9 +7262,12 @@ function applyAction(S, act) {
         m.wizardDone = true;
         S.shelf.wizardScript = true;
       }
+      const copyNoticeKey = onFinalStage
+        ? (copypasteAddedNoise ? 'notice_hack_final_stage_copypaste' : 'notice_hack_final_stage')
+        : 'notice_hack_copypaste';
       if (m.bugOnly && m.bugFixed && (!m.humanWall || m.wizardDone)) {
         recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_copypaste'), {
-          consequence: msg(onFinalStage ? 'notice_hack_final_stage' : 'notice_hack_copypaste'),
+          consequence: msg(copyNoticeKey),
           speaker: 'denis',
           emotion: 'cocky',
           bark: msg(`denisHack_${hack.id}_bark`),
@@ -6879,7 +7275,7 @@ function applyAction(S, act) {
         completeMissionRelease(S, 'wizard', { bugOnlyFinish: true, baseScore: 30, diffBonus: 4, reviewClean: false, denisHackFinish: true });
       } else if (!maybeCompleteOffRepo(S, id, { baseScore: 30, diffBonus: 4, reviewClean: false, denisHackFinish: true })) {
         recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_copypaste'), {
-          consequence: msg(onFinalStage ? 'notice_hack_final_stage' : 'notice_hack_copypaste'),
+          consequence: msg(copyNoticeKey),
           speaker: 'denis',
           emotion: 'cocky',
           bark: msg(`denisHack_${hack.id}_bark`),
@@ -6892,10 +7288,12 @@ function applyAction(S, act) {
     if (hack.id === 'hack_make_pretty') {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_hack_make_pretty', tokensK: cost, noise: true });
       m.noisySpec = true;
+      let prettyArmedJargon = false;
       if (onFinalStage) {
         const jargonAlreadyFired = Array.isArray(m.midEventsFired) && m.midEventsFired.includes('jargon_burst');
         if ((!m.jargonFog || m.jargonCleared) && !jargonAlreadyFired) {
           m.finalStagePrettyJargon = true;
+          prettyArmedJargon = true;
         } else {
           m.finalStageDenisHackRisk = (m.finalStageDenisHackRisk || 0) + 25;
         }
@@ -6908,9 +7306,12 @@ function applyAction(S, act) {
         m.specDone = true;
         S.shelf.spec = true;
       }
+      const prettyNoticeKey = onFinalStage
+        ? (prettyArmedJargon ? 'notice_hack_final_stage_make_pretty' : 'notice_hack_final_stage')
+        : 'notice_hack_make_pretty';
       if (!maybeCompleteOffRepo(S, id, { baseScore: 30, diffBonus: 4, reviewClean: false, denisHackFinish: true })) {
         recordOutcome(S, id, true, 'denisHackApplied', msg('stamp_hack_make_pretty'), {
-          consequence: msg(onFinalStage ? 'notice_hack_final_stage' : 'notice_hack_make_pretty'),
+          consequence: msg(prettyNoticeKey),
           speaker: 'denis',
           emotion: 'cocky',
           bark: msg(`denisHack_${hack.id}_bark`),
@@ -6927,140 +7328,7 @@ function applyAction(S, act) {
 
   // --- Retro Window (0 hours, 4-slot Shelf limit with Replace OR Salvage!) ---
   if (m.retroWindow) {
-    if (id === 'retro-salvage-hours') {
-      S.nextStageBonusHours = (S.nextStageBonusHours || 0) + 1;
-      recordOutcome(S, id, true, 'retroSalvaged', msg('stamp_retro_salvage_hours'), {
-        consequence: msg('notice_retro_salvage_hours'),
-        speaker: 'bot',
-        emotion: 'smart',
-        bark: msg('bark_retro_salvage_hours'),
-      });
-      advanceStage(S, true);
-      return;
-    }
-
-    if (id === 'retro-salvage-heal') {
-      applyHeal(S, 15);
-      recordOutcome(S, id, true, 'retroSalvaged', msg('stamp_retro_salvage_heal'), {
-        consequence: msg('notice_retro_salvage_heal'),
-        speaker: 'matt',
-        emotion: 'approve',
-        bark: msg('bark_retro_salvage_heal'),
-      });
-      advanceStage(S, true);
-      return;
-    }
-
-    const installRetroChip = (chipObj) => {
-      if (!chipObj || S.shelf.retroChips.includes(chipObj.id)) return null;
-      if (!Array.isArray(S.shelf.collectedRetroChips)) {
-        S.shelf.collectedRetroChips = (S.shelf.retroChips || []).slice();
-      }
-      if (!S.shelf.collectedRetroChips.includes(chipObj.id)) {
-        S.shelf.collectedRetroChips.push(chipObj.id);
-      }
-      if (!S.shelf.retroChipMeta || typeof S.shelf.retroChipMeta !== 'object') {
-        S.shelf.retroChipMeta = {};
-      }
-      const originStage = (S.run && S.run.active)
-        ? (S.run.day || S.stage + 1)
-        : ((S.mission && S.mission.num) || S.stage + 1);
-      S.shelf.retroChipMeta[chipObj.id] = {
-        stageNum: originStage,
-        isRunDay: Boolean(S.run && S.run.active),
-      };
-      const maxSlots = getMaxRetroSlots(S);
-      if (S.shelf.retroChips.length < maxSlots) {
-        S.shelf.retroChips.push(chipObj.id);
-        return null;
-      }
-      const explicitSlot = Number.isInteger(act.replaceSlot) ? act.replaceSlot : 0;
-      const slotIdx = clamp(explicitSlot, 0, S.shelf.retroChips.length - 1);
-      const replacedId = S.shelf.retroChips[slotIdx];
-      S.shelf.retroChips[slotIdx] = chipObj.id;
-      return RETRO_UPGRADES.find((u) => u.id === replacedId) || null;
-    };
-
-    if ((id === 'retro-a' || id === 'retro-b' || id === 'retro-c') && !m.retroCleared) {
-      const choiceIdx = id === 'retro-c' ? 2 : (id === 'retro-b' ? 1 : 0);
-      const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
-      const chosenId = choices[choiceIdx] || choices[0];
-      const chipObj = RETRO_UPGRADES.find((u) => u.id === chosenId);
-      const replaced = installRetroChip(chipObj);
-      const stamp = chipObj ? msg('stamp_retro_synergy', { name: { chipId: chipObj.id, upper: true } }) : msg('stamp_retro_default');
-      let conseqDesc = msg('notice_retro_default');
-      if (chipObj) {
-        const candDesc = replaced
-          ? msg('notice_retro_replaced', {
-            name: { chipId: chipObj.id },
-            replaced: { chipId: replaced.id },
-            effect: { key: `synergy_${chipObj.id}_effect` },
-          })
-          : msg('notice_retro_installed', {
-            name: { chipId: chipObj.id },
-            effect: { key: `synergy_${chipObj.id}_effect` },
-          });
-        conseqDesc = {
-          ...candDesc,
-          maxLen: { ru: 120, en: 125 },
-          shortFallback: msg('notice_retro_installed_short', { name: { chipId: chipObj.id } }),
-        };
-      }
-      recordOutcome(S, id, true, 'retroUpgraded', stamp, {
-        consequence: conseqDesc,
-        speaker: chipObj ? chipObj.bark.speaker : 'matt',
-        emotion: chipObj ? chipObj.bark.emotion : 'approve',
-        bark: chipObj ? msg(`synergy_${chipObj.id}_bark`) : msg('bark_retro_default'),
-        chip: chipObj ? chipObj.id : 'mastery',
-      });
-      advanceStage(S, true);
-      return;
-    }
-
-    if (id === 'retro-log' && m.retroCleared) {
-      const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
-      const pickIdx = Math.floor(deterministicFloat(S.seed, S.stage, S.turn, 77) * Math.max(1, choices.length));
-      const chosenId = choices[pickIdx] || choices[0];
-      const chipObj = RETRO_UPGRADES.find((u) => u.id === chosenId);
-      const replaced = installRetroChip(chipObj);
-      const stamp = chipObj ? msg('stamp_retro_log_synergy', { name: { chipId: chipObj.id, upper: true } }) : msg('stamp_retro_log_default');
-      recordOutcome(S, id, true, 'retroFromLog', stamp, {
-        consequence: chipObj
-          ? (replaced
-            ? msg('notice_retro_log_replaced', { name: { chipId: chipObj.id }, replaced: { chipId: replaced.id } })
-            : msg('notice_retro_log_installed', { name: { chipId: chipObj.id } }))
-          : msg('notice_retro_log_default'),
-        speaker: 'matt',
-        emotion: 'calm',
-        bark: msg('bark_retro_log'),
-        chip: chipObj ? chipObj.id : 'mastery',
-      });
-      advanceStage(S, true);
-      return;
-    }
-
-    if (id === 'clear') {
-      const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
-      if (!m.retroCleared && choices.length > 0) {
-        S.stack = [];
-        m.retroCleared = true;
-        recordOutcome(S, id, true, 'retroClearToLog', msg('stamp_retro_clear_to_log'), {
-          consequence: msg('notice_retro_clear_to_log'),
-          speaker: 'matt',
-          emotion: 'explain',
-          bark: msg('bark_retro_clear_to_log'),
-        });
-        return;
-      }
-      recordOutcome(S, id, true, 'retroSkippedClean', msg('stamp_retro_skip'), {
-        consequence: msg('notice_retro_skip'),
-        speaker: 'bot',
-        emotion: 'smart',
-        bark: msg('bark_retro_skip'),
-      });
-      advanceStage(S, false);
-      return;
-    }
+    applyRetroAction(S, act);
     return;
   }
 
@@ -7334,7 +7602,10 @@ function applyAction(S, act) {
         bark: msg('bark_handoff_external'),
       });
     } else {
-      const blockedByJargon = Boolean(m.uiFog && !m.prototyped && m.jargonFog && !m.jargonCleared);
+      const blockedByJargon = Boolean(
+        ((m.uiFog && !m.prototyped) || (m.handoffExternal && !m.handoffExternalDone))
+        && m.jargonFog && !m.jargonCleared
+      );
       S.repoHealth = clamp(S.repoHealth - 8, 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'handoffUnneeded', msg(blockedByJargon ? 'stamp_handoff_jargon' : 'stamp_handoff_unneeded'), {
         consequence: msg(blockedByJargon ? 'notice_handoff_jargon' : 'notice_handoff_unneeded'),
@@ -8220,7 +8491,7 @@ function applyAction(S, act) {
     let glossaryProofClean = false;
     if (m.glossaryWordingReadyForProof) {
       m.glossaryWordingReadyForProof = false;
-      if (S.shelf.glossaryWording === 'vague') {
+      if (S.shelf.glossaryWording === 'vague' && !m.reviewBouncedOnce) {
         m.glossaryProofResult = 'mismatch';
         openGlossaryMismatchChoice(S, id, buildMeta);
         return;
@@ -8305,7 +8576,7 @@ function applyAction(S, act) {
     let glossaryProofClean = false;
     if (m.glossaryWordingReadyForProof) {
       m.glossaryWordingReadyForProof = false;
-      if (S.shelf.glossaryWording === 'vague') {
+      if (S.shelf.glossaryWording === 'vague' && !m.reviewBouncedOnce) {
         m.glossaryProofResult = 'mismatch';
         openGlossaryMismatchChoice(S, id, buildMeta);
         return;
@@ -8558,6 +8829,18 @@ function finishPendingBuild(S, actionId, meta, { reviewClean = true, fixedReview
       if (hasChip(S, 'yolo_deploy')) markSynergyTriggered(S, 'yolo_deploy');
       S.repoHealth = clamp(S.repoHealth - riskHpLoss, 0, S.maxRepoHealth);
     }
+    if (S.repoHealth <= 0) {
+      recordOutcome(S, actionId, false, 'riskZoneCollapseFatal', msg('stamp_risk_zone_collapse_fatal'), {
+        consequence: msg('notice_risk_zone_collapse_fatal', { hp: hasChip(S, 'yolo_deploy') ? 10 : 5 }),
+        speaker: 'matt',
+        emotion: 'skeptic',
+        bark: msg('bark_risk_zone_collapse_fatal'),
+        cascade: ['tdd', 'code-review'],
+        subagents: 1,
+      });
+      checkLossCause(S, 'repoHealth');
+      return;
+    }
     const doneNum = m.ticketsTotal - m.ticketsRemaining;
     recordOutcome(S, actionId, true, 'ticketDoneMoreLeft', overrideStamp || msg('stamp_ticket_done', { done: doneNum, total: m.ticketsTotal }), {
       consequence: overrideConsequence || msg('notice_ticket_done', { done: doneNum, total: m.ticketsTotal }),
@@ -8578,11 +8861,13 @@ function finishPendingBuild(S, actionId, meta, { reviewClean = true, fixedReview
     reviewClean,
     fixedReview,
   });
-  if (overrideStamp) {
-    S.lastStamp = overrideStamp;
-  }
-  if (overrideConsequence) {
-    S.lastConsequence = overrideConsequence;
+  if (S.repoHealth > 0) {
+    if (overrideStamp) {
+      S.lastStamp = overrideStamp;
+    }
+    if (overrideConsequence) {
+      S.lastConsequence = overrideConsequence;
+    }
   }
 }
 
@@ -8893,7 +9178,13 @@ export function observe(S) {
     glossaryProofResult: m.glossaryProofResult || null,
     reviewFixHours: m.pendingReviewChoice ? m.pendingReviewChoice.fixHours : 0,
     reviewFixFatal: isReviewFixFatal(S),
-    reviewPushDamage: m.pendingReviewChoice ? (m.pendingReviewChoice.pushDamage || 0) : 0,
+    reviewPushBaseDamage: m.pendingReviewChoice ? (m.pendingReviewChoice.pushDamage || 0) : 0,
+    reviewPushDamage: (() => {
+      if (!m.pendingReviewChoice) return 0;
+      const tddReady = hasChip(S, 'tdd_seams') && getSynergyUsesLeft(S, 'tdd_seams') > 0;
+      const pushHit = tddReady ? 0 : (m.pendingReviewChoice.pushDamage || 0);
+      return pushHit + getPendingBuildGuaranteedHpLoss(S, m.pendingReviewChoice).total;
+    })(),
     retroWindow: m.retroWindow,
     retroCleared: m.retroCleared,
     retroChoices: (m.retroChoices || []).slice(),
@@ -9013,7 +9304,12 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
     if (id === 'handoff' && m && isReadyForHandoffBack(m)) {
       dynamicLabel = i18nT(loc, 'handoffReturnLabel');
     }
-    const resolvedCmd = typeof cmdEntry === 'string' ? cmdEntry : meta.cmd;
+    const resolvedCmd = id === 'retro-salvage-heal' && typeof cmdEntry === 'string'
+      ? i18nT(loc, 'act_retro-salvage-heal_cmd', { pct: getRetroSalvageHealPct(S) })
+      : (typeof cmdEntry === 'string' ? cmdEntry : meta.cmd);
+    if (id === 'retro-salvage-heal' && typeof labelEntry === 'string') {
+      dynamicLabel = i18nT(loc, 'act_retro-salvage-heal_ru', { pct: getRetroSalvageHealPct(S) });
+    }
     const resolvedShortCmd = typeof shortEntry === 'string'
       ? shortEntry
       : (meta.shortCmd && meta.shortCmd.startsWith('/') ? meta.shortCmd : resolvedCmd);
@@ -9034,6 +9330,9 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
     } else if (id === 'compact') {
       resolvedWhen = typeof whenEntry === 'string' ? i18nT(loc, 'learn_compact_when', { minK: compactMinK }) : resolvedWhen;
       resolvedNotWhen = typeof notEntry === 'string' ? i18nT(loc, 'learn_compact_not', { minK: compactMinK }) : resolvedNotWhen;
+    } else if (id === 'retro-salvage-heal') {
+      const healPct = getRetroSalvageHealPct(S);
+      resolvedWhen = typeof whenEntry === 'string' ? i18nT(loc, 'learn_retro-salvage-heal_when', { pct: healPct }) : resolvedWhen;
     }
     const subagentPreview = id === 'subagent'
       ? (() => {
@@ -9059,9 +9358,12 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       ...extra,
     };
   };
-  const legalIds = legalActionIds(S);
+  const layout = computeHandLayout(S);
+  const legalIds = layout.legalIds;
   const legalSet = new Set(legalIds);
-  const pinnedSlots = (!m.retroWindow && Array.isArray(S.handSlots)) ? S.handSlots : [];
+  const pinnedSlots = m.retroWindow
+    ? []
+    : (layout.handSlots !== null ? layout.handSlots : (Array.isArray(S.handSlots) ? S.handSlots : []));
   const slotIndexById = new Map();
   pinnedSlots.forEach((sid, idx) => {
     if (sid) slotIndexById.set(sid, idx);
@@ -9227,8 +9529,8 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       stageNum: S.daily && S.daily.active ? Math.min(S.stagesCleared + 1, S.totalStages) : 0,
       stagesCleared: S.stagesCleared,
       totalStages: S.totalStages,
-      peakContextK: S.peakTokens,
-      tornadoCount: (S.trail && S.trail.tornadoHits) || 0,
+      peakContextK: Number.isFinite(Number(S.peakTokens)) ? Math.max(0, Math.round(Number(S.peakTokens))) : 0,
+      tornadoCount: Number.isFinite(Number(S.trail && S.trail.tornadoHits)) ? Math.max(0, Math.floor(Number(S.trail.tornadoHits))) : 0,
       moves: Number(S.turn || (Array.isArray(S.moveHistory) ? S.moveHistory.length : 0)),
       moveStrip: formatDailyMoveStrip(S),
       shareText: S.daily && S.daily.active ? buildDailyShareText(S, '', loc) : '',
@@ -9294,6 +9596,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       shelfTrack: buildTutorialShelfTrack(S, loc),
       offRepo: Boolean(m.offRepo),
       multiTicket: m.multiTicket,
+      epicScale: Boolean(m.epicScale),
       bugOnly: Boolean(m.bugOnly),
       publishPr: m.publishPr,
       noisySpec: Boolean(m.noisySpec),
@@ -9310,9 +9613,18 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       pendingReviewChoice: (() => {
         const resolved = resolveMidEventForView(m.pendingReviewChoice, loc);
         if (!resolved) return null;
-        resolved.fixCausesDeadlineLoss = isReviewFixFatal(S, resolved);
+        const fixCheck = analyzeReviewFixDeadline(S, resolved);
+        const fixHp = getPendingBuildGuaranteedHpLoss(S, resolved);
+        resolved.fixCausesDeadlineLoss = fixCheck.fatal;
+        resolved.fixLeavesFanoutOnly = fixCheck.fanoutOnly;
+        resolved.fixHoursAfter = fixCheck.hoursAfterFix;
+        resolved.fixGuaranteedHpLoss = fixHp.total;
+        resolved.fixRiskZoneHpLoss = fixHp.riskZoneHpLoss;
+        resolved.fixCompactedCloseHpLoss = fixHp.compactedCloseHpLoss;
+        resolved.fixDebtHpLoss = fixHp.debtHpLoss;
         return resolved;
       })(),
+      retroSalvageHealPct: getRetroSalvageHealPct(S),
       pendingGlossaryChoice: m.pendingGlossaryChoice
         ? {
           id: m.pendingGlossaryChoice.id,
@@ -9655,6 +9967,9 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
     }
   }
 
+  if ((!Array.isArray(st.handSlots) || st.handSlots.length === 0) && status(st) === 'playing') {
+    syncHandSlots(st);
+  }
   return { state: st, stageRebuilt };
 }
 
@@ -9719,10 +10034,14 @@ export const GAME_RULES = {
   getContextZone,
   getEffectiveSmartMax,
   getCompactMinK,
+  getRetroSalvageHealPct,
+  getGuaranteedActionHpLoss,
+  hourCost,
   getSubagentNetAfterK,
   isRetroTakeAction,
   classifyReviewDefect,
   getReviewRisk,
+  isGlossaryMismatchBouncePending,
   getShelfItems,
   getActiveSynergies,
   getActiveDilemmas,
@@ -9758,8 +10077,14 @@ export const GAME_RULES = {
   requestHint,
   preserveMonotonicRunFlags,
   setSettings,
+  syncHandSlots,
   migrateSavedCampaign,
   reconcileSavedPersona,
+  onRestore(S) {
+    if (S && (!Array.isArray(S.handSlots) || S.handSlots.length === 0) && status(S) === 'playing') {
+      syncHandSlots(S);
+    }
+  },
   makeLevelState(seed, levelIndex, tools, options = {}) {
     return startState(seed, 2, tools.rand, levelIndex, { ...options, practiceMode: true });
   },

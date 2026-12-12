@@ -215,6 +215,9 @@ export async function loadLocale(locale, { baseUrl = 'i18n', fetcher, force = fa
       throw new Error(`Failed to load locale "${norm}" from ${url}`);
     }
     const pack = await res.json();
+    if (!pack || typeof pack !== 'object' || Array.isArray(pack)) {
+      throw new Error(`Invalid locale pack payload for "${norm}" from ${url}`);
+    }
     registerLocale(norm, pack);
     return pack;
   })();

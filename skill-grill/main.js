@@ -1,6 +1,5 @@
 import GAME_RULES, {
   SKILLS,
-  RETRO_UPGRADES,
   INTRODUCES,
   PERSONAS,
   TROPHIES,
@@ -16,12 +15,12 @@ import GAME_RULES, {
   buildDuelVerdictData,
   buildReleasePassData,
   buildAgentsMdSnippet,
+  DUEL_RULESET_VERSION,
   evaluateOutcomeTrophies,
   migrateTrophyIds,
-  isDuelMatchingView,
   parseDuelFromSearch,
 } from './rules.js';
-import { ACTS, COMIC_STRIPS, SCENARIO_POOL, STAGE_SLOTS, applyDailyOutcome, buildDailyArchiveEntries, getDailyInfo, normalizeDailyDate, recomputeDailyStats } from './scenarios.js';
+import { ACTS, COMIC_STRIPS, SCENARIO_POOL, STAGE_SLOTS, applyDailyOutcome, buildDailyArchiveEntries, getDailyInfo, normalizeDailyDate, parseStrictDailyDate, recomputeDailyStats } from './scenarios.js';
 import {
   CASCADE_ONLY_SKILL_IDS,
   DEFAULT_CODEX_SEEN,
@@ -54,7 +53,13 @@ import {
   getLocaleEntry,
   t as i18nT,
 } from './i18n/index.js';
-import { soundEngine } from './sound.js';
+import {
+  soundEngine,
+  VICTORY_FANFARE_CUES,
+  isRetroChipSelectionId,
+  cueKindForOutcome,
+  planBossTurnCues,
+} from './sound.js';
 import {
   MotionVfxEngine,
   idlePrefetchAssets,
@@ -71,7 +76,6 @@ const ui = {
   deskWorld: $('#desk-world'),
   phaseTray: $('#phase-tray'),
   canvas: $('#world-canvas'),
-  mast: $('#mast'),
   stageBadge: $('#stage-badge'),
   shiftPill: $('#shift-pill'),
   cleanRunPill: $('#clean-run-pill'),
@@ -125,7 +129,6 @@ const ui = {
   bossEnemyHpNum: $('#boss-enemy-hp-num'),
   bossEnemyHpFill: $('#boss-enemy-hp-fill'),
   bossPhasePill: $('#boss-phase-pill'),
-  bossStage: $('#boss-stage'),
   fighterPlayer: $('#fighter-player'),
   fighterBoss: $('#fighter-boss'),
   bossPlayerPortrait: $('#boss-player-portrait'),
@@ -178,7 +181,6 @@ const ui = {
   stackZoneFill: $('#stack-zone-fill'),
   stackZonePreview: $('#stack-zone-preview'),
   stackBlocks: $('#stack-blocks'),
-  stackFx: $('#stack-fx'),
 
   shelfSpace: $('#shelf-space'),
   reviewScanner: $('#review-scanner'),
@@ -198,20 +200,16 @@ const ui = {
   dilemmaBanner: $('#dilemma-banner'),
   deckHint: $('#deck-hint'),
   handSkillIntro: $('#hand-skill-intro'),
-  handFeedback: $('#hand-feedback'),
-  handFeedbackStamp: $('#hand-feedback-stamp'),
-  handFeedbackText: $('#hand-feedback-text'),
-  handFeedbackCascade: $('#hand-feedback-cascade'),
   handCards: $('#hand-cards'),
   retroSalvageBar: $('#retro-salvage-bar'),
   denisHackPocket: $('#denis-hack-pocket'),
-  phaseHeading: $('#phase-heading'),
   phaseTree: $('#phase-tree'),
   boundaryControls: $('#boundary-controls'),
   mobilePhaseClose: $('#mobile-phase-close'),
   mobilePhaseTrigger: $('#mobile-phase-trigger'),
   inspectorAnchor: $('#inspector-anchor'),
   inspectorRest: $('#inspector-rest'),
+  inspRestKeys: $('#insp-rest-keys'),
   cardInfo: $('#card-info'),
   mobileConfirmDock: $('#mobile-confirm-dock'),
   mcdIdle: $('#mcd-idle'),
@@ -317,6 +315,14 @@ const ui = {
   toggleHideBadgesModeNote: $('#toggle-hide-badges-mode-note'),
   soundBtn: $('#sound'),
   musicBtn: $('#music'),
+  muteBtn: $('#mute-btn'),
+  comicMuteBtn: $('#comic-mute-btn'),
+  tourMuteBtn: $('#tour-mute-btn'),
+  musicVolSlider: $('#music-vol'),
+  musicVolVal: $('#music-vol-val'),
+  sfxVolSlider: $('#sfx-vol'),
+  sfxVolVal: $('#sfx-vol-val'),
+  audioToast: $('#audio-toast'),
   menuLocaleBtn: $('#menu-locale-btn'),
   resumeBtn: $('#resume'),
   menuTrophiesBtn: $('#menu-trophies'),
@@ -378,6 +384,11 @@ const ui = {
   guideTourBtn: $('#guide-tour-btn'),
   guideScrollHint: $('#guide-scroll-hint'),
   panelRules: $('#panel-rules'),
+  guideTabQuick: $('#guide-tab-quick'),
+  guideTabRef: $('#guide-tab-ref'),
+  guidePanelQuick: $('#guide-panel-quick'),
+  guidePanelRef: $('#guide-panel-ref'),
+  guideRoutesGrid: $('#guide-routes-grid'),
 
   tourOverlay: $('#tour-overlay'),
   tourLocaleBtn: $('#tour-locale-btn'),
@@ -500,9 +511,12 @@ function getTodayDateStr() {
 
 function loadRunRecordFromStorage() {
   const raw = loadPlainObject(RUN_RECORD_KEY);
+  const bestDays = Math.max(0, Number(raw.bestDays) || 0);
+  const maxPossibleOt = Math.max(0, bestDays - 5);
+  const rawBestOt = Math.max(0, Number(raw.bestOvertime) || 0);
   return {
-    bestDays: Math.max(0, Number(raw.bestDays) || 0),
-    bestOvertime: Math.max(0, Number(raw.bestOvertime) || 0),
+    bestDays,
+    bestOvertime: Math.min(rawBestOt, maxPossibleOt),
     bestSeed: Math.max(0, Number(raw.bestSeed) || 0),
     runsFinished: Math.max(0, Number(raw.runsFinished) || 0),
   };
@@ -628,7 +642,9 @@ function updateRunRecord(run, won, { countRunFinish = won, minDays = 0 } = {}) {
   if (isResetGenerationStale()) return;
   const fresh = loadRunRecordFromStorage();
   const completed = Math.max((run.completedNodes || []).length, Number(minDays) || 0);
-  const ot = run.overtimeDay || 0;
+  const otCleared = typeof run.overtimeCleared === 'number' && Number.isFinite(run.overtimeCleared)
+    ? Math.max(0, Math.floor(run.overtimeCleared))
+    : Math.max(0, completed - 5);
   const merged = {
     bestDays: Math.max(runRecord.bestDays, fresh.bestDays),
     bestOvertime: Math.max(runRecord.bestOvertime, fresh.bestOvertime),
@@ -636,9 +652,9 @@ function updateRunRecord(run, won, { countRunFinish = won, minDays = 0 } = {}) {
     runsFinished: Math.max(runRecord.runsFinished, fresh.runsFinished),
   };
   let changed = false;
-  if (completed > merged.bestDays || (completed === merged.bestDays && ot > merged.bestOvertime)) {
+  if (completed > merged.bestDays || (completed === merged.bestDays && otCleared > merged.bestOvertime)) {
     merged.bestDays = completed;
-    merged.bestOvertime = ot;
+    merged.bestOvertime = otCleared;
     merged.bestSeed = run.seed;
     changed = true;
   }
@@ -976,7 +992,7 @@ function resolveMobileFocusInfo(view) {
       id: 'clear',
       cmd: b.cmd || '/clear',
       desc: b.label || t('act_clear_ru'),
-      forecast: { zone: 'smart', text: t('mobileClearForecast') },
+      forecast: buildActionForecast('clear') || { zone: 'smart', text: t('mobileClearForecast') },
       hasInfo: Boolean(dict.learn_clear_when),
     };
   }
@@ -1029,13 +1045,14 @@ function resolveMobileFocusInfo(view) {
   if (type === 'card' && !mission.retroWindow) {
     const slots = (Array.isArray(actions.skillSlots) && actions.skillSlots.length ? actions.skillSlots : actions.skills) || [];
     const act = slots.find((a) => !a.empty && a.id === id);
-    if (!act || act.unaffordable) return null;
+    if (!act) return null;
     return {
       id: act.id,
       cmd: act.cmd,
       desc: act.label || t(`act_${act.id}_ru`),
       forecast: buildActionForecast(act.id),
       hasInfo: Boolean(dict[`learn_${normalizeSkillId(act.id)}_when`]),
+      unaffordable: Boolean(act.unaffordable),
     };
   }
   return null;
@@ -1083,8 +1100,10 @@ function renderMobileConfirmDock(view) {
   }
   if (ui.mcdDesc) ui.mcdDesc.textContent = resolved.desc || '';
   if (ui.mobileConfirmPlay) {
-    ui.mobileConfirmPlay.textContent = t('mobileConfirmPlay', { cmd: resolved.cmd });
-    ui.mobileConfirmPlay.disabled = mobileCommitInFlight;
+    ui.mobileConfirmPlay.textContent = resolved.unaffordable
+      ? t('mobileConfirmNoHours')
+      : t('mobileConfirmPlay', { cmd: resolved.cmd });
+    ui.mobileConfirmPlay.disabled = mobileCommitInFlight || Boolean(resolved.unaffordable);
   }
   if (ui.mobileConfirmInfo) {
     ui.mobileConfirmInfo.textContent = t('mobileConfirmInfo');
@@ -1114,6 +1133,7 @@ function commitMobileFocusedAction() {
     renderMobileConfirmDock(view);
     return;
   }
+  if (resolved.unaffordable) return;
   mobileCommitInFlight = true;
   if (ui.mobileConfirmPlay) ui.mobileConfirmPlay.disabled = true;
   mobileFocusedAction = null;
@@ -1476,6 +1496,7 @@ function applyCrossTabResetSync(newGen) {
   isolatedSession = false;
   activeSessionId = null;
   activeSessionRev = 0;
+  clearSessionBaseline();
   staleSession = false;
   fridayMilestoneRecorded = false;
   overtime8MilestoneRecorded = false;
@@ -1542,6 +1563,17 @@ window.addEventListener('storage', (e) => {
       const storageGen = readResetGeneration();
       if (storageGen > localResetGeneration) {
         applyCrossTabResetSync(storageGen);
+        return;
+      }
+      if (
+        typeof kernel !== 'undefined' && kernel && kernel.S
+        && isMainCampaignState(kernel.S)
+        && !isolatedSession
+        && activeSessionId
+        && (activeSessionRev > 0 || (activeSessionBaselineKey === CAMPAIGN_SAVE_KEY && activeSessionBaselineRaw !== null))
+      ) {
+        staleSession = true;
+        showStaleSessionNotice('campaign');
       }
       return;
     }
@@ -1561,7 +1593,18 @@ window.addEventListener('storage', (e) => {
           if (levelEntrySnapshot) enforceMonotonicCleanRunForfeit(levelEntrySnapshot, { hardcoreQualified: false });
           syncDOM();
         }
-      } catch { /* ignore malformed campaign storage event */ }
+        if (!isolatedSession && activeSessionId) {
+          if (isCrossTabSaveConflict(e.newValue, CAMPAIGN_SAVE_KEY)) {
+            staleSession = true;
+            showStaleSessionNotice('campaign');
+          }
+        }
+      } catch {
+        if (!isolatedSession && activeSessionId) {
+          staleSession = true;
+          showStaleSessionNotice('campaign');
+        }
+      }
     }
     return;
   }
@@ -1598,31 +1641,37 @@ window.addEventListener('storage', (e) => {
     const isMatchingMode = Boolean(
       kernel.S
       && !isolatedSession
+      && activeSessionId
       && (
         (e.key === RUN_SAVE_KEY && kernel.S.run && kernel.S.run.active)
         || (e.key === DAILY_SAVE_KEY && kernel.S.daily && kernel.S.daily.active)
       )
     );
-    if (isMatchingMode && activeSessionRev > 0) {
-      if (!e.newValue) {
-        staleSession = true;
-      } else {
-        try {
-          const incoming = JSON.parse(e.newValue);
-          if (
-            !isPlainObject(incoming)
-            || (incoming.sessionId && activeSessionId && incoming.sessionId !== activeSessionId)
-            || (incoming.sessionId === activeSessionId && (Number(incoming.rev) || 0) > activeSessionRev)
-          ) {
-            staleSession = true;
-          }
-        } catch {
-          staleSession = true;
+    if (isMatchingMode) {
+      const modeName = e.key === RUN_SAVE_KEY ? 'run' : 'daily';
+      if (e.newValue === null) {
+        const storageGen = readResetGeneration();
+        if (storageGen > localResetGeneration) {
+          applyCrossTabResetSync(storageGen);
+          return;
         }
+        if (activeSessionRev > 0 || (activeSessionBaselineKey === e.key && activeSessionBaselineRaw !== null)) {
+          staleSession = true;
+          showStaleSessionNotice(modeName);
+        }
+      } else if (isCrossTabSaveConflict(e.newValue, e.key)) {
+        staleSession = true;
+        showStaleSessionNotice(modeName);
       }
     }
   } else if (e.key === null) {
-    if (activeSessionRev > 0) staleSession = true;
+    if (!isolatedSession && activeSessionId && (activeSessionRev > 0 || activeSessionBaselineRaw !== null)) {
+      staleSession = true;
+      const modeName = kernel.S && kernel.S.run && kernel.S.run.active
+        ? 'run'
+        : (kernel.S && kernel.S.daily && kernel.S.daily.active ? 'daily' : 'campaign');
+      showStaleSessionNotice(modeName);
+    }
   } else if (e.key === META_KEY) {
     const fresh = loadMetaFromStorage();
     if (e.newValue === null) {
@@ -1660,14 +1709,22 @@ let dict = {};
 let activeModal = null; // null | 'pause' | 'guide' | 'levels' | 'comics' | 'debrief' | 'confirm'
 let pendingConfirm = null;
 let isolatedSession = false;
+const TAB_WRITER_ID = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 let activeSessionId = null;
 let activeSessionRev = 0;
+let activeSessionBaselineKey = null;
+let activeSessionBaselineRaw = null;
 let staleSession = false;
+let storageSaveWarning = false;
 let fridayMilestoneRecorded = false;
 let overtime8MilestoneRecorded = false;
 let lastFocusedEl = null;
+let lastFocusedMeta = null;
 let lastActiveDialogEl = null;
+let pointerDownInCardInfo = false;
 let levelEntrySnapshot = null;
+let lastKnownStage = null;
+let activeUiStepContext = null;
 let hintData = null; // R14: strictly null unless explicitly requested via button/P!
 let hintsUsed = 0;
 let runHintsUsed = 0;
@@ -1675,6 +1732,7 @@ let hintCountedThisTurn = false;
 let directHintCountedThisTurn = false;
 let endWasVisible = false;
 let victoryRecordedForRun = false;
+let currentRunToken = 0;
 let lastRunEarnedTrophies = [];
 let mattPokeCount = 0;
 let lastBossExchangeSeq = -1;
@@ -1917,6 +1975,14 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
   try {
     await loadLocale(next);
   } catch {
+    const isRu = currentLocale === 'ru';
+    showNoticeToast(
+      isRu ? 'ЯЗЫК' : 'LOCALE',
+      isRu
+        ? 'Не удалось загрузить словарь выбранного языка. Остаёмся на текущем языке.'
+        : 'Could not load the selected language pack. Staying on the current language.',
+      { tone: 'danger', durationMs: 4200 },
+    );
     return;
   }
   currentLocale = next;
@@ -1974,16 +2040,9 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
     if (prevPinnedInfo.actId) {
       let refreshedAnchor = null;
       if (prevPinnedInfo.anchorMeta.type === 'cascade') {
-        const cascadeContainers = [ui.newsCascade, ui.handFeedbackCascade].filter((c) => c && !c.hidden);
-        const visibleContainers = cascadeContainers.filter((c) => c.getBoundingClientRect().width > 0);
-        const searchContainers = visibleContainers.length ? visibleContainers : cascadeContainers;
-        for (const container of searchContainers) {
-          const match = [...container.querySelectorAll('button[data-cascade-id]')]
-            .find((b) => b.dataset.cascadeId === prevPinnedInfo.anchorMeta.id);
-          if (match) {
-            refreshedAnchor = match;
-            break;
-          }
+        if (ui.newsCascade && !ui.newsCascade.hidden) {
+          refreshedAnchor = [...ui.newsCascade.querySelectorAll('button[data-cascade-id]')]
+            .find((b) => b.dataset.cascadeId === prevPinnedInfo.anchorMeta.id) || null;
         }
       } else if (prevPinnedInfo.anchorMeta.type === 'mobile-dock-info' && ui.mobileConfirmInfo && !ui.mobileConfirmDock.hidden) {
         refreshedAnchor = ui.mobileConfirmInfo;
@@ -2219,56 +2278,54 @@ function makePanelFallbackSvg(panel) {
 }
 
 // =========================================================
-// CARD VISUAL METADATA & INLINE SVG ICONS
+// CARD VISUAL METADATA
 // =========================================================
 const CARD_META = {
-  setup: { suit: 'flow', tagKey: 'cardTag_flow', icon: 'gear', art: 'setup.webp' },
-  grill: { suit: 'flow', tagKey: 'cardTag_flow', icon: 'chat', art: 'grill.webp' },
-  'grill-me': { suit: 'flow', tagKey: 'cardTag_flow', icon: 'chat', art: 'grill-me.webp' },
-  'to-spec': { suit: 'flow', tagKey: 'cardTag_flow', icon: 'doc', art: 'to-spec.webp' },
-  'to-tickets': { suit: 'flow', tagKey: 'cardTag_flow', icon: 'graph', art: 'to-tickets.webp' },
-  triage: { suit: 'rescue', tagKey: 'cardTag_triage', icon: 'inbox', art: 'triage.webp' },
-  diagnose: { suit: 'rescue', tagKey: 'cardTag_diagnose', icon: 'bug', art: 'diagnose.webp' },
-  arch: { suit: 'health', tagKey: 'cardTag_arch', icon: 'pillars', art: 'arch.webp' },
-  research: { suit: 'rescue', tagKey: 'cardTag_research', icon: 'lens', art: 'research.webp' },
-  'wait-what': { suit: 'rescue', tagKey: 'cardTag_wait_what', icon: 'spark', art: 'wait-what.webp' },
-  prototype: { suit: 'detour', tagKey: 'cardTag_prototype', icon: 'branch', art: 'prototype.webp' },
-  questionnaire: { suit: 'detour', tagKey: 'cardTag_questionnaire', icon: 'clip', art: 'questionnaire.webp' },
-  wizard: { suit: 'detour', tagKey: 'cardTag_wizard', icon: 'term', art: 'wizard.webp' },
-  wayfinder: { suit: 'detour', tagKey: 'cardTag_wayfinder', icon: 'compass', art: 'wayfinder.webp' },
-  implement: { suit: 'build', tagKey: 'cardTag_implement', icon: 'bolt', art: 'implement.webp' },
-  'implement-spec': { suit: 'build', tagKey: 'cardTag_implement_spec', icon: 'bots', art: 'implement-spec.webp' },
-  'retro-a': { suit: 'retro', tagKey: 'cardTag_retro', icon: 'star', art: 'retro.webp' },
-  'retro-b': { suit: 'retro', tagKey: 'cardTag_retro', icon: 'star', art: 'retro.webp' },
-  'retro-c': { suit: 'retro', tagKey: 'cardTag_retro', icon: 'star', art: 'retro.webp' },
-  'retro-log': { suit: 'retro', tagKey: 'cardTag_retro_log', icon: 'star', art: 'retro.webp' },
+  setup: { suit: 'flow', tagKey: 'cardTag_flow', art: 'setup.webp' },
+  grill: { suit: 'flow', tagKey: 'cardTag_flow', art: 'grill.webp' },
+  'grill-me': { suit: 'flow', tagKey: 'cardTag_flow', art: 'grill-me.webp' },
+  'to-spec': { suit: 'flow', tagKey: 'cardTag_flow', art: 'to-spec.webp' },
+  'to-tickets': { suit: 'flow', tagKey: 'cardTag_flow', art: 'to-tickets.webp' },
+  triage: { suit: 'rescue', tagKey: 'cardTag_triage', art: 'triage.webp' },
+  diagnose: { suit: 'rescue', tagKey: 'cardTag_diagnose', art: 'diagnose.webp' },
+  arch: { suit: 'health', tagKey: 'cardTag_arch', art: 'arch.webp' },
+  research: { suit: 'rescue', tagKey: 'cardTag_research', art: 'research.webp' },
+  'wait-what': { suit: 'rescue', tagKey: 'cardTag_wait_what', art: 'wait-what.webp' },
+  prototype: { suit: 'detour', tagKey: 'cardTag_prototype', art: 'prototype.webp' },
+  questionnaire: { suit: 'detour', tagKey: 'cardTag_questionnaire', art: 'questionnaire.webp' },
+  wizard: { suit: 'detour', tagKey: 'cardTag_wizard', art: 'wizard.webp' },
+  wayfinder: { suit: 'detour', tagKey: 'cardTag_wayfinder', art: 'wayfinder.webp' },
+  implement: { suit: 'build', tagKey: 'cardTag_implement', art: 'implement.webp' },
+  'implement-spec': { suit: 'build', tagKey: 'cardTag_implement_spec', art: 'implement-spec.webp' },
+  'retro-a': { suit: 'retro', tagKey: 'cardTag_retro', art: 'retro.webp' },
+  'retro-b': { suit: 'retro', tagKey: 'cardTag_retro', art: 'retro.webp' },
+  'retro-c': { suit: 'retro', tagKey: 'cardTag_retro', art: 'retro.webp' },
+  'retro-log': { suit: 'retro', tagKey: 'cardTag_retro_log', art: 'retro/log.webp' },
 };
 
-const ICON_SVG = {
-  gear: '<circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>',
-  chat: '<path d="M4 5h16v10H9l-5 4V5z"/><path d="M8 9h8M8 12h5"/>',
-  doc: '<path d="M6 3h9l4 4v14H6V3z"/><path d="M14 3v5h5M9 12h6M9 16h6"/>',
-  graph: '<circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><circle cx="19" cy="12" r="2.2"/><path d="M7 11l3-4M7 13l3 4M14 7l3 4M14 17l3-4"/>',
-  inbox: '<path d="M4 13l2-8h12l2 8v6H4v-6z"/><path d="M4 13h5l1.5 2h3L15 13h5"/>',
-  bug: '<ellipse cx="12" cy="13" rx="4.5" ry="5.5"/><path d="M9 7.5a3 3 0 0 1 6 0M4 10h4M16 10h4M4 15h4M16 15h4M5 19l3-2M19 19l-3-2"/>',
-  pillars: '<path d="M3 6h18M4 19h16M6 6v13M12 6v13M18 6v13"/>',
-  lens: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/>',
-  spark: '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/>',
-  branch: '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="10" r="2.2"/><path d="M6 8.2v7.6M8.2 6h3.8c3 0 6 1.5 6 4"/>',
-  clip: '<rect x="5" y="4" width="14" height="17" rx="1.5"/><path d="M9 4V2h6v2M9 10h6M9 14h6"/>',
-  term: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M7 9l3 3-3 3M12 15h5"/>',
-  compass: '<circle cx="12" cy="12" r="8"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/>',
-  bolt: '<path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z"/>',
-  bots: '<rect x="3" y="8" width="6" height="6"/><rect x="9" y="5" width="6" height="6"/><rect x="15" y="8" width="6" height="6"/><path d="M6 17h12"/>',
-  star: '<path d="M12 2l2.9 6.2 6.8.9-5 4.7 1.3 6.7L12 17.2 6 20.5l1.3-6.7-5-4.7 6.8-.9L12 2z"/>',
+const RETRO_CHIP_ART = {
+  tdd_seams: 'retro/tdd_seams.webp',
+  double_review: 'retro/double_review.webp',
+  subagent_pool: 'retro/subagent_pool.webp',
+  auto_wizard: 'retro/auto_wizard.webp',
+  deep_modules: 'retro/deep_modules.webp',
+  clean_pr: 'retro/clean_pr.webp',
+  quick_clear: 'retro/quick_clear.webp',
+  fresh_glossary: 'retro/fresh_glossary.webp',
+  smart_compact: 'retro/smart_compact.webp',
+  spec_fanout: 'retro/spec_fanout.webp',
+  yolo_deploy: 'retro/yolo_deploy.webp',
+  monorepo_steroids: 'retro/monorepo_steroids.webp',
+  async_senior: 'retro/async_senior.webp',
+  iron_lint: 'retro/iron_lint.webp',
+  hotfix_gremlin: 'retro/hotfix_gremlin.webp',
 };
 
-const BOUNDARY_GLYPH = {
-  clear: '✦',
-  handoff: '⇄',
-  subagent: '◈',
-  compact: '⇥⇤',
-};
+function getRetroCardArtFile(actionId, chip = null) {
+  if (actionId === 'retro-log') return 'retro/log.webp';
+  if (chip && chip.id && RETRO_CHIP_ART[chip.id]) return RETRO_CHIP_ART[chip.id];
+  return 'retro.webp';
+}
 
 const BOUNDARY_HOTKEY = {
   clear: 'C',
@@ -2293,6 +2350,10 @@ function makeRng(seed) {
   };
 }
 
+function toSafeNonNegInt(val) {
+  return (typeof val === 'number' && Number.isFinite(val) && val >= 0) ? Math.floor(val) : 0;
+}
+
 function validateAndMigrateSavedState(st) {
   if (
     !isPlainObject(st)
@@ -2304,6 +2365,9 @@ function validateAndMigrateSavedState(st) {
   ) {
     return null;
   }
+  if (typeof st.turn !== 'number' || !Number.isInteger(st.turn) || st.turn < 0) return null;
+  if (st._rng !== undefined && (typeof st._rng !== 'number' || !Number.isFinite(st._rng))) return null;
+  if (st._rng === undefined) st._rng = Math.imul((Number(st.seed) >>> 0) || 1, 2654435761) >>> 0;
   const numFields = [
     st.seed, st.stage, st.totalStages, st.stagesCleared,
     st.hoursLeft, st.hoursLimit, st.repoHealth, st.maxRepoHealth,
@@ -2314,6 +2378,31 @@ function validateAndMigrateSavedState(st) {
   for (const blk of st.stack) {
     if (!isPlainObject(blk) || typeof blk.tokensK !== 'number' || !Number.isFinite(blk.tokensK)) return null;
   }
+  if (st.run && st.run.active) {
+    const validPhases = new Set(['map', 'stage', 'overtime_choice', 'finished']);
+    if (!isPlainObject(st.run) || !validPhases.has(st.run.phase)) return null;
+    if (!Array.isArray(st.run.usedScenarioIds) || !Array.isArray(st.run.completedNodes) || !Array.isArray(st.run.mapDays)) {
+      return null;
+    }
+    if (st.run.phase === 'map') {
+      if (!Array.isArray(st.run.currentChoices) || st.run.currentChoices.length === 0) return null;
+      for (const ch of st.run.currentChoices) {
+        if (!isPlainObject(ch) || typeof ch.type !== 'string' || typeof ch.scenarioId !== 'string') return null;
+      }
+    }
+  }
+  // Normalize numeric counters (guards against malformed localStorage strings/HTML)
+  st.peakTokens = toSafeNonNegInt(st.peakTokens);
+  st.trail.tornadoHits = toSafeNonNegInt(st.trail.tornadoHits);
+  st.trail.unresolvedDebt = toSafeNonNegInt(st.trail.unresolvedDebt);
+  st.trail.denisHacksUsed = toSafeNonNegInt(st.trail.denisHacksUsed);
+  st.trail.reviewBounces = toSafeNonNegInt(st.trail.reviewBounces);
+  st.trail.reviewPushes = toSafeNonNegInt(st.trail.reviewPushes);
+  st.trail.riskBuilds = toSafeNonNegInt(st.trail.riskBuilds);
+  st.trail.parallelBuilds = toSafeNonNegInt(st.trail.parallelBuilds);
+  st.trail.onTheEdgeCount = toSafeNonNegInt(st.trail.onTheEdgeCount);
+  st.trail.grillMeUsed = toSafeNonNegInt(st.trail.grillMeUsed);
+  st.trail.archRefactors = toSafeNonNegInt(st.trail.archRefactors);
   // Safe migration defaults for optional/newer fields
   if (!Array.isArray(st.lastCascade)) st.lastCascade = [];
   if (!Array.isArray(st.playedScenarios)) st.playedScenarios = [];
@@ -2325,6 +2414,30 @@ function validateAndMigrateSavedState(st) {
   if (!Array.isArray(st.shelf.denisBombs)) st.shelf.denisBombs = [];
   if (!Array.isArray(st.shelf.archCandidates)) st.shelf.archCandidates = [];
   if (!Array.isArray(st.shelf.collectedRetroChips)) st.shelf.collectedRetroChips = st.shelf.retroChips.slice();
+  if (st.mission.pendingWayfinderChoice !== undefined && st.mission.pendingWayfinderChoice !== null) {
+    const pwc = st.mission.pendingWayfinderChoice;
+    const wfMap = st.shelf.wayfinderMap;
+    if (
+      !isPlainObject(pwc)
+      || !Array.isArray(pwc.options)
+      || pwc.options.length === 0
+      || !isPlainObject(wfMap)
+      || !Array.isArray(wfMap.tickets)
+    ) {
+      return null;
+    }
+    const unresolvedBranchIds = new Set(
+      wfMap.tickets
+        .filter((tk) => isPlainObject(tk) && typeof tk.id === 'string' && tk.id.length > 0 && !tk.resolved)
+        .map((tk) => tk.id),
+    );
+    const allOptionsValid = pwc.options.every(
+      (opt) => isPlainObject(opt)
+        && typeof opt.id === 'string' && opt.id.length > 0
+        && typeof opt.branchId === 'string' && unresolvedBranchIds.has(opt.branchId),
+    );
+    if (!allOptionsValid) return null;
+  }
   const patchLegacyMsgDesc = (desc) => {
     if (!isPlainObject(desc) || typeof desc.key !== 'string') return;
     if (desc.key === 'notice_clear_lost_compact' || desc.key === 'notice_compact_early') {
@@ -2342,10 +2455,6 @@ function validateAndMigrateSavedState(st) {
     }
   }
   if (!isPlainObject(st.synergyState)) st.synergyState = { usesThisStage: {}, triggeredThisStep: [] };
-  if (typeof GAME_RULES.reconcileSavedPersona === 'function') {
-    GAME_RULES.reconcileSavedPersona(st);
-  }
-  normalizeLegacySavedStatePortraits(st);
   if (!isPlainObject(st.settings)) st.settings = { hideBadgesFromAct1: false };
   if (typeof st.hardcoreQualified !== 'boolean') {
     st.hardcoreQualified = Boolean(st.settings.hideBadgesFromAct1);
@@ -2358,7 +2467,14 @@ function validateAndMigrateSavedState(st) {
   st.score = Math.round(st.score);
 
   try {
+    if (typeof GAME_RULES.reconcileSavedPersona === 'function') {
+      GAME_RULES.reconcileSavedPersona(st);
+    }
+    normalizeLegacySavedStatePortraits(st);
     if (GAME_RULES.status(st) !== 'playing') return null;
+    if (st.handSlots.length === 0 && typeof GAME_RULES.syncHandSlots === 'function') {
+      GAME_RULES.syncHandSlots(st);
+    }
     // Dry-run view model generation so incomplete/corrupt saves never throw during boot render!
     getViewModel(st);
   } catch {
@@ -2435,10 +2551,18 @@ function saveActiveMode(mode) {
 
 function loadSavedFreeRun() {
   const data = loadJson(RUN_SAVE_KEY, null);
-  if (!isPlainObject(data) || data.version !== 1) return null;
-  if (!isPlainObject(data.state) || !data.state.run || !data.state.run.active) return null;
+  if (data === null) return null;
+  if (!isPlainObject(data) || data.version !== 1 || !isPlainObject(data.state) || !data.state.run || !data.state.run.active) {
+    clearSavedFreeRun();
+    showCorruptSaveNotice('run');
+    return null;
+  }
   const validState = validateAndMigrateSavedState(data.state);
-  if (!validState || !validState.run || !validState.run.active) return null;
+  if (!validState || !validState.run || !validState.run.active) {
+    clearSavedFreeRun();
+    showCorruptSaveNotice('run');
+    return null;
+  }
   return {
     ...data,
     state: validState,
@@ -2455,19 +2579,56 @@ function generateSessionId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function readRawStorage(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function captureSessionBaseline(key, rawValue = readRawStorage(key)) {
+  activeSessionBaselineKey = key;
+  activeSessionBaselineRaw = rawValue;
+}
+
+function clearSessionBaseline() {
+  activeSessionBaselineKey = null;
+  activeSessionBaselineRaw = null;
+}
+
+function isCrossTabSaveConflict(rawValue, key) {
+  if (rawValue === null) {
+    return activeSessionRev > 0 || (activeSessionBaselineKey === key && activeSessionBaselineRaw !== null);
+  }
+  let incoming = null;
+  try {
+    incoming = JSON.parse(rawValue);
+  } catch {
+    return true;
+  }
+  if (!isPlainObject(incoming)) return true;
+  if (incoming.writerId === TAB_WRITER_ID) return false;
+  if (activeSessionRev === 0) {
+    return !(activeSessionBaselineKey === key && rawValue === activeSessionBaselineRaw);
+  }
+  if (incoming.sessionId && activeSessionId && incoming.sessionId !== activeSessionId) return true;
+  if (!incoming.sessionId && activeSessionId) return true;
+  return (Number(incoming.rev) || 0) >= activeSessionRev;
+}
+
 function canMutateSessionKey(key) {
   if (staleSession) return false;
-  if (activeSessionRev === 0) return true;
-  const stored = loadJson(key, null);
-  if (!isPlainObject(stored)) {
+  const rawNow = readRawStorage(key);
+  if (activeSessionBaselineKey === key && rawNow === activeSessionBaselineRaw) {
+    return true;
+  }
+  if (rawNow === null) {
+    if (activeSessionRev === 0 && activeSessionBaselineKey !== key) return true;
     staleSession = true;
     return false;
   }
-  if (stored.sessionId && activeSessionId && stored.sessionId !== activeSessionId) {
-    staleSession = true;
-    return false;
-  }
-  if (stored.sessionId === activeSessionId && (Number(stored.rev) || 0) > activeSessionRev) {
+  if (isCrossTabSaveConflict(rawNow, key)) {
     staleSession = true;
     return false;
   }
@@ -2503,26 +2664,87 @@ function clearSavedDaily() {
   } catch { /* ignore */ }
 }
 
+function showStorageQuotaWarning() {
+  const isRu = currentLocale === 'ru';
+  showNoticeToast(
+    isRu ? 'СОХРАНЕНИЕ' : 'STORAGE',
+    isRu
+      ? 'Не удалось записать сохранение в браузер (нехватка места). Партия продолжается в памяти — мы повторим сохранение на следующем ходе.'
+      : 'Could not save progress to browser storage (quota full). Play continues in memory and will retry saving on the next move.',
+    { tone: 'tradeoff', durationMs: 6000 },
+  );
+}
+
+function showCorruptSaveNotice(mode) {
+  const isRu = currentLocale === 'ru';
+  const modeLabel = mode === 'run'
+    ? (isRu ? 'Свободного забега' : 'Free Run')
+    : (mode === 'daily' ? (isRu ? 'Гриля дня' : 'Daily Grill') : (isRu ? 'кампании' : 'Ship Week'));
+  showNoticeToast(
+    isRu ? 'СНИМОК СБРОШЕН' : 'SAVE RESET',
+    isRu
+      ? `Обнаружено повреждённое сохранение ${modeLabel}. Запущена чистая партия.`
+      : `Detected a damaged ${modeLabel} save snapshot. Started a clean run.`,
+    { tone: 'tradeoff', durationMs: 5500 },
+  );
+}
+
+function showStaleSessionNotice(mode) {
+  if (!ui.mobileToast) return;
+  const isRu = currentLocale === 'ru';
+  const stamp = isRu ? 'ДРУГАЯ ВКЛАДКА' : 'ANOTHER TAB';
+  const msg = isRu
+    ? 'Прогресс обновлён в другой вкладке. Запись из этой вкладки остановлена, чтобы не откатить прогресс.'
+    : 'Progress was updated in another tab. Saving from this tab is paused to avoid rolling back progress.';
+  const btnText = isRu ? 'Загрузить актуальное' : 'Load latest';
+  ui.mobileToast.dataset.tone = 'tradeoff';
+  ui.mobileToast.dataset.systemNotice = '1';
+  ui.mobileToast.innerHTML =
+    `<div class="mtoast-head">`
+    + `<span class="mtoast-stamp">${escapeHtml(stamp)}</span>`
+    + `<button type="button" id="stale-session-reload-btn" class="ga-button tab-btn">${escapeHtml(btnText)}</button>`
+    + `</div>`
+    + `<p class="mtoast-text">${escapeHtml(msg)}</p>`;
+  ui.mobileToast.hidden = false;
+  clearTimeout(mobileToastTimer);
+  const reloadBtn = ui.mobileToast.querySelector('#stale-session-reload-btn');
+  if (reloadBtn) {
+    reloadBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      hideMobileToast();
+      if (mode === 'campaign') resumeSavedCampaign();
+      else if (mode === 'run') resumeSavedFreeRun();
+      else if (mode === 'daily') resumeSavedDaily();
+    });
+  }
+}
+
 function persistActiveState() {
   if (isResetGenerationStale()) return;
   if (isolatedSession || !kernel.S || kernel.S.practiceMode || (kernel.S.boss && kernel.S.boss.active)) return;
   const S = kernel.S;
   const st = G.status();
   if (S.run && S.run.active) {
-    if (!canMutateSessionKey(RUN_SAVE_KEY)) return;
+    if (!canMutateSessionKey(RUN_SAVE_KEY)) {
+      showStaleSessionNotice('run');
+      return;
+    }
     if (st !== 'playing') {
       clearSavedFreeRun();
       activeSessionId = null;
       activeSessionRev = 0;
+      clearSessionBaseline();
+      storageSaveWarning = false;
       return;
     }
     const snapshot = G.snapshot();
     if (!snapshot) return;
     if (!activeSessionId) activeSessionId = generateSessionId();
     const nextRev = activeSessionRev + 1;
-    saveJson(RUN_SAVE_KEY, {
+    const ok = saveJson(RUN_SAVE_KEY, {
       version: 1,
       sessionId: activeSessionId,
+      writerId: TAB_WRITER_ID,
       rev: nextRev,
       state: snapshot,
       hintsUsed,
@@ -2531,40 +2753,68 @@ function persistActiveState() {
       overtime8MilestoneRecorded,
       earnedTrophies: lastRunEarnedTrophies.slice(),
     });
+    if (!ok) {
+      storageSaveWarning = true;
+      showStorageQuotaWarning();
+      return;
+    }
+    storageSaveWarning = false;
     activeSessionRev = nextRev;
+    captureSessionBaseline(RUN_SAVE_KEY);
     saveActiveMode('run');
     return;
   }
   if (S.daily && S.daily.active) {
     const today = getTodayDateStr();
     if (normalizeDailyDate(S.daily.dateStr) !== today) return;
-    if (!canMutateSessionKey(DAILY_SAVE_KEY)) return;
+    if (!canMutateSessionKey(DAILY_SAVE_KEY)) {
+      showStaleSessionNotice('daily');
+      return;
+    }
     if (st !== 'playing') {
       clearSavedDaily();
       activeSessionId = null;
       activeSessionRev = 0;
+      clearSessionBaseline();
+      storageSaveWarning = false;
       return;
     }
     const snapshot = G.snapshot();
     if (!snapshot) return;
     if (!activeSessionId) activeSessionId = generateSessionId();
     const nextRev = activeSessionRev + 1;
-    saveJson(DAILY_SAVE_KEY, {
+    const ok = saveJson(DAILY_SAVE_KEY, {
       version: 1,
       sessionId: activeSessionId,
+      writerId: TAB_WRITER_ID,
       rev: nextRev,
       dateStr: today,
       state: snapshot,
       hintsUsed,
       runHintsUsed,
     });
+    if (!ok) {
+      storageSaveWarning = true;
+      showStorageQuotaWarning();
+      return;
+    }
+    storageSaveWarning = false;
     activeSessionRev = nextRev;
+    captureSessionBaseline(DAILY_SAVE_KEY);
     saveActiveMode('daily');
     return;
   }
   if (campaignAutosaveBlocked) return;
+  if (!canMutateSessionKey(CAMPAIGN_SAVE_KEY)) {
+    showStaleSessionNotice('campaign');
+    return;
+  }
   if (st === 'won') {
     clearSavedCampaign();
+    activeSessionId = null;
+    activeSessionRev = 0;
+    clearSessionBaseline();
+    storageSaveWarning = false;
     return;
   }
   const storedCampaign = loadJson(CAMPAIGN_SAVE_KEY, null);
@@ -2585,13 +2835,26 @@ function persistActiveState() {
   const state = st === 'lost' ? levelEntrySnapshot : G.snapshot();
   if (!state) return;
   enforceMonotonicCleanRunForfeit(state, kernel.S);
-  saveJson(CAMPAIGN_SAVE_KEY, {
+  if (!activeSessionId) activeSessionId = generateSessionId();
+  const nextRev = activeSessionRev + 1;
+  const ok = saveJson(CAMPAIGN_SAVE_KEY, {
     version: 4,
+    sessionId: activeSessionId,
+    writerId: TAB_WRITER_ID,
+    rev: nextRev,
     state,
     levelEntrySnapshot: levelEntrySnapshot || state,
     hintsUsed,
     runHintsUsed,
   });
+  if (!ok) {
+    storageSaveWarning = true;
+    showStorageQuotaWarning();
+    return;
+  }
+  storageSaveWarning = false;
+  activeSessionRev = nextRev;
+  captureSessionBaseline(CAMPAIGN_SAVE_KEY);
   saveActiveMode('campaign');
 }
 
@@ -2600,6 +2863,7 @@ function persistCampaign() {
 }
 
 function resetRunUIState(nextHintsUsed = 0, nextRunHintsUsed = nextHintsUsed) {
+  currentRunToken += 1;
   hintData = null;
   hintsUsed = nextHintsUsed;
   runHintsUsed = nextRunHintsUsed;
@@ -2621,7 +2885,7 @@ function isMainCampaignState(S) {
 }
 
 function startDailyGrill(dateStr = null, { keepDuel = false, isolated = false } = {}) {
-  const targetDate = dateStr ? normalizeDailyDate(dateStr) : getTodayDateStr();
+  const targetDate = parseStrictDailyDate(dateStr) || getTodayDateStr();
   const today = getTodayDateStr();
   if (!keepDuel) {
     activeDuelChallenge = null;
@@ -2630,6 +2894,8 @@ function startDailyGrill(dateStr = null, { keepDuel = false, isolated = false } 
   isolatedSession = Boolean(isolated || isArchive || activeDuelChallenge);
   activeSessionId = !isolatedSession ? generateSessionId() : null;
   activeSessionRev = 0;
+  if (!isolatedSession) captureSessionBaseline(DAILY_SAVE_KEY);
+  else clearSessionBaseline();
   staleSession = false;
   fridayMilestoneRecorded = false;
   overtime8MilestoneRecorded = false;
@@ -2663,6 +2929,7 @@ function startBossFight(customSeed = null) {
   isolatedSession = true;
   activeSessionId = null;
   activeSessionRev = 0;
+  clearSessionBaseline();
   staleSession = false;
   fridayMilestoneRecorded = false;
   overtime8MilestoneRecorded = false;
@@ -2752,6 +3019,8 @@ function startFreeRun(customSeed = null, personaId = null, { allowDuelPersona = 
   isolatedSession = Boolean(isolated || activeDuelChallenge);
   activeSessionId = !isolatedSession ? generateSessionId() : null;
   activeSessionRev = 0;
+  if (!isolatedSession) captureSessionBaseline(RUN_SAVE_KEY);
+  else clearSessionBaseline();
   staleSession = false;
   fridayMilestoneRecorded = false;
   overtime8MilestoneRecorded = false;
@@ -2784,9 +3053,10 @@ function startFreshCampaign(seed, { incrementRun = false, skipRecordPlayed = fal
   if (allowAutosave) campaignAutosaveBlocked = false;
   activeDuelChallenge = null;
   isolatedSession = false;
-  activeSessionId = null;
+  activeSessionId = generateSessionId();
   activeSessionRev = 0;
   staleSession = false;
+  storageSaveWarning = false;
   fridayMilestoneRecorded = false;
   overtime8MilestoneRecorded = false;
   if (!skipRecordPlayed && kernel.S && Array.isArray(kernel.S.playedScenarios)) {
@@ -2796,6 +3066,7 @@ function startFreshCampaign(seed, { incrementRun = false, skipRecordPlayed = fal
     saveMeta({ campaignRunCount: (Number(meta.campaignRunCount) || 0) + 1 });
   }
   clearSavedCampaign();
+  captureSessionBaseline(CAMPAIGN_SAVE_KEY, null);
   activeModal = null;
   activeComic = null;
   resetRunUIState();
@@ -2821,15 +3092,19 @@ function startFreshCampaign(seed, { incrementRun = false, skipRecordPlayed = fal
 }
 
 function resumeSavedCampaign() {
+  const rawBeforeLoad = readRawStorage(CAMPAIGN_SAVE_KEY);
   const saved = loadSavedCampaign();
   if (!saved) return false;
   try {
     campaignAutosaveBlocked = false;
     activeDuelChallenge = null;
     isolatedSession = false;
-    activeSessionId = null;
-    activeSessionRev = 0;
+    const hasStoredSessionId = typeof saved.sessionId === 'string' && saved.sessionId.length > 0;
+    activeSessionId = hasStoredSessionId ? saved.sessionId : generateSessionId();
+    activeSessionRev = hasStoredSessionId ? Math.max(1, Number(saved.rev) || 1) : 0;
+    captureSessionBaseline(CAMPAIGN_SAVE_KEY, rawBeforeLoad);
     staleSession = false;
+    storageSaveWarning = false;
     fridayMilestoneRecorded = false;
   overtime8MilestoneRecorded = false;
     activeModal = null;
@@ -2864,14 +3139,16 @@ function resumeSavedCampaign() {
   }
 }
 
-function restoreSavedSession(saved, mode, clearFn) {
+function restoreSavedSession(saved, mode, clearFn, rawBeforeLoad = null) {
   if (!saved) return false;
   try {
     activeDuelChallenge = null;
     isolatedSession = false;
+    const saveKey = mode === 'run' ? RUN_SAVE_KEY : DAILY_SAVE_KEY;
     const hasStoredSessionId = typeof saved.sessionId === 'string' && saved.sessionId.length > 0;
     activeSessionId = hasStoredSessionId ? saved.sessionId : generateSessionId();
     activeSessionRev = hasStoredSessionId ? Math.max(1, Number(saved.rev) || 1) : 0;
+    captureSessionBaseline(saveKey, rawBeforeLoad);
     staleSession = false;
     fridayMilestoneRecorded = mode === 'run' ? Boolean(saved.fridayMilestoneRecorded) : false;
     overtime8MilestoneRecorded = mode === 'run' ? Boolean(saved.overtime8MilestoneRecorded) : false;
@@ -2900,11 +3177,13 @@ function restoreSavedSession(saved, mode, clearFn) {
 }
 
 function resumeSavedFreeRun() {
-  return restoreSavedSession(loadSavedFreeRun(), 'run', clearSavedFreeRun);
+  const rawBeforeLoad = readRawStorage(RUN_SAVE_KEY);
+  return restoreSavedSession(loadSavedFreeRun(), 'run', clearSavedFreeRun, rawBeforeLoad);
 }
 
 function resumeSavedDaily(todayIso = getTodayDateStr()) {
-  return restoreSavedSession(loadSavedDaily(todayIso), 'daily', clearSavedDaily);
+  const rawBeforeLoad = readRawStorage(DAILY_SAVE_KEY);
+  return restoreSavedSession(loadSavedDaily(todayIso), 'daily', clearSavedDaily, rawBeforeLoad);
 }
 
 function resumeLastActiveMode() {
@@ -2920,6 +3199,7 @@ function jumpToStage(stageIndex, customSeed = null) {
   isolatedSession = true;
   activeSessionId = null;
   activeSessionRev = 0;
+  clearSessionBaseline();
   staleSession = false;
   fridayMilestoneRecorded = false;
   overtime8MilestoneRecorded = false;
@@ -2974,10 +3254,6 @@ function applyConfirmModalCopy(pending) {
   if (ui.confirmText) ui.confirmText.textContent = t(pending.textKey || 'confirmNewCampaign', pending.textParams || {});
   if (ui.confirmYes) ui.confirmYes.textContent = t(pending.yesKey || 'confirmYes');
   if (ui.confirmNo) ui.confirmNo.textContent = t(pending.noKey || 'confirmNo');
-}
-
-function syncConfirmModalText() {
-  applyConfirmModalCopy(pendingConfirm);
 }
 
 function openConfirmModal({ titleKey, titleParams = {}, textKey, textParams = {}, yesKey = 'confirmYes', noKey = 'confirmNo', run }) {
@@ -3065,7 +3341,7 @@ function buildComicPanels(stripId, archetypeId = 'architect') {
   };
 }
 
-function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false, fromGallery = false } = {}) {
+function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false, fromGallery = false, autoOpened = false, suppressCue = false } = {}) {
   const data = buildComicPanels(stripId, archetypeId);
   if (!data || !data.panels.length) return;
   unlockStrip(stripId);
@@ -3076,7 +3352,9 @@ function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false,
     fromGallery: Boolean(fromGallery),
     currentIdx: isRewatch ? data.panels.length - 1 : 0,
   };
-  soundEngine.playCue('comic');
+  if (!autoOpened && !suppressCue) {
+    soundEngine.playCue('comic');
+  }
   renderComicOverlay();
   syncAudioMood();
   syncDialogFocusAndInert();
@@ -3134,11 +3412,28 @@ function getTourSteps() {
   return Array.isArray(dict.tourSteps) ? dict.tourSteps : [];
 }
 
+function resolveTourStepTarget(step) {
+  if (!step || !step.target) return null;
+  if (step.target === '#bot-world' && window.innerWidth <= 780) {
+    return '#stack-space';
+  }
+  return step.target;
+}
+
+function resolveTourStepText(step) {
+  if (!step) return '';
+  if (window.innerWidth <= 780 && typeof step.mobileText === 'string' && step.mobileText) {
+    return step.mobileText;
+  }
+  return step.text || '';
+}
+
 function startSpotlightTour() {
   const view = kernel.S ? getViewModel(kernel.S, currentLocale) : null;
   if (!canRunBoardTour(view)) return;
   const steps = getTourSteps().filter((step) => {
-    const el = step && step.target ? document.querySelector(step.target) : null;
+    const sel = resolveTourStepTarget(step);
+    const el = sel ? document.querySelector(sel) : null;
     if (!el || el.hidden) return false;
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
@@ -3186,7 +3481,8 @@ function positionTourElements() {
     return;
   }
   const step = activeTour.steps[activeTour.currentIdx];
-  const target = step ? document.querySelector(step.target) : null;
+  const targetSel = resolveTourStepTarget(step);
+  const target = targetSel ? document.querySelector(targetSel) : null;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const pad = 6;
@@ -3216,9 +3512,9 @@ function positionTourElements() {
   ui.tourSpotlight.style.width = `${Math.round(spotW)}px`;
   ui.tourSpotlight.style.height = `${Math.round(spotH)}px`;
 
-  // ADR 0005 / ADR 0009: For tall left-column anchors (#stack-space on desktop or 92px left flask on mobile),
+  // ADR 0005 / ADR 0009: For tall left-column anchors (#bot-world on desktop or 92px #stack-space flask on mobile),
   // place #tour-card to the right (spotRight + 14) with >= 8px margin and zero overlap.
-  const isMobileStackTarget = Boolean(step && step.target === '#stack-space' && vw <= 780);
+  const isMobileStackTarget = Boolean(targetSel === '#stack-space' && vw <= 780);
   const availRightMob = Math.floor(vw - (spotRight + 14) - margin);
   if (isMobileStackTarget && availRightMob >= 200) {
     ui.tourCard.style.maxWidth = `${availRightMob}px`;
@@ -3233,7 +3529,7 @@ function positionTourElements() {
   const cardH = Math.min(measuredH, vh - margin * 2);
 
   const canPlaceRight = spotRight + 14 + cardW <= vw - margin;
-  const isTallLeftTarget = (step && step.target === '#stack-space')
+  const isTallLeftTarget = (targetSel === '#bot-world' || targetSel === '#stack-space')
     || (spotLeft < vw * 0.35 && spotH > vh * 0.35);
 
   let cardLeft;
@@ -3275,11 +3571,12 @@ function renderTourStep() {
   renderPortraitInto(ui.tourPortrait, 'matt', 'explain');
   ui.tourCounter.textContent = t('tourStepOf', { n: cur + 1, total });
   ui.tourTitle.textContent = step.title;
-  ui.tourText.textContent = step.text;
+  ui.tourText.textContent = resolveTourStepText(step);
   ui.tourPrev.disabled = cur <= 0;
   ui.tourNext.textContent = cur >= total - 1 ? t('tourDone') : t('tourNext');
 
-  const target = step && step.target ? document.querySelector(step.target) : null;
+  const targetSel = resolveTourStepTarget(step);
+  const target = targetSel ? document.querySelector(targetSel) : null;
   if (target && typeof target.scrollIntoView === 'function') {
     target.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
@@ -3324,7 +3621,7 @@ function maybeOpenStripForCurrentState() {
   if (seenStrips.has(strip.id)) return;
 
   const arch = view.campaign.epilogue ? view.campaign.epilogue.id : 'architect';
-  openComicStrip(strip.id, { archetypeId: arch, isRewatch: false });
+  openComicStrip(strip.id, { archetypeId: arch, isRewatch: false, autoOpened: true });
 }
 
 function renderComicOverlay() {
@@ -3551,6 +3848,48 @@ window.__GA_VFX__ = {
   },
 };
 
+window.__GA_SOUND__ = {
+  get unlocked() { return soundEngine.unlocked; },
+  get audioUnavailable() { return soundEngine.audioUnavailable; },
+  get hasContext() { return Boolean(soundEngine.ctx); },
+  get ctx() { return soundEngine.ctx; },
+  get ctxState() { return soundEngine.ctx ? soundEngine.ctx.state : null; },
+  get timer() { return soundEngine.timer; },
+  get schedulerRunning() { return soundEngine.timer !== null; },
+  get scheduleTicks() { return soundEngine._scheduleTicks; },
+  get stepIndex() { return soundEngine.stepIndex; },
+  get mood() { return soundEngine.mood; },
+  get lastCueKind() { return soundEngine.lastCueKind; },
+  set lastCueKind(val) { soundEngine.lastCueKind = val; },
+  get _schedule() {
+    const fn = soundEngine._schedule;
+    return (...args) => fn.apply(soundEngine, args);
+  },
+  set _schedule(fn) { soundEngine._schedule = fn; },
+  toggleMusic() { return soundEngine.toggleMusic(); },
+  toggleSfx() { return soundEngine.toggleSfx(); },
+  playCue(kind) { return soundEngine.playCue(kind); },
+  get currentScene() { soundEngine._commitElapsedTransition(); return soundEngine.currentScene; },
+  get pendingScene() { soundEngine._commitElapsedTransition(); return soundEngine.pendingScene; },
+  get tempo() { soundEngine._commitElapsedTransition(); return soundEngine.tempo; },
+  get targetTempo() { return soundEngine.targetTempo; },
+  get paused() { return soundEngine.mood.paused; },
+  get reading() { return soundEngine.mood.reading; },
+  get masterMuted() { return soundEngine.masterMuted; },
+  get musicEnabled() { return soundEngine.musicEnabled; },
+  get sfxEnabled() { return soundEngine.sfxEnabled; },
+  get musicVolume() { return soundEngine.musicVolume; },
+  get sfxVolume() { return soundEngine.sfxVolume; },
+  get musicFilterFreq() { return soundEngine.musicFilter ? soundEngine.musicFilter.frequency.value : null; },
+  get musicBusGain() { return soundEngine.musicBus ? soundEngine.musicBus.gain.value : null; },
+  get targetCutoff() { return soundEngine._computeBusTargets().targetCutoff; },
+  get targetMusicGain() { return soundEngine._computeBusTargets().targetMusic; },
+  get previewActive() { return soundEngine._isPreviewActive(); },
+  get recentCues() { return soundEngine._recentCues.map((c) => c.kind); },
+  clearRecentCues() { soundEngine._recentCues.length = 0; },
+  engine: soundEngine,
+};
+
 function getElCenter(el, fallback = null) {
   if (el && typeof el.getBoundingClientRect === 'function') {
     const r = el.getBoundingClientRect();
@@ -3632,6 +3971,19 @@ function orchestrateMoveVfx({
   view,
   S,
 }) {
+  const rolledBack = Boolean(view.feedback && view.feedback.rolledBack);
+  const isTornado = Boolean(view.feedback && view.feedback.notice === 'tacticalTornado' && !rolledBack);
+  if ((actId === 'implement' || actId === 'implement-spec') && view.feedback && view.feedback.ok && !isTornado && !rolledBack && ui.shelfItems) {
+    const ticketsFocusEl = ui.shelfItems.querySelector('.shelf-card[data-shelf-id="tickets"]')
+      || ui.shelfItems.querySelector('.shelf-card[data-shelf-id="wayfinder-map"]');
+    if (ticketsFocusEl && ui.shelfItems.scrollHeight > ui.shelfItems.clientHeight + 1) {
+      const sr = ui.shelfItems.getBoundingClientRect();
+      const tr = ticketsFocusEl.getBoundingClientRect();
+      if (tr.top < sr.top || tr.bottom > sr.bottom) {
+        ui.shelfItems.scrollTop += (tr.top - sr.top) - 4;
+      }
+    }
+  }
   if (isMotionReduced()) {
     lastVfxEvent = { type: 'reduced', actId };
     return;
@@ -3641,8 +3993,6 @@ function orchestrateMoveVfx({
   const flaskPt = getElCenter(flaskEl);
   const shelfPt = getElCenter(ui.shelfItems || ui.shelfSpace);
   const fromPt = sourcePt || getElCenter(ui.handCards || ui.objects);
-  const rolledBack = Boolean(view.feedback && view.feedback.rolledBack);
-  const isTornado = Boolean(view.feedback && view.feedback.notice === 'tacticalTornado' && !rolledBack);
   const hpDelta = (view.resources ? view.resources.repoHealth : prevHealth) - prevHealth;
   const tokDelta = (view.resources ? view.resources.contextK : prevContextK) - prevContextK;
 
@@ -3716,8 +4066,22 @@ function orchestrateMoveVfx({
   }
   const hasCodeReviewCascade = Array.isArray(view.feedback && view.feedback.cascade)
     && view.feedback.cascade.includes('code-review');
-  if ((actId === 'implement-spec' || hasCodeReviewCascade) && view.feedback.ok && !isTornado) {
+  if ((actId === 'implement-spec' || actId === 'implement' || hasCodeReviewCascade) && view.feedback.ok && !isTornado) {
     triggerOverlayAnim(ui.reviewScanner, 'is-scanning', 640);
+  }
+  if ((actId === 'implement' || actId === 'implement-spec') && view.feedback.ok && !isTornado && !rolledBack && ui.shelfItems) {
+    const ticketsFocusEl = ui.shelfItems.querySelector('.shelf-card[data-shelf-id="tickets"]')
+      || ui.shelfItems.querySelector('.shelf-card[data-shelf-id="wayfinder-map"]');
+    if (ticketsFocusEl) {
+      if (ui.shelfItems.scrollHeight > ui.shelfItems.clientHeight + 1) {
+        const sr = ui.shelfItems.getBoundingClientRect();
+        const tr = ticketsFocusEl.getBoundingClientRect();
+        if (tr.top < sr.top || tr.bottom > sr.bottom) {
+          ui.shelfItems.scrollTop += (tr.top - sr.top) - 4;
+        }
+      }
+      triggerOverlayAnim(ticketsFocusEl, 'is-tickets-focus', 900);
+    }
   }
 
   // 1) TACTICAL TORNADO (> 145k): shake ONLY #bot-world (8px, <=1°, 280ms, hit-stop 60ms)
@@ -3866,7 +4230,22 @@ function orchestrateMoveVfx({
   if (actId === 'implement-spec' && view.feedback.ok && !rolledBack) {
     lastVfxEvent = { type: 'implement-spec', actId };
     const ticketsEl = ui.shelfItems && (ui.shelfItems.querySelector('[data-shelf-id="tickets"]') || ui.shelfItems);
-    const repoPt = getElCenter(ticketsEl, shelfPt);
+    let repoPt = shelfPt;
+    if (ticketsEl && ui.shelfItems) {
+      if (ui.shelfItems.scrollHeight > ui.shelfItems.clientHeight + 1) {
+        const sr0 = ui.shelfItems.getBoundingClientRect();
+        const tr0 = ticketsEl.getBoundingClientRect();
+        if (tr0.top < sr0.top || tr0.bottom > sr0.bottom) {
+          ui.shelfItems.scrollTop += (tr0.top - sr0.top) - 4;
+        }
+      }
+      const tr = ticketsEl.getBoundingClientRect();
+      const sr = ui.shelfItems.getBoundingClientRect();
+      const visibleInShelf = tr.width > 0 && tr.height > 0 && tr.bottom > sr.top + 2 && tr.top < sr.bottom - 2;
+      if (visibleInShelf) {
+        repoPt = getElCenter(ticketsEl, shelfPt);
+      }
+    }
     triggerBotPortraitRecoil();
     vfxEngine.spawnArcProjectile(fromPt, repoPt, { color: '#3be0b2', style: 'minibot', durationMs: 300, lift: 84 });
     vfxEngine.spawnArcProjectile(fromPt, { x: repoPt.x + 26, y: repoPt.y - 8 }, { color: '#ffe174', style: 'minibot', durationMs: 340, lift: 52 });
@@ -3936,6 +4315,31 @@ function orchestrateMoveVfx({
 // =========================================================
 // AUDIO MOOD & SFX CUES
 // =========================================================
+const pendingAudioCueTimers = new Set();
+
+function clearPendingAudioCues() {
+  for (const tid of pendingAudioCueTimers) clearTimeout(tid);
+  pendingAudioCueTimers.clear();
+  soundEngine.cancelScheduledCues();
+}
+
+function scheduleAudioCue(kind, delayMs) {
+  const tid = setTimeout(() => {
+    pendingAudioCueTimers.delete(tid);
+    if (document.hidden) return;
+    soundEngine.playCue(kind);
+  }, delayMs);
+  pendingAudioCueTimers.add(tid);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearPendingAudioCues();
+    clearVfxTimers();
+    vfxEngine.clearAll();
+  }
+});
+
 function syncAudioMood() {
   const S = kernel.S;
   if (!S) return;
@@ -3946,10 +4350,11 @@ function syncAudioMood() {
   const smartTension = isBoss ? 0 : Math.max(0, (S.contextK - 90) / 60);
   const healthTension = isBoss ? 0 : Math.max(0, (45 - S.repoHealth) / 45);
   const isTwistComic = Boolean(activeComic && activeComic.stripId === 'strip_boss_matt_twist');
+  const isPaused = activeModal === 'pause';
   const reading = Boolean(
     (!isTwistComic && activeComic !== null)
     || activeTour !== null
-    || (activeModal !== null && activeModal !== 'menu')
+    || (activeModal !== null && !isPaused)
   );
 
   soundEngine.setMood({
@@ -3971,41 +4376,10 @@ function syncAudioMood() {
     twistComic: isTwistComic,
     twistPanel: isTwistComic ? (activeComic.currentIdx || 0) : 0,
     reading,
-    paused: activeModal === 'menu',
+    paused: isPaused,
     ended: st !== 'playing',
     outcome: st,
   });
-}
-
-function cueKindForOutcome(view, actId) {
-  if (view.boss && view.boss.active) {
-    const ex = view.boss.lastExchange;
-    if (view.status === 'won' || (ex && ex.kind === 'ko')) return 'boss_ko';
-    if (view.status === 'lost') return 'lost';
-    if (ex && ex.kind === 'super') return 'boss_super';
-    if (ex && ex.kind === 'guard') return 'boss_guard';
-    if (ex && (ex.kind === 'hit' || ex.kind === 'trap')) return 'boss_hurt';
-    return 'boss_hit';
-  }
-  if (actId === 'enter_overtime') return 'overtime';
-  if (view.status === 'won') return 'won';
-  if (view.status === 'lost') return 'lost';
-  if (view.feedback.notice === 'tacticalTornado') return 'tornado';
-  if (view.feedback.notice === 'reviewBounced') return 'bounce';
-  if (!view.feedback.ok) return 'miss';
-  if (actId === 'setup') return 'setup';
-  if (actId === 'grill' || actId === 'grill-me' || actId === 'wayfinder') return 'glossary';
-  if (actId === 'handoff' || actId === 'research') return 'handoff';
-  if (actId === 'subagent') return 'subagent';
-  if (actId === 'prototype' || actId === 'wizard') return 'prototype';
-  if (actId === 'to-spec' || actId === 'to-tickets' || actId === 'questionnaire') return 'tickets';
-  if (actId === 'clear' || actId === 'wait-what') return 'clear';
-  if (actId === 'compact') return 'compact';
-  if (actId === 'triage' || actId === 'diagnose' || actId === 'arch') return 'onramp';
-  if (actId === 'retro-a' || actId === 'retro-b' || actId === 'retro-log') return 'retro';
-  if (actId === 'wait') return 'wait';
-  if (view.feedback.cascade && view.feedback.cascade.length >= 2) return 'cascade';
-  return 'good';
 }
 
 // =========================================================
@@ -4136,12 +4510,62 @@ function buildActionForecast(actId) {
   if (!kernel.S || !actId || CASCADE_MODEL_INVOKED_IDS.has(actId)) return null;
   const preview = predictActionContextPreview(kernel.S, actId);
   if (!preview) return null;
+  const hoursPart = preview.hourCost > 0
+    ? `−${formatUnit(currentLocale, 'hour', preview.hourCost)}`
+    : t('freeCost');
+
+  if (actId === 'clear' && preview.clearStatus) {
+    if (preview.rolledBack) {
+      return { zone: 'risk', text: t('forecastClearShielded', { curK: preview.curK }) };
+    }
+    const hp = preview.clearHpLoss || preview.guaranteedHpLoss || 0;
+    if (preview.clearStatus === 'wipes_grill_me') {
+      return { zone: 'dumb', text: t('forecastClearWipesGrillMe', { hours: hoursPart, hp }) };
+    }
+    if (preview.clearStatus === 'rollback_before_spec') {
+      return { zone: 'dumb', text: t('forecastClearRollbackSpec', { hours: hoursPart, hp }) };
+    }
+    if (preview.clearStatus === 'lost_thread') {
+      return { zone: 'risk', text: t('forecastClearLostThread', { hours: hoursPart, hp }) };
+    }
+    if (preview.clearStatus === 'unneeded') {
+      return { zone: 'risk', text: t('forecastClearUnneeded', { hours: hoursPart, hp }) };
+    }
+    return { zone: 'smart', text: t('forecastClearSafe', { hours: hoursPart }) };
+  }
+
+  if (preview.rolledBack) {
+    return { zone: 'risk', text: t('forecastActionShielded', { curK: preview.curK }) };
+  }
+
+  let effectiveZone = preview.zone;
+  if (preview.guaranteedHpLoss > 0 && effectiveZone === 'smart') {
+    effectiveZone = preview.guaranteedHpLoss >= 10 ? 'dumb' : 'risk';
+  }
   const zoneLabel = preview.zone === 'dumb'
     ? `${t('zoneDumb')} ⚡`
     : (preview.zone === 'risk' ? `${t('zoneRisk')} ⚠` : `${t('zoneSmart')} ✓`);
+  const parts = [`${preview.curK}k → ${preview.nextK}k`, hoursPart, zoneLabel];
+  if (preview.riskZoneHpLoss > 0) {
+    parts.push(t('forecastHpRiskZone', { hp: preview.riskZoneHpLoss }));
+  }
+  if (preview.compactedCloseHpLoss > 0) {
+    parts.push(t('forecastHpCompact', { hp: preview.compactedCloseHpLoss }));
+  }
+  if (preview.debtHpLoss > 0) {
+    parts.push(t('forecastHpDebt', { hp: preview.debtHpLoss }));
+  }
+  if (preview.riskZoneHpLoss === 0 && preview.compactedCloseHpLoss === 0 && (preview.debtHpLoss || 0) === 0 && preview.guaranteedHpLoss > 0) {
+    parts.push(t('forecastHpGeneric', { hp: preview.guaranteedHpLoss }));
+  }
+  if (preview.glossaryMismatchPending) {
+    parts.push(t('forecastReviewGlossaryMismatch'));
+  } else if (preview.reviewRisk > 0) {
+    parts.push(t('forecastReviewRisk', { risk: preview.reviewRisk }));
+  }
   return {
-    zone: preview.zone,
-    text: `${preview.curK}k → ${preview.nextK}k · ${zoneLabel}`,
+    zone: effectiveZone,
+    text: parts.join(' · '),
   };
 }
 
@@ -4186,6 +4610,9 @@ function openCardInfoPopover(html, anchor, { pin = false, actId = null, anchorMe
   infoPinned = Boolean(pin);
   ui.cardInfo.classList.toggle('is-pinned', Boolean(infoPinned));
   if (infoPinned) {
+    ui.cardInfo.setAttribute('role', 'region');
+    const headingText = ui.cardInfo.querySelector('.ci-cmd, .ci-title, .ci-head')?.textContent?.trim() || t('cardInfoDetailsAria') || 'Details';
+    ui.cardInfo.setAttribute('aria-label', headingText);
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'ci-close-btn';
@@ -4197,11 +4624,15 @@ function openCardInfoPopover(html, anchor, { pin = false, actId = null, anchorMe
       e.stopPropagation();
       e.preventDefault();
       soundEngine.playClick();
-      hideCardInfo();
+      hideCardInfo({ restoreFocus: true });
     });
     const head = ui.cardInfo.querySelector('.ci-head');
     if (head) head.appendChild(closeBtn);
     else ui.cardInfo.prepend(closeBtn);
+    closeBtn.focus({ preventScroll: true });
+  } else {
+    ui.cardInfo.setAttribute('role', 'tooltip');
+    ui.cardInfo.removeAttribute('aria-label');
   }
   anchor.setAttribute('aria-describedby', 'card-info');
   if (isInfoToggleTrigger(anchor)) {
@@ -4277,6 +4708,7 @@ function buildRankDisclosurePayload(view) {
   const mark = (ok) => (ok ? '✓' : '✗');
   if (view && view.boss && view.boss.active) {
     const rows = [
+      { text: t('discRankLead') },
       {
         label: t('discRankFormulaLabel'),
         text: t('discRankBossFormulaText', {
@@ -4304,6 +4736,7 @@ function buildRankDisclosurePayload(view) {
   const sThreshold = bd.sThreshold ?? 1960;
   const badLimit = bd.badLimit ?? 1;
   const rows = [
+    { text: t('discRankLead') },
     {
       label: t('discRankFormulaLabel'),
       text: t('discRankFormulaText', {
@@ -4437,12 +4870,16 @@ function buildCleanRunDisclosurePayload() {
 function buildScaleDisclosurePayload(view) {
   const m = view && view.mission;
   if (!m) return null;
-  const title = m.bugOnly
-    ? t('core_scale_bug')
-    : (m.multiTicket ? t('core_scale_multi', { n: m.ticketsTotal || 2 }) : t('core_scale_single'));
-  const text = m.bugOnly
-    ? t('discScaleBugText')
-    : (m.multiTicket ? t('discScaleMultiText', { n: m.ticketsTotal || 2 }) : t('discScaleSingleText'));
+  const title = m.offRepo
+    ? t('core_scale_off_repo')
+    : (m.bugOnly
+      ? t('core_scale_bug')
+      : (m.multiTicket ? t('core_scale_multi', { n: m.ticketsTotal || 2 }) : t('core_scale_single')));
+  const text = m.offRepo
+    ? t('discScaleOffRepoText')
+    : (m.bugOnly
+      ? t('discScaleBugText')
+      : (m.multiTicket ? t('discScaleMultiText', { n: m.ticketsTotal || 2 }) : t('discScaleSingleText')));
   return {
     title,
     rows: [{ text }],
@@ -4747,6 +5184,7 @@ const DISCLOSURE_RESOLVERS = {
         badge: getRetroChipRarityBadge(chip.rarity),
         rows: [
           { text: chip.effect || '' },
+          ...(chip.cursed || chip.rarity === 'cursed' ? [{ text: t('retroCursedLockWarning') }] : []),
           { text: whenText },
         ],
       },
@@ -4768,7 +5206,7 @@ function canUseHoverTooltip(e) {
   if (window.innerWidth <= 780) return false;
   if (isTouchPrimary() || (e && e.pointerType === 'touch')) return false;
   maybeReleaseSuppressHover(e);
-  if (suppressHoverUntilMove || infoPinned || activeModal || activeTour || activeComic) return false;
+  if (suppressHoverUntilMove || infoPinned || activeModal || activeTour || activeComic || pendingRetroReplaceChoice) return false;
   return true;
 }
 
@@ -4799,7 +5237,7 @@ function showCardInfo(rawActId, anchor, { pin = false } = {}) {
     : isPlayableModelInvoked
       ? `<div class="ci-row ci-model"><b>${escapeHtml(t('cardInfoModelLabel'))}</b> ${escapeHtml(t('cardInfoModelDesc'))}</div>`
       : '';
-  const forecast = !pin ? buildActionForecast(actId) : null;
+  const forecast = buildActionForecast(actId);
   const forecastHtml = forecast
     ? `<span class="ci-forecast is-${forecast.zone}">${escapeHtml(forecast.text)}</span>`
     : '';
@@ -4820,7 +5258,54 @@ function showCardInfo(rawActId, anchor, { pin = false } = {}) {
   openCardInfoPopover(html, anchor, { pin, actId: rawActId, anchorMeta });
 }
 
-function hideCardInfo() {
+function resolveLiveInfoAnchor(prevEl, anchorMeta) {
+  if (prevEl && prevEl.isConnected && !prevEl.disabled && !prevEl.closest('[hidden]')) return prevEl;
+  if (!anchorMeta || typeof anchorMeta !== 'object') return null;
+  const id = anchorMeta.id ? CSS.escape(String(anchorMeta.id)) : '';
+  if ((anchorMeta.type === 'shelf-item' || anchorMeta.type === 'shelf') && id) {
+    return document.querySelector(`.shelf-card[data-shelf-id="${id}"]`);
+  }
+  if (anchorMeta.type === 'shelf-track' && id) {
+    return document.querySelector(`.shelf-track-step[data-track-id="${id}"]`);
+  }
+  if ((anchorMeta.type === 'shelf-chip' || anchorMeta.type === 'chip') && id) {
+    return document.querySelector(`.retro-chip-pill[data-chip-id="${id}"]`);
+  }
+  if (anchorMeta.type === 'stack-block' && id) {
+    return document.querySelector(`.stack-block[data-block-id="${id}"]`);
+  }
+  if (anchorMeta.type === 'cascade' && id) {
+    return document.querySelector(`.cascade-chip-btn[data-cascade-id="${id}"]`);
+  }
+  if (anchorMeta.type === 'card-trigger' && id) {
+    const actEl = document.querySelector(`[data-ga-action="${id}"]`);
+    return actEl && actEl.parentElement ? actEl.parentElement.querySelector('.c-info-trigger') : null;
+  }
+  if (anchorMeta.type === 'stat' && id) {
+    return document.querySelector(`[data-stat-id="${id}"]`);
+  }
+  if (anchorMeta.type === 'mobile-dock-info') {
+    return ui.mobileConfirmInfo || null;
+  }
+  return null;
+}
+
+function rebindPinnedInfoAnchor() {
+  if (!infoPinned || !ui.cardInfo || ui.cardInfo.hidden) return;
+  const live = resolveLiveInfoAnchor(infoOwner, infoAnchorMeta);
+  if (live) {
+    infoOwner = live;
+    live.setAttribute('aria-describedby', 'card-info');
+    if (isInfoToggleTrigger(live)) {
+      live.setAttribute('aria-expanded', 'true');
+    }
+  }
+}
+
+function hideCardInfo({ restoreFocus = false } = {}) {
+  const prevOwner = infoOwner;
+  const prevMeta = infoAnchorMeta;
+  const wasFocusInside = Boolean(ui.cardInfo && ui.cardInfo.contains(document.activeElement));
   if (infoOwner && infoOwner.getAttribute('aria-describedby') === 'card-info') {
     infoOwner.removeAttribute('aria-describedby');
   }
@@ -4834,6 +5319,8 @@ function hideCardInfo() {
     armSuppressHover();
   }
   ui.cardInfo.hidden = true;
+  ui.cardInfo.setAttribute('role', 'tooltip');
+  ui.cardInfo.removeAttribute('aria-label');
   ui.cardInfo.classList.remove('is-pinned', 'is-anchored', 'is-floating');
   ui.cardInfo.style.left = '';
   ui.cardInfo.style.top = '';
@@ -4841,6 +5328,106 @@ function hideCardInfo() {
   infoPinned = false;
   infoActId = null;
   infoAnchorMeta = null;
+  if (restoreFocus || wasFocusInside) {
+    const target = resolveLiveInfoAnchor(prevOwner, prevMeta);
+    if (target && !target.disabled && !target.closest('[hidden]') && !target.closest('[inert]')) {
+      target.focus({ preventScroll: true });
+    }
+  }
+}
+
+function computeProportionalFlaskHeights(tokensList, availPx, gapPx = 4, scaleMax = 172, minBlkPx = 22) {
+  const n = tokensList.length;
+  if (!n || !(availPx > 20)) return [];
+  const sumK = tokensList.reduce((acc, k) => acc + Math.max(0, Number(k) || 0), 0);
+  if (sumK <= 0) return tokensList.map(() => minBlkPx);
+  const totalGaps = Math.max(0, n - 1) * gapPx;
+  const targetTopPx = availPx * (sumK / scaleMax);
+  const availBlocksPx = Math.max(n * 4, targetTopPx - totalGaps);
+  const effMin = Math.min(minBlkPx, availBlocksPx / n);
+  const weights = tokensList.map((k) => Math.max(1, Number(k) || 1));
+  const heights = new Array(n).fill(0);
+  const fixed = new Array(n).fill(false);
+  let remPx = availBlocksPx;
+  for (let iter = 0; iter < n; iter++) {
+    let remWeight = 0;
+    for (let i = 0; i < n; i++) if (!fixed[i]) remWeight += weights[i];
+    if (remWeight <= 0) break;
+    let clampedAny = false;
+    for (let i = 0; i < n; i++) {
+      if (fixed[i]) continue;
+      const h = (remPx * weights[i]) / remWeight;
+      if (h < effMin - 0.01) {
+        heights[i] = effMin;
+        fixed[i] = true;
+        remPx -= effMin;
+        clampedAny = true;
+      }
+    }
+    if (!clampedAny) {
+      for (let i = 0; i < n; i++) {
+        if (!fixed[i]) heights[i] = (remPx * weights[i]) / remWeight;
+      }
+      break;
+    }
+  }
+  const rounded = heights.map((h) => Math.max(4, Math.floor(h * 10) / 10));
+  const totalRounded = rounded.reduce((a, b) => a + b, 0);
+  if (totalRounded > availBlocksPx + 0.05 && totalRounded > 0) {
+    const scale = availBlocksPx / totalRounded;
+    return rounded.map((h) => Math.max(4, Math.floor(h * scale * 10) / 10));
+  }
+  return rounded;
+}
+
+function syncFlaskProportions() {
+  if (!ui.flaskTube || !ui.stackBlocks) return;
+  const blocks = [...ui.stackBlocks.querySelectorAll('.stack-block')];
+  if (window.innerWidth <= 780) {
+    ui.stackBlocks.classList.remove('is-dense-stack');
+    for (const b of blocks) b.style.removeProperty('--blk-px');
+    if (ui.flaskGhost) {
+      ui.flaskGhost.style.removeProperty('--ghost-px');
+      ui.flaskGhost.style.removeProperty('--ghost-bottom-px');
+      ui.flaskGhost.classList.remove('is-thin');
+    }
+    return;
+  }
+  const cs = getComputedStyle(ui.flaskTube);
+  const padTop = parseFloat(cs.paddingTop) || 0;
+  const padBottom = parseFloat(cs.paddingBottom) || 0;
+  const padY = padTop + padBottom;
+  const availPx = ui.flaskTube.clientHeight - padY;
+  if (!(availPx > 20)) return;
+  if (blocks.length) {
+    const tokensList = blocks.map((b) => Number(b.dataset.tokensK) || 8);
+    const sumK = tokensList.reduce((acc, k) => acc + Math.max(0, k), 0);
+    const baseGapPx = 4;
+    const targetTopPx = availPx * (sumK / 172);
+    const needsDense = blocks.length > 1
+      && (targetTopPx - (blocks.length - 1) * baseGapPx < blocks.length * 18);
+    const effGapPx = needsDense ? 2 : baseGapPx;
+    const heights = computeProportionalFlaskHeights(tokensList, availPx, effGapPx, 172, needsDense ? 10 : 22);
+    const isDense = needsDense || heights.some((h) => h < 18);
+    ui.stackBlocks.classList.toggle('is-dense-stack', isDense);
+    blocks.forEach((b, i) => {
+      if (heights[i] > 0) b.style.setProperty('--blk-px', `${heights[i]}px`);
+    });
+  } else {
+    ui.stackBlocks.classList.remove('is-dense-stack');
+  }
+  if (ui.flaskGhost && !ui.flaskGhost.hidden) {
+    const rawCurK = Math.max(0, Number(ui.flaskGhost.dataset.curK) || 0);
+    const rawNextK = Math.max(0, Number(ui.flaskGhost.dataset.nextK) || 0);
+    const lowK = Math.min(172, Math.min(rawCurK, rawNextK));
+    const highK = Math.min(172, Math.max(rawCurK, rawNextK));
+    const bottomPx = Math.round((padBottom + availPx * (lowK / 172)) * 10) / 10;
+    const rawSpanPx = availPx * ((highK - lowK) / 172);
+    const ghostPx = Math.max(2, Math.floor(rawSpanPx * 10) / 10);
+    ui.flaskGhost.style.setProperty('--ghost-bottom-px', `${bottomPx}px`);
+    ui.flaskGhost.style.setProperty('--ghost-px', `${ghostPx}px`);
+    ui.flaskGhost.classList.toggle('is-thin', ghostPx < 20);
+  }
 }
 
 function showStackHoverPreview(actId) {
@@ -4881,11 +5468,15 @@ function showStackHoverPreview(actId) {
     ui.flaskGhost.style.setProperty('--ghost-k', String(Math.max(10, Math.min(44, absK))));
     ui.flaskGhost.style.setProperty('--ghost-bottom', `${bottomPct.toFixed(2)}%`);
     ui.flaskGhost.style.setProperty('--ghost-height', `${clampedHeightPct.toFixed(2)}%`);
+    ui.flaskGhost.dataset.deltaK = String(absK);
+    ui.flaskGhost.dataset.curK = String(Math.max(0, curK));
+    ui.flaskGhost.dataset.nextK = String(Math.max(0, nextK));
     ui.flaskGhost.dataset.dir = dir;
     ui.flaskGhost.dataset.zone = zoneId;
     const sign = dir === 'remove' ? '−' : '+';
-    ui.flaskGhost.innerHTML = `<span class="ghost-delta">${sign}${absK}k</span><span class="ghost-after">→ ${nextK}k</span>`;
+    ui.flaskGhost.innerHTML = `<span class="flask-ghost-label"><span class="ghost-delta">${sign}${absK}k</span><span class="ghost-after">→ ${nextK}k</span></span>`;
     ui.flaskGhost.hidden = false;
+    syncFlaskProportions();
   };
   const markRemovableBlocks = (removedIds, removedAll) => {
     const removedSet = new Set(removedIds || []);
@@ -4970,7 +5561,7 @@ function attachHoverTip(el, actId) {
   });
   el.addEventListener('focus', () => {
     showStackHoverPreview(actId);
-    if (isDesktopAnchoredInspector() && !infoPinned && !activeModal && !activeTour && !activeComic) {
+    if (isDesktopAnchoredInspector() && !infoPinned && !activeModal && !activeTour && !activeComic && !pendingRetroReplaceChoice) {
       showCardInfo(actId, el, { pin: false });
     }
   });
@@ -4982,12 +5573,34 @@ function attachHoverTip(el, actId) {
 
 function hideMobileToast() {
   clearTimeout(mobileToastTimer);
-  ui.mobileToast.hidden = true;
+  if (ui.mobileToast) {
+    delete ui.mobileToast.dataset.systemNotice;
+    ui.mobileToast.hidden = true;
+  }
 }
 
 function maybeShowMobileToast() {
   // ADR 0009: #news updates in-place on desktop without popping a floating top toast.
+  // Keep active trophy or system warning/conflict toasts visible until dismissed or expired.
+  if (ui.mobileToast && !ui.mobileToast.hidden && (ui.mobileToast.dataset.tone === 'trophy' || ui.mobileToast.dataset.systemNotice === '1')) {
+    return;
+  }
   hideMobileToast();
+}
+
+function showNoticeToast(stamp, text, { tone = 'danger', stats = '', durationMs = 4200 } = {}) {
+  if (!ui.mobileToast) return;
+  ui.mobileToast.dataset.tone = tone;
+  ui.mobileToast.dataset.systemNotice = '1';
+  ui.mobileToast.innerHTML =
+    `<div class="mtoast-head">`
+    + `<span class="mtoast-stamp">${escapeHtml(String(stamp || ''))}</span>`
+    + (stats ? `<span class="mtoast-stats">${escapeHtml(String(stats))}</span>` : '')
+    + `</div>`
+    + `<p class="mtoast-text">${escapeHtml(String(text || ''))}</p>`;
+  ui.mobileToast.hidden = false;
+  clearTimeout(mobileToastTimer);
+  mobileToastTimer = setTimeout(() => { hideMobileToast(); }, durationMs);
 }
 
 function showTrophyToast(trophyId) {
@@ -5008,6 +5621,8 @@ function showTrophyToast(trophyId) {
   mobileToastTimer = setTimeout(() => { ui.mobileToast.hidden = true; }, 3800);
 }
 
+let pendingTurnTrophyIds = [];
+
 function awardDuelChallengerWithToast() {
   if (staleSession || isResetGenerationStale()) return false;
   if (!unlockTrophy('duel_challenger')) return false;
@@ -5015,21 +5630,24 @@ function awardDuelChallengerWithToast() {
     lastRunEarnedTrophies.push('duel_challenger');
   }
   showTrophyToast('duel_challenger');
+  soundEngine.playCue('trophy');
   syncDOM();
   return true;
 }
 
 function syncMilestoneRecords(view) {
-  if (staleSession || isResetGenerationStale()) return false;
+  if (staleSession || isResetGenerationStale()) return { changed: false, newlyEarned: [] };
   if (!view || !view.run || !view.run.active) {
-    return false;
+    return { changed: false, newlyEarned: [] };
   }
   let changed = false;
+  const newlyEarned = [];
   const completedCount = (view.run.completedNodes || []).length;
   if (view.run.victoryLocked && !fridayMilestoneRecorded) {
     fridayMilestoneRecorded = true;
     changed = true;
     if (unlockTrophy('run_winner')) {
+      newlyEarned.push('run_winner');
       if (!lastRunEarnedTrophies.includes('run_winner')) {
         lastRunEarnedTrophies.push('run_winner');
       }
@@ -5043,6 +5661,7 @@ function syncMilestoneRecords(view) {
     overtime8MilestoneRecorded = true;
     changed = true;
     if (unlockTrophy('overtime_8')) {
+      newlyEarned.push('overtime_8');
       if (!lastRunEarnedTrophies.includes('overtime_8')) {
         lastRunEarnedTrophies.push('overtime_8');
       }
@@ -5052,13 +5671,16 @@ function syncMilestoneRecords(view) {
     const clearedDays = Math.max(8, Number(view.run.daysCleared) || 0, completedCount);
     updateRunRecord(view.run, true, { countRunFinish: false, minDays: clearedDays });
   }
-  return changed;
+  for (const id of newlyEarned) {
+    if (!pendingTurnTrophyIds.includes(id)) pendingTurnTrophyIds.push(id);
+  }
+  return { changed, newlyEarned };
 }
 
 function syncOutcomeRecords(view) {
-  if (staleSession || isResetGenerationStale()) return;
-  if (!view || (view.status !== 'won' && view.status !== 'lost')) return;
-  if (victoryRecordedForRun) return;
+  if (staleSession || isResetGenerationStale()) return [];
+  if (!view || (view.status !== 'won' && view.status !== 'lost')) return [];
+  if (victoryRecordedForRun) return [];
   victoryRecordedForRun = true;
   const isBoss = Boolean(view.boss && view.boss.active);
   const isDaily = Boolean(view.daily && view.daily.active);
@@ -5076,8 +5698,8 @@ function syncOutcomeRecords(view) {
     if (runCleared) fridayMilestoneRecorded = true;
     updateRunRecord(view.run, runCleared, { countRunFinish: shouldCountFinish });
   } else if (view.status === 'won') {
-    markStageCleared(view.campaign.stageNum);
     if (!view.campaign.practiceMode) {
+      markStageCleared(view.campaign.stageNum);
       recordPlayedScenarios((kernel.S && kernel.S.playedScenarios) || []);
       const nextSummary = {
         archetypeId: view.campaign.epilogue ? view.campaign.epilogue.id : 'architect',
@@ -5104,7 +5726,9 @@ function syncOutcomeRecords(view) {
   }
   for (const id of newlyEarned) {
     if (!lastRunEarnedTrophies.includes(id)) lastRunEarnedTrophies.push(id);
+    if (!pendingTurnTrophyIds.includes(id)) pendingTurnTrophyIds.push(id);
   }
+  return newlyEarned;
 }
 
 function recordCodexFromStep(S, actId = '') {
@@ -5117,11 +5741,8 @@ function recordCodexFromStep(S, actId = '') {
 // =========================================================
 // ACTION EXECUTION
 // =========================================================
-function isRetroChipSelectionId(actId) {
-  return actId === 'retro-a' || actId === 'retro-b' || actId === 'retro-c' || actId === 'retro-log';
-}
-
 function selectRetroCard(actId, shelfFull) {
+  armSuppressHover();
   hideCardInfo();
   if (shelfFull && isRetroChipSelectionId(actId)) {
     pendingRetroReplaceChoice = actId;
@@ -5131,6 +5752,141 @@ function selectRetroCard(actId, shelfFull) {
     return;
   }
   stepAction(actId);
+}
+
+function completeAcceptedStep(payload, uiCtx = null) {
+  hintData = null;
+  hintCountedThisTurn = false;
+  directHintCountedThisTurn = false;
+
+  const S = kernel.S;
+  if (!S) return;
+  const actId = (uiCtx && uiCtx.actId) || (typeof payload === 'string' ? payload : (payload && payload.id)) || '';
+  const prevStage = uiCtx ? uiCtx.prevStage : lastKnownStage;
+  const view = getViewModel(S, currentLocale);
+
+  if (!view.run.active && !(view.daily && view.daily.active) && prevStage !== null && S.stage !== prevStage) {
+    if (!S.practiceMode) {
+      markStageCleared(prevStage + 1);
+    }
+    levelEntrySnapshot = G.snapshot();
+    hintsUsed = 0;
+  }
+  lastKnownStage = S.stage;
+
+  recordCodexFromStep(S, actId);
+  syncMilestoneRecords(view);
+  syncOutcomeRecords(view);
+  const earnedTrophiesThisTurn = pendingTurnTrophyIds.slice();
+  pendingTurnTrophyIds = [];
+
+  if (uiCtx) {
+    // Audio + Telegram Haptics (cancel any stale delayed cues from the previous turn first)
+    soundEngine.cancelScheduledCues('turn');
+    const primaryCue = cueKindForOutcome(view, actId);
+    soundEngine.playCue(primaryCue);
+    if (!view.feedback.ok || view.feedback.notice === 'tacticalTornado') {
+      tgHaptic('error');
+    } else if (actId === 'clear' || view.status === 'won' || view.mission.retroWindow) {
+      tgHaptic('success');
+    }
+    if (view.boss && view.boss.active && view.status === 'playing') {
+      const bossPlan = planBossTurnCues({
+        primaryCue,
+        enteredPhase2: uiCtx.prevBossPhase === 1 && view.boss.phase >= 2,
+        gainedSuperReady: uiCtx.prevBossSuper < 100 && view.boss.superCharge >= 100,
+        status: view.status,
+      });
+      for (const item of bossPlan) {
+        if (item.delayMs <= 0) continue;
+        const guard = item.kind === 'boss_super_ready'
+          ? () => Boolean(kernel.S && kernel.S.boss && kernel.S.boss.active && G.status() === 'playing' && kernel.S.boss.superCharge >= 100)
+          : item.kind === 'boss_phase2'
+            ? () => Boolean(kernel.S && kernel.S.boss && kernel.S.boss.active && G.status() === 'playing' && kernel.S.boss.phase >= 2)
+            : null;
+        soundEngine.scheduleCue(item.kind, item.delayMs, { tag: 'turn', guard });
+      }
+    } else if (view.status === 'playing' && uiCtx.prevShift === 'day' && S.shift === 'night') {
+      soundEngine.scheduleCue('shift_night', 140, {
+        tag: 'turn',
+        guard: () => Boolean(kernel.S && G.status() === 'playing' && kernel.S.shift === 'night'),
+      });
+    }
+    if (earnedTrophiesThisTurn.length > 0 && !VICTORY_FANFARE_CUES.has(primaryCue)) {
+      soundEngine.playCue('trophy');
+    }
+
+    // Schedule non-blocking hand fan-in on phase / window transitions
+    const nowRetro = Boolean(S.mission && S.mission.retroWindow);
+    if (!isMotionReduced() && (S.stage !== prevStage || S.shift !== uiCtx.prevShift || nowRetro !== uiCtx.prevRetro || actId === 'clear' || actId === 'handoff')) {
+      pendingHandDeal = true;
+    }
+  }
+
+  persistActiveState();
+  syncJitCuesOnView(view, { reset: false });
+
+  // Prepare optional debrief modal BEFORE the single syncDOM(view) pass so mistake->/retro rebuilds hand only once (F9)
+  const shouldOpenAutoDebrief = Boolean(
+    uiCtx
+    && !uiCtx.prevRetro
+    && S.mission
+    && S.mission.retroWindow
+    && !fastMode
+    && !activeComic
+    && (S.levelLog || []).some((e) => !e.ok),
+  );
+  if (shouldOpenAutoDebrief) {
+    renderDebriefInto(ui.debriefBody, S);
+    ui.debriefTitle.textContent = (view.debrief && view.debrief.title) || t('debriefTitle', { n: S.mission.num });
+    setModal('debrief', { skipSync: true });
+  }
+
+  syncDOM(view);
+
+  if (uiCtx) {
+    const nowRetroAfterSync = Boolean(S.mission && S.mission.retroWindow);
+    if (!uiCtx.prevRetro && nowRetroAfterSync && (actId === 'implement' || actId === 'implement-spec' || actId === 'review_fix') && !isMotionReduced() && ui.objects) {
+      triggerOverlayAnim(ui.objects, 'is-retro-defer', 340);
+    }
+    if (!(view.boss && view.boss.active) && !(view.run.active && view.run.phase === 'map')) {
+      const postStackIds = new Set((S.stack || []).map((b) => b.id));
+      const actuallyRemovedNoiseK = S.stage === prevStage
+        ? uiCtx.prevStack
+          .filter((b) => b.noise && !b.jargon && !postStackIds.has(b.id))
+          .reduce((sum, b) => sum + b.tokensK, 0)
+        : 0;
+      const subagentReviewApplied = Boolean(
+        S.stage === prevStage && !uiCtx.prevSubagentReviewed && S.mission && S.mission.subagentReviewed,
+      );
+      orchestrateMoveVfx({
+        actId,
+        sourcePt: uiCtx.sourcePt,
+        noisePt: uiCtx.noisePt,
+        removedNoiseK: actuallyRemovedNoiseK,
+        subagentReviewApplied,
+        jargonPt: uiCtx.jargonPt,
+        prevShift: uiCtx.prevShift,
+        prevHealth: uiCtx.prevHealth,
+        prevContextK: uiCtx.prevContextK,
+        prevStackIds: uiCtx.prevStackIds,
+        prevShelfMap: uiCtx.prevShelfMap,
+        prevRetroIds: uiCtx.prevRetroIds,
+        view,
+        S,
+      });
+    }
+    if (!view.run.active || view.run.phase === 'stage') {
+      maybeShowMobileToast(view);
+    }
+
+    // Check if a milestone comic strip or secret boss twist strip should auto-open
+    if (view.boss && view.boss.active && view.status === 'won' && !fastMode) {
+      openComicStrip('strip_boss_matt_twist', { isRewatch: false, suppressCue: true });
+    } else if (!view.run.active && !(view.daily && view.daily.active) && !(view.boss && view.boss.active) && (S.stage !== prevStage || view.status === 'won')) {
+      maybeOpenStripForCurrentState();
+    }
+  }
 }
 
 function stepAction(actIdOrObj, extra = null) {
@@ -5189,98 +5945,31 @@ function stepAction(actIdOrObj, extra = null) {
   if (extra && typeof extra === 'object' && Number.isInteger(extra.replaceSlot)) {
     payload = { id: actId, replaceSlot: extra.replaceSlot };
   }
-  const ok = G.step(payload);
-  mobileCommitInFlight = false;
-  if (!ok) return;
-
-  hintData = null;
-  hintCountedThisTurn = false;
-  directHintCountedThisTurn = false;
-
-  const S = kernel.S;
-  const view = getViewModel(S, currentLocale);
-
-  // Audio + Telegram Haptics
-  soundEngine.playCue(cueKindForOutcome(view, actId));
-  if (!view.feedback.ok || view.feedback.notice === 'tacticalTornado') {
-    tgHaptic('error');
-  } else if (actId === 'clear' || view.status === 'won' || view.mission.retroWindow) {
-    tgHaptic('success');
-  }
-  if (view.boss && view.boss.active && view.status === 'playing') {
-    if (prevBossPhase === 1 && view.boss.phase >= 2) {
-      setTimeout(() => soundEngine.playCue('boss_phase2'), 120);
-    }
-    if (prevBossSuper < 100 && view.boss.superCharge >= 100) {
-      setTimeout(() => soundEngine.playCue('boss_super_ready'), 160);
-    }
-  } else if (view.status === 'playing' && prevShift === 'day' && S.shift === 'night') {
-    setTimeout(() => soundEngine.playCue('shift_night'), 140);
-  }
-
-  // Schedule non-blocking hand fan-in on phase / window transitions
-  const nowRetro = Boolean(S.mission && S.mission.retroWindow);
-  if (!isMotionReduced() && (S.stage !== prevStage || S.shift !== prevShift || nowRetro !== prevRetro || actId === 'clear' || actId === 'handoff')) {
-    pendingHandDeal = true;
-  }
-
-  if (!view.run.active && !(view.daily && view.daily.active) && S.stage !== prevStage) {
-    markStageCleared(prevStage + 1);
-    levelEntrySnapshot = G.snapshot();
-    hintsUsed = 0;
-  }
-  syncMilestoneRecords(view);
-  syncOutcomeRecords(view);
-
-  persistCampaign();
-  syncDOM();
-
-  if (!(view.boss && view.boss.active) && !(view.run.active && view.run.phase === 'map')) {
-    const postStackIds = new Set((S.stack || []).map((b) => b.id));
-    const actuallyRemovedNoiseK = S.stage === prevStage
-      ? prevStack
-        .filter((b) => b.noise && !b.jargon && !postStackIds.has(b.id))
-        .reduce((sum, b) => sum + b.tokensK, 0)
-      : 0;
-    const subagentReviewApplied = Boolean(
-      S.stage === prevStage && !prevSubagentReviewed && S.mission && S.mission.subagentReviewed,
-    );
-    orchestrateMoveVfx({
-      actId,
-      sourcePt,
-      noisePt,
-      removedNoiseK: actuallyRemovedNoiseK,
-      subagentReviewApplied,
-      jargonPt,
-      prevShift,
-      prevHealth,
-      prevContextK,
-      prevStackIds,
-      prevShelfMap,
-      prevRetroIds,
-      view,
-      S,
-    });
-  }
-  if (!view.run.active || view.run.phase === 'stage') {
-    maybeShowMobileToast(view);
-  }
-
-  // Check if a milestone comic strip or secret boss twist strip should auto-open
-  if (view.boss && view.boss.active && view.status === 'won' && !fastMode) {
-    openComicStrip('strip_boss_matt_twist', { isRewatch: false });
-  } else if (!view.run.active && !(view.daily && view.daily.active) && !(view.boss && view.boss.active) && (S.stage !== prevStage || view.status === 'won')) {
-    maybeOpenStripForCurrentState();
-  }
-
-  // Optional debrief modal right after clearing stage with mistakes, before picking /retro chip
-  if (!prevRetro && S.mission && S.mission.retroWindow && !fastMode && !activeComic) {
-    const misses = (S.levelLog || []).filter((e) => !e.ok).length;
-    if (misses > 0) {
-      renderDebriefInto(ui.debriefBody, S);
-      ui.debriefTitle.textContent = (view.debrief && view.debrief.title) || t('debriefTitle', { n: S.mission.num });
-      setModal('debrief');
-    }
+  activeUiStepContext = {
+    actId,
+    prevStage,
+    prevRetro,
+    prevShift,
+    prevHealth,
+    prevContextK,
+    prevStack,
+    prevStackIds,
+    prevSubagentReviewed,
+    prevShelfMap,
+    prevRetroIds,
+    prevBossPhase,
+    prevBossSuper,
+    sourcePt,
+    noisePt,
+    jargonPt,
+  };
+  pendingTurnTrophyIds = [];
+  try {
+    G.step(payload);
+  } finally {
+    activeUiStepContext = null;
+    mobileCommitInFlight = false;
+    pendingTurnTrophyIds = [];
   }
 }
 
@@ -5385,6 +6074,35 @@ function getFocusableIn(container) {
   });
 }
 
+function captureControlDescriptor(el) {
+  if (!(el instanceof HTMLElement)) return null;
+  return {
+    id: el.id || '',
+    action: (el.dataset && el.dataset.gaAction) || '',
+    shelfId: (el.dataset && el.dataset.shelfId) || '',
+    trackId: (el.dataset && el.dataset.trackId) || '',
+    cascadeId: (el.dataset && el.dataset.cascadeId) || '',
+  };
+}
+
+function resolveControlDescriptor(el, desc) {
+  const isUsable = (node) => Boolean(
+    node && node.isConnected && !node.disabled && !node.closest('[hidden]') && !node.closest('[inert]'),
+  );
+  if (isUsable(el)) return el;
+  if (!desc) return null;
+  const candidates = [];
+  if (desc.action) candidates.push(document.querySelector(`[data-ga-action="${CSS.escape(desc.action)}"]`));
+  if (desc.shelfId) candidates.push(document.querySelector(`.shelf-card[data-shelf-id="${CSS.escape(desc.shelfId)}"]`));
+  if (desc.trackId) candidates.push(document.querySelector(`.shelf-track-step[data-track-id="${CSS.escape(desc.trackId)}"]`));
+  if (desc.cascadeId) candidates.push(document.querySelector(`.cascade-chip-btn[data-cascade-id="${CSS.escape(desc.cascadeId)}"]`));
+  if (desc.id) candidates.push(document.getElementById(desc.id));
+  for (const c of candidates) {
+    if (isUsable(c)) return c;
+  }
+  return null;
+}
+
 function syncDialogFocusAndInert() {
   const activeDialog = getActiveDialogEl();
   const allDialogs = [
@@ -5431,25 +6149,72 @@ function syncDialogFocusAndInert() {
         || (ui.mobileConfirmDock && ui.mobileConfirmDock.contains(document.activeElement));
       if (!prevDialog && document.activeElement instanceof HTMLElement && inShellOrDock) {
         lastFocusedEl = document.activeElement;
+        lastFocusedMeta = captureControlDescriptor(document.activeElement);
       }
       const focusables = getFocusableIn(activeDialog);
       const preferred = activeDialog.querySelector('button[data-primary]:not([disabled]):not([hidden])');
       const target = (preferred && focusables.includes(preferred)) ? preferred : focusables[0];
       if (target) target.focus({ preventScroll: true });
     } else if (prevDialog) {
-      if (lastFocusedEl && lastFocusedEl.isConnected && !lastFocusedEl.disabled && !lastFocusedEl.closest('[hidden]')) {
-        lastFocusedEl.focus();
+      const restored = resolveControlDescriptor(lastFocusedEl, lastFocusedMeta);
+      if (restored) {
+        restored.focus({ preventScroll: true });
       } else {
         const fallback = ui.appShell && getFocusableIn(ui.appShell)[0];
-        if (fallback) fallback.focus();
+        if (fallback) fallback.focus({ preventScroll: true });
       }
       lastFocusedEl = null;
+      lastFocusedMeta = null;
     }
   }
   syncMobileSheetInert();
 }
 
-function setModal(next) {
+let activeGuideTab = 'quick';
+
+function setGuideTab(tabId, { focus = false } = {}) {
+  activeGuideTab = tabId === 'ref' ? 'ref' : 'quick';
+  const isQuick = activeGuideTab === 'quick';
+  if (ui.guideTabQuick) {
+    ui.guideTabQuick.classList.toggle('is-active', isQuick);
+    ui.guideTabQuick.setAttribute('aria-selected', String(isQuick));
+    ui.guideTabQuick.tabIndex = isQuick ? 0 : -1;
+    if (focus && isQuick) ui.guideTabQuick.focus();
+  }
+  if (ui.guideTabRef) {
+    ui.guideTabRef.classList.toggle('is-active', !isQuick);
+    ui.guideTabRef.setAttribute('aria-selected', String(!isQuick));
+    ui.guideTabRef.tabIndex = !isQuick ? 0 : -1;
+    if (focus && !isQuick) ui.guideTabRef.focus();
+  }
+  if (ui.guidePanelQuick) ui.guidePanelQuick.hidden = !isQuick;
+  if (ui.guidePanelRef) ui.guidePanelRef.hidden = isQuick;
+  if (ui.panelRules) ui.panelRules.scrollTop = 0;
+  requestAnimationFrame(updateGuideScrollHint);
+}
+
+function syncGuideCurrentRoute(view) {
+  if (!ui.guideRoutesGrid) return;
+  const m = view && view.mission;
+  const routeId = !m
+    ? null
+    : (m.offRepo
+      ? 'off_repo'
+      : (m.bugOnly ? 'bug' : (m.epicScale ? 'epic' : (m.multiTicket ? 'multi' : 'single'))));
+  ui.guideRoutesGrid.querySelectorAll('.guide-route-card').forEach((card) => {
+    const match = Boolean(routeId && card.dataset.route === routeId);
+    card.classList.toggle('is-current', match);
+    const badge = card.querySelector('.guide-route-now');
+    if (badge) badge.hidden = !match;
+  });
+}
+
+function setDisclosurePillText(el, text) {
+  if (!el) return;
+  setHtmlIfChanged(el, `${escapeHtml(text)} <span class="disc-cue" aria-hidden="true">ⓘ</span>`);
+}
+
+function setModal(next, { skipSync = false } = {}) {
   const prev = activeModal;
   if (prev === next) return;
   if (prev === 'pause') disarmResetAll();
@@ -5460,13 +6225,18 @@ function setModal(next) {
   if (next !== null) closeMobileSheet({ clearRetro: false, restoreFocus: false });
   if (!prev && next && document.activeElement instanceof HTMLElement) {
     lastFocusedEl = document.activeElement;
+    lastFocusedMeta = captureControlDescriptor(document.activeElement);
   }
   activeModal = next;
   if (next === 'trophies' && Array.isArray(meta.unseenTrophies) && meta.unseenTrophies.length > 0) {
     saveMeta({ unseenTrophies: [] });
   }
-  syncDOM();
-  if (activeModal === 'guide') updateGuideScrollHint();
+  if (!skipSync) syncDOM();
+  if (activeModal === 'guide') {
+    setGuideTab('quick');
+    if (kernel.S) syncGuideCurrentRoute(getViewModel(kernel.S, currentLocale));
+    updateGuideScrollHint();
+  }
 }
 
 function renderLevelsModal(view) {
@@ -5507,7 +6277,13 @@ function renderLevelsModal(view) {
       const scenario = (GAME_RULES.config.scenarios || []).find((sc) => sc.id === slot.curatedScenarioId);
       const name = scenario ? t(`sc_${scenario.id}_title`) : slot.id;
       const dayLabel = t(`slot_${slot.id}_day`);
-      const tags = `${dayLabel} · ${formatTokens(slot.startTokens)} · ${formatUnit(currentLocale, 'hour', slot.hoursBudget)}`;
+      const previewTokens = (scenario && scenario.offRepo && Array.isArray(scenario.stackBlocks))
+        ? scenario.stackBlocks.reduce((sum, b) => sum + (Number(b.tokensK) || 0), 0)
+        : slot.startTokens;
+      const previewHours = (scenario && scenario.offRepo && Number.isFinite(scenario.hoursBudget))
+        ? scenario.hoursBudget
+        : slot.hoursBudget;
+      const tags = `${dayLabel} · ${formatTokens(previewTokens)} · ${formatUnit(currentLocale, 'hour', previewHours)}`;
 
       btn.innerHTML =
         `<div class="lvl-left">`
@@ -6071,28 +6847,72 @@ function renderCodexModal() {
   if (ui.codexProgress) {
     ui.codexProgress.textContent = formatCodexProgress(codexSeen, currentLocale);
   }
-  ui.codexTabs.innerHTML = '';
 
   const tabs = [
     { id: 'all', label: codex.labels.tabAll },
     ...codex.categories,
   ];
-  for (const tab of tabs) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'ga-button codex-tab-btn';
-    btn.setAttribute('role', 'tab');
+  const existingBtns = [...ui.codexTabs.querySelectorAll('.codex-tab-btn')];
+  const needsTabBuild = existingBtns.length !== tabs.length
+    || tabs.some((tab, idx) => existingBtns[idx]?.dataset?.codexCat !== tab.id);
+
+  const activateCodexTab = (tabId, { focus = false } = {}) => {
+    codexActiveCategory = tabId;
+    renderCodexModal();
+    if (focus) {
+      const targetBtn = ui.codexTabs.querySelector(`.codex-tab-btn[data-codex-cat="${CSS.escape(tabId)}"]`);
+      if (targetBtn) targetBtn.focus({ preventScroll: true });
+    }
+  };
+
+  if (needsTabBuild) {
+    ui.codexTabs.innerHTML = '';
+    for (const tab of tabs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ga-button codex-tab-btn';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-controls', 'codex-grid');
+      btn.dataset.codexCat = tab.id;
+      btn.addEventListener('click', () => {
+        soundEngine.playClick();
+        activateCodexTab(tab.id, { focus: true });
+      });
+      btn.addEventListener('keydown', (ev) => {
+        if (ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
+        if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+        const allBtns = [...ui.codexTabs.querySelectorAll('.codex-tab-btn')];
+        const curIdx = allBtns.indexOf(btn);
+        if (curIdx < 0) return;
+        let nextIdx = -1;
+        if (ev.key === 'ArrowRight') nextIdx = (curIdx + 1) % allBtns.length;
+        else if (ev.key === 'ArrowLeft') nextIdx = (curIdx - 1 + allBtns.length) % allBtns.length;
+        else if (ev.key === 'Home') nextIdx = 0;
+        else if (ev.key === 'End') nextIdx = allBtns.length - 1;
+        if (nextIdx >= 0) {
+          ev.preventDefault();
+          const nextTab = allBtns[nextIdx];
+          if (nextTab && nextTab.dataset.codexCat) {
+            soundEngine.playClick();
+            activateCodexTab(nextTab.dataset.codexCat, { focus: true });
+          }
+        }
+      });
+      ui.codexTabs.appendChild(btn);
+    }
+  }
+
+  const tabBtns = [...ui.codexTabs.querySelectorAll('.codex-tab-btn')];
+  tabs.forEach((tab, idx) => {
+    const btn = tabBtns[idx];
+    if (!btn) return;
     const selected = codexActiveCategory === tab.id;
     btn.setAttribute('aria-selected', String(selected));
+    btn.tabIndex = selected ? 0 : -1;
     if (selected) btn.dataset.primary = '';
-    btn.textContent = tab.label;
-    btn.addEventListener('click', () => {
-      soundEngine.playClick();
-      codexActiveCategory = tab.id;
-      renderCodexModal();
-    });
-    ui.codexTabs.appendChild(btn);
-  }
+    else delete btn.dataset.primary;
+    if (btn.textContent !== tab.label) btn.textContent = tab.label;
+  });
 
   const list = codex.cards.filter((item) => {
     if (codexActiveCategory !== 'all' && item.category !== codexActiveCategory) return false;
@@ -6486,18 +7306,32 @@ function syncUnseenTrophiesUI() {
   }
 }
 
-function syncDOM() {
+function syncAudioButtonsUI() {
+  if (ui.soundBtn) ui.soundBtn.textContent = soundEngine.sfxEnabled ? t('soundOn') : t('soundOff');
+  if (ui.musicBtn) ui.musicBtn.textContent = soundEngine.musicEnabled ? t('musicOn') : t('musicOff');
+  syncAudioControlsUI();
+}
+
+function setTextIfChanged(el, text) {
+  if (!el) return;
+  const next = String(text ?? '');
+  if (el.textContent !== next) el.textContent = next;
+}
+
+function setHtmlIfChanged(el, html) {
+  if (!el) return;
+  const next = String(html ?? '');
+  if (el.innerHTML !== next) el.innerHTML = next;
+}
+
+function syncDOM(precomputedView = null) {
   const S = kernel.S;
   if (!S) return;
-  const view = getViewModel(S, currentLocale);
+  const view = precomputedView || getViewModel(S, currentLocale);
   const { resources, shift, campaign, run, daily, boss, mission, bot, feedback, actions, stack, shelf, synergies } = view;
   const isDaily = Boolean(daily && daily.active);
   const isBoss = Boolean(boss && boss.active);
   const dailyStageNum = isDaily ? Math.min(daily.stagesCleared + 1, daily.totalStages) : 1;
-  if (syncMilestoneRecords(view) && G.status() === 'playing') {
-    persistActiveState();
-  }
-  syncOutcomeRecords(view);
 
   // Stage theme attributes: Day/Night shift + Context Zone + Run Map mode
   ui.stage.dataset.shift = shift.id;
@@ -6579,7 +7413,7 @@ function syncDOM() {
       : Boolean(!campaign.practiceMode && !run.active && !isDaily && campaign.hardcoreQualified);
     ui.cleanRunPill.hidden = !showCleanRun;
     if (showCleanRun) {
-      ui.cleanRunPill.textContent = t('cleanRunHudBadge');
+      setDisclosurePillText(ui.cleanRunPill, t('cleanRunHudBadge'));
     }
   }
 
@@ -6632,17 +7466,12 @@ function syncDOM() {
 
   ui.stats.hidden = isBoss;
   ui.stats.innerHTML =
-    `<button type="button" class="measure info-disclosure-btn" data-stat-id="zone" data-ga-level="${zoneLevel}" aria-expanded="false" aria-controls="card-info">`
-    + `<div class="measure-head"><span class="measure-name">${escapeHtml(zoneHudLabel)}</span><span class="measure-val">${escapeHtml(zoneHudValue)}</span></div>`
-    + `<div class="measure-bar"><div class="measure-fill ${resources.zone.id === 'dumb' ? 'danger' : resources.zone.id === 'risk' ? 'risk' : ''}" style="width:${contextPct}%"></div></div>`
+    `<button type="button" class="measure measure-hours info-disclosure-btn" data-stat-id="hours" data-ga-level="${hoursLevel}" aria-expanded="false" aria-controls="card-info">`
+    + `<div class="measure-head"><span class="measure-name">${escapeHtml(t('meterHours'))}</span><span class="measure-val">${escapeHtml(hoursDisplayVal)}</span></div>`
     + `</button>`
     + `<button type="button" class="measure info-disclosure-btn" data-stat-id="health" data-ga-level="${healthLevel}" aria-expanded="false" aria-controls="card-info">`
     + `<div class="measure-head"><span class="measure-name">${escapeHtml(t('meterRepoHealth'))}</span><span class="measure-val">${safeHealth}%</span></div>`
     + `<div class="measure-bar"><div class="measure-fill ${healthLevel === 'danger' ? 'danger' : healthLevel === 'warn' ? 'risk' : ''}" style="width:${safeHealth}%"></div></div>`
-    + `</button>`
-    + `<button type="button" class="measure measure-hours info-disclosure-btn" data-stat-id="hours" data-ga-level="${hoursLevel}" aria-expanded="false" aria-controls="card-info">`
-    + `<div class="measure-head"><span class="measure-name">${escapeHtml(t('meterHours'))}</span></div>`
-    + `<div class="measure-val">${escapeHtml(hoursDisplayVal)}</div>`
     + `</button>`;
   for (const statBtn of ui.stats.querySelectorAll('.measure[data-stat-id]')) {
     const statId = statBtn.dataset.statId;
@@ -6651,6 +7480,9 @@ function syncDOM() {
       () => (kernel.S ? buildStatDisclosurePayload(statId, getViewModel(kernel.S, currentLocale)) : null),
       { type: 'stat', id: statId },
     );
+  }
+  if (ui.botZonePill) {
+    ui.botZonePill.dataset.gaLevel = zoneLevel;
   }
 
   // Round 11 P1 fix: Update BOTH smart zone tick label AND background segment widths for 85k/75k/65k!
@@ -6668,14 +7500,12 @@ function syncDOM() {
   if (ui.stackThresh) {
     ui.stackThresh.textContent = `· ${t('stackThreshLabel', { k: safeSmartMax })}`;
   }
-  if (ui.flaskMarkSmart) {
-    ui.flaskMarkSmart.style.bottom = `${smartPct}%`;
+  const smartRatio = (safeSmartMax / 172).toFixed(4);
+  if (ui.flaskWrap) {
+    ui.flaskWrap.style.setProperty('--smart-ratio', smartRatio);
   }
   if (ui.flaskMarkSmartK) {
     ui.flaskMarkSmartK.textContent = `${safeSmartMax}k`;
-  }
-  if (ui.flaskLaserSmart) {
-    ui.flaskLaserSmart.style.bottom = `${smartPct}%`;
   }
 
   // Mobile sticky compact stats bar (Round 11 P1 fix: position: fixed!)
@@ -6719,36 +7549,38 @@ function syncDOM() {
     const showScale = !inRunMapNow && !mission.retroWindow;
     ui.missionScalePill.hidden = !showScale;
     if (showScale) {
-      ui.missionScalePill.textContent = mission.bugOnly
-        ? t('core_scale_bug')
-        : (mission.multiTicket ? t('core_scale_multi', { n: mission.ticketsTotal || 2 }) : t('core_scale_single'));
+      setDisclosurePillText(ui.missionScalePill, mission.offRepo
+        ? t('core_scale_off_repo')
+        : (mission.bugOnly
+          ? t('core_scale_bug')
+          : (mission.multiTicket ? t('core_scale_multi', { n: mission.ticketsTotal || 2 }) : t('core_scale_single'))));
     }
   }
   if (ui.missionCheckShiftPill) {
     const showCheckShift = Boolean(mission.checkShift && !inRunMapNow && !mission.retroWindow);
     ui.missionCheckShiftPill.hidden = !showCheckShift;
     if (showCheckShift) {
-      ui.missionCheckShiftPill.textContent = t('checkShiftBadge');
+      setDisclosurePillText(ui.missionCheckShiftPill, t('checkShiftBadge'));
     }
   }
   if (ui.missionPersonaPill) {
     const showPersona = Boolean(run.active && !inRunMapNow && view.persona && view.persona.name);
     ui.missionPersonaPill.hidden = !showPersona;
     if (showPersona) {
-      ui.missionPersonaPill.textContent = `👤 ${view.persona.name}`;
+      setDisclosurePillText(ui.missionPersonaPill, `👤 ${view.persona.name}`);
     }
   }
   if (ui.missionRankPill && view.rank) {
     ui.missionRankPill.hidden = inRunMapNow;
     ui.missionRankPill.dataset.rank = view.rank.rank;
-    ui.missionRankPill.textContent = t('core_rank_pill', { rank: view.rank.rank, score: Math.round(Number(view.rank.score) || 0) });
+    setDisclosurePillText(ui.missionRankPill, t('core_rank_pill', { rank: view.rank.rank, score: Math.round(Number(view.rank.score) || 0) }));
   }
   if (ui.missionCapricePill) {
     const cap = mission.caprice;
     ui.missionCapricePill.hidden = !cap || inRunMapNow;
     if (cap) {
       ui.missionCapricePill.classList.toggle('is-done', Boolean(mission.capriceDone));
-      ui.missionCapricePill.textContent = `${mission.capriceDone ? '✓' : '★'} ${t('capricePillPrefix', { title: cap.title })}`;
+      setDisclosurePillText(ui.missionCapricePill, `${mission.capriceDone ? '✓' : '★'} ${t('capricePillPrefix', { title: cap.title })}`);
       ui.missionCapricePill.removeAttribute('title');
     }
   }
@@ -6756,7 +7588,7 @@ function syncDOM() {
     const showNoisy = Boolean(mission.noisySpec && !inRunMapNow && !mission.retroWindow);
     ui.missionNoisySpecPill.hidden = !showNoisy;
     if (showNoisy) {
-      ui.missionNoisySpecPill.textContent = `⚠ ${t('noisySpecPill')}`;
+      setDisclosurePillText(ui.missionNoisySpecPill, `⚠ ${t('noisySpecPill')}`);
     }
   }
   if (mission.retroWindow) {
@@ -6790,10 +7622,10 @@ function syncDOM() {
       : run.active
         ? (run.isOvertime ? t('core_mission_day_overtime', { n: run.day }) : t('core_mission_day_run', { n: run.day }))
         : t('core_mission_day_campaign', { act: campaign.act, day: campaign.day });
-    ui.missionDomain.textContent = mission.domainLabel;
-    ui.missionSpeaker.textContent = t(`speaker_${intro.speaker}`);
-    ui.missionTitle.textContent = mission.title;
-    ui.missionText.textContent = intro.text;
+    setTextIfChanged(ui.missionDomain, mission.domainLabel);
+    setTextIfChanged(ui.missionSpeaker, t(`speaker_${intro.speaker}`));
+    setTextIfChanged(ui.missionTitle, mission.title);
+    setTextIfChanged(ui.missionText, intro.text);
 
     if (isDaily && daily.modifier) {
       refreshDailyStreakForToday();
@@ -6807,37 +7639,47 @@ function syncDOM() {
       const culpritHtml = daily.modifier.culprit
         ? `<span class="daily-culprit">${escapeHtml(daily.modifier.culprit)}</span>`
         : '';
-      ui.dailyModBanner.innerHTML =
+      setHtmlIfChanged(
+        ui.dailyModBanner,
         `<span class="daily-mod-tag">🔥 ${escapeHtml(daily.modifier.title)}</span>`
         + `<span>${escapeHtml(daily.modifier.desc)}</span>`
-        + culpritHtml + stripHtml + streakHtml;
+        + culpritHtml + stripHtml + streakHtml,
+      );
     } else {
       ui.dailyModBanner.hidden = true;
-      ui.dailyModBanner.innerHTML = '';
+      setHtmlIfChanged(ui.dailyModBanner, '');
     }
 
     // Mid-stage event banner (oauth_wall / jargon_burst)
     if (mission.activeMidEvent && !mission.pendingReviewChoice && !(run.active && run.phase === 'map')) {
       const ev = mission.activeMidEvent;
+      const midSig = `${currentLocale}|${ev.id || ''}|${ev.title}|${ev.text}|${ev.speaker}|${ev.emotion}`;
       ui.midEventBanner.hidden = false;
-      ui.midEventBanner.innerHTML =
-        `<div class="mid-event-portrait"></div>`
-        + `<div class="mid-event-body"><span class="mid-event-title">⚡ ${escapeHtml(ev.title)}</span> <span>${escapeHtml(ev.text)}</span></div>`;
-      renderPortraitInto(ui.midEventBanner.querySelector('.mid-event-portrait'), ev.speaker, ev.emotion);
+      if (ui.midEventBanner.dataset.sig !== midSig) {
+        ui.midEventBanner.dataset.sig = midSig;
+        ui.midEventBanner.innerHTML =
+          `<div class="mid-event-portrait"></div>`
+          + `<div class="mid-event-body"><span class="mid-event-title">⚡ ${escapeHtml(ev.title)}</span> <span>${escapeHtml(ev.text)}</span></div>`;
+        renderPortraitInto(ui.midEventBanner.querySelector('.mid-event-portrait'), ev.speaker, ev.emotion);
+      }
     } else {
       ui.midEventBanner.hidden = true;
-      ui.midEventBanner.innerHTML = '';
+      delete ui.midEventBanner.dataset.sig;
+      setHtmlIfChanged(ui.midEventBanner, '');
     }
 
     // STRICT RULE: symptom badges rendered ONLY when view.campaign.showSymptomBadges === true!
     if (campaign.showSymptomBadges && mission.activeSymptoms.length > 0) {
       ui.missionSymptoms.hidden = false;
-      ui.missionSymptoms.innerHTML = mission.activeSymptoms
-        .map((sym) => `<span class="symptom-tag">⚠ ${escapeHtml(sym.label)}</span>`)
-        .join('');
+      setHtmlIfChanged(
+        ui.missionSymptoms,
+        mission.activeSymptoms
+          .map((sym) => `<span class="symptom-tag">⚠ ${escapeHtml(sym.label)}</span>`)
+          .join(''),
+      );
     } else {
       ui.missionSymptoms.hidden = true;
-      ui.missionSymptoms.innerHTML = '';
+      setHtmlIfChanged(ui.missionSymptoms, '');
     }
   }
 
@@ -6863,60 +7705,47 @@ function syncDOM() {
   }
   if (notes.length > 0) {
     ui.missionNotes.hidden = false;
-    ui.missionNotes.innerHTML = notes.join('');
+    setHtmlIfChanged(ui.missionNotes, notes.join(''));
   } else {
     ui.missionNotes.hidden = true;
-    ui.missionNotes.innerHTML = '';
+    setHtmlIfChanged(ui.missionNotes, '');
   }
 
   // One-time non-blocking JIT event cues (strictly R14-safe, re-resolved on live RU <-> EN switch)
   if (ui.jitCueBanner) {
     const showJit = !isBoss && !inRunMapNow && view.status === 'playing' && activeJitCues.length > 0;
+    const smartMax = view.resources.smartMax || 100;
+    const jitSig = showJit ? `${currentLocale}|${smartMax}|${activeJitCues.join(',')}` : '';
     ui.jitCueBanner.hidden = !showJit;
-    ui.jitCueBanner.innerHTML = '';
-    if (showJit) {
-      for (const cueId of activeJitCues) {
-        const item = document.createElement('div');
-        item.className = `jit-cue-item${cueId === 'first_retro' ? ' is-retro-intro' : ''}`;
-        item.dataset.jitCue = cueId;
-        item.innerHTML =
-          `<span class="jit-cue-tag">💡 ${escapeHtml(t(`jit_${cueId}_tag`))}</span>`
-          + `<span class="jit-cue-text">${escapeHtml(t(`jit_${cueId}`))}</span>`;
-        const closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'jit-cue-close';
-        closeBtn.textContent = '×';
-        closeBtn.setAttribute('aria-label', t('jitCueDismissAria'));
-        closeBtn.addEventListener('click', () => {
-          activeJitCues = activeJitCues.filter((id) => id !== cueId);
-          syncDOM();
-        });
-        item.appendChild(closeBtn);
-        ui.jitCueBanner.appendChild(item);
+    if (ui.jitCueBanner.dataset.sig !== jitSig) {
+      ui.jitCueBanner.dataset.sig = jitSig;
+      ui.jitCueBanner.innerHTML = '';
+      if (showJit) {
+        const jitParams = { smartMax };
+        for (const cueId of activeJitCues) {
+          const item = document.createElement('div');
+          item.className = `jit-cue-item${cueId === 'first_retro' ? ' is-retro-intro' : ''}`;
+          item.dataset.jitCue = cueId;
+          item.innerHTML =
+            `<span class="jit-cue-tag">💡 ${escapeHtml(t(`jit_${cueId}_tag`, jitParams))}</span>`
+            + `<span class="jit-cue-text">${escapeHtml(t(`jit_${cueId}`, jitParams))}</span>`;
+          const closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.className = 'jit-cue-close';
+          closeBtn.textContent = '×';
+          closeBtn.setAttribute('aria-label', t('jitCueDismissAria'));
+          closeBtn.addEventListener('click', () => {
+            activeJitCues = activeJitCues.filter((id) => id !== cueId);
+            syncDOM();
+          });
+          item.appendChild(closeBtn);
+          ui.jitCueBanner.appendChild(item);
+        }
       }
     }
   }
 
-  // 3. Feedback / Consequences Strip (#news) — single mobile feedback source on M2 (no duplicate #hand-feedback)
-  const canShowHandFeedback = Boolean(!isBoss && (!run.active || run.phase === 'stage') && !isMobileM2Viewport());
-  const syncHandFeedback = (visible, tone, rolledBack, stamp, text, cascadeIds = []) => {
-    if (!ui.handFeedback) return;
-    if (!visible || !canShowHandFeedback || (!stamp && !text)) {
-      ui.handFeedback.hidden = true;
-      ui.handFeedback.dataset.tone = 'neutral';
-      ui.handFeedback.dataset.rolledBack = 'false';
-      if (ui.handFeedbackStamp) ui.handFeedbackStamp.textContent = '';
-      if (ui.handFeedbackText) ui.handFeedbackText.textContent = '';
-      renderCascadeChips(ui.handFeedbackCascade, []);
-      return;
-    }
-    ui.handFeedback.hidden = false;
-    ui.handFeedback.dataset.tone = tone;
-    ui.handFeedback.dataset.rolledBack = rolledBack ? 'true' : 'false';
-    if (ui.handFeedbackStamp) ui.handFeedbackStamp.textContent = stamp || '';
-    if (ui.handFeedbackText) ui.handFeedbackText.textContent = text || '';
-    renderCascadeChips(ui.handFeedbackCascade, cascadeIds);
-  };
+  // 3. Feedback / Consequences Strip (#news) — single feedback source across desktop & mobile
   if (hintData) {
     ui.news.removeAttribute('data-ga-confirmed');
     ui.news.dataset.tone = 'hint';
@@ -6933,7 +7762,6 @@ function syncDOM() {
     ui.newsBark.textContent = hintData.bark;
     ui.newsConsequence.textContent = hintData.text;
     renderCascadeChips(ui.newsCascade, []);
-    syncHandFeedback(true, 'hint', false, hintStamp, hintData.text, []);
   } else {
     const isIntroDuplicate = !mission.retroWindow && (
       feedback.notice === 'opening'
@@ -6967,12 +7795,11 @@ function syncDOM() {
             : t('notice_run_day_start', { day: run.day });
         }
       } else {
-        ui.newsStamp.textContent = t('stageStampShift', { n: campaign.stageNum, shift: shift.label.toUpperCase() });
+        ui.newsStamp.textContent = (shift && shift.id === 'night') ? t('shiftGuideNight') : t('shiftGuideDay');
         ui.newsBark.textContent = t('stageStartBark');
         ui.newsConsequence.textContent = t('stageStartConsequence', { n: campaign.stageNum });
       }
       renderCascadeChips(ui.newsCascade, []);
-      syncHandFeedback(false, 'neutral', false, '', '', []);
     } else {
       const bark = feedback.bark || { speaker: 'matt', emotion: 'calm', text: '' };
       const isShield = Boolean(feedback.rolledBack);
@@ -6996,7 +7823,6 @@ function syncDOM() {
       ui.newsBark.textContent = resolvedBarkText;
       ui.newsConsequence.textContent = resolvedConseq;
       renderCascadeChips(ui.newsCascade, feedback.cascade);
-      syncHandFeedback(true, tone, isShield, resolvedStamp, resolvedConseq || resolvedBarkText, feedback.cascade);
     }
   }
 
@@ -7044,7 +7870,10 @@ function syncDOM() {
   if (ui.mobileStackSheetTitle && activeMobileSheet === 'stack') {
     ui.mobileStackSheetTitle.textContent = `${t('stackTitle')} (${resources.tokensLabel})`;
   }
-  if (!stack.length) {
+  const isStackEmpty = !stack.length;
+  ui.stackBlocks.classList.toggle('is-empty', isStackEmpty);
+  if (ui.stackBlocksSheetWrap) ui.stackBlocksSheetWrap.classList.toggle('is-empty', isStackEmpty);
+  if (isStackEmpty) {
     ui.stackBlocks.innerHTML = `<div class="stack-empty">${escapeHtml(t('stackEmpty'))}</div>`;
   } else {
     for (const blk of stack) {
@@ -7059,12 +7888,17 @@ function syncDOM() {
       if (blk.compacted) { btn.classList.add('is-compacted'); segKindCls = 'is-compacted'; }
       else if (blk.kind === 'tornado') { btn.classList.add('is-tornado'); segKindCls = 'is-tornado'; }
       else if (isDebtBlock) { btn.classList.add('is-debt'); segKindCls = 'is-debt'; }
-      else if (blk.clarified) { btn.classList.add('is-clarified'); segKindCls = 'is-clarified'; }
+      else if (blk.clarified) {
+        btn.classList.add('is-clarified');
+        if (S.lastAction === 'wait-what') btn.classList.add('is-clarify-flash');
+        segKindCls = 'is-clarified';
+      }
       else if (blk.jargon) { btn.classList.add('is-jargon'); segKindCls = 'is-jargon'; }
       else if (blk.noise) { btn.classList.add('is-noise'); segKindCls = 'is-noise'; }
 
       const blkTokens = Number(blk.tokensK) || 8;
       const blkPct = Math.max(10, Math.min(78, (blkTokens / 172) * 100));
+      btn.dataset.tokensK = String(blkTokens);
       btn.style.setProperty('--blk-pct', `${blkPct.toFixed(2)}%`);
       btn.style.setProperty('--blk-k', String(blkTokens));
 
@@ -7099,6 +7933,7 @@ function syncDOM() {
       ui.stackBlocks.appendChild(btn);
     }
   }
+  syncFlaskProportions();
 
   // 5. Repo Shelf (#shelf-space) — stage prep progress + dynamic debtTaxK (+6k or +3k with deep_modules!)
   const prep = mission.prepProgress || { done: 0, total: 0 };
@@ -7107,9 +7942,9 @@ function syncDOM() {
       const prepDone = prep.done >= prep.total;
       ui.shelfPrepBadge.hidden = false;
       ui.shelfPrepBadge.classList.toggle('is-done', prepDone);
-      ui.shelfPrepBadge.textContent = prepDone
+      setDisclosurePillText(ui.shelfPrepBadge, prepDone
         ? `✓ ${t('shelfPrepDone', { total: prep.total })}`
-        : t('shelfPrepBadge', { done: prep.done, total: prep.total });
+        : t('shelfPrepBadge', { done: prep.done, total: prep.total }));
     } else {
       ui.shelfPrepBadge.hidden = true;
     }
@@ -7123,15 +7958,15 @@ function syncDOM() {
   if (activeMud) {
     ui.shelfDebtBadge.hidden = false;
     ui.shelfDebtBadge.classList.toggle('clean', false);
-    ui.shelfDebtBadge.textContent = t('shelfDebtBadge', { k: taxK });
+    setDisclosurePillText(ui.shelfDebtBadge, t('shelfDebtBadge', { k: taxK }));
   } else if (trailDebt) {
     ui.shelfDebtBadge.hidden = false;
     ui.shelfDebtBadge.classList.toggle('clean', false);
-    ui.shelfDebtBadge.textContent = t('shelfTrailDebtBadge', { k: taxK });
+    setDisclosurePillText(ui.shelfDebtBadge, t('shelfTrailDebtBadge', { k: taxK }));
   } else if (debtCleared) {
     ui.shelfDebtBadge.hidden = false;
     ui.shelfDebtBadge.classList.toggle('clean', true);
-    ui.shelfDebtBadge.textContent = `✓ ${t('shelfDebtCleared')}`;
+    setDisclosurePillText(ui.shelfDebtBadge, `✓ ${t('shelfDebtCleared')}`);
   } else {
     ui.shelfDebtBadge.hidden = true;
   }
@@ -7196,6 +8031,9 @@ function syncDOM() {
       card.className = `shelf-card info-disclosure-btn scope-${item.scope} status-${item.status}`;
       if (isMudFolder) card.classList.add('is-mud');
       if (isBomb) card.classList.add('is-bomb');
+      if ((S.lastAction === 'implement' || S.lastAction === 'implement-spec') && (item.id === 'tickets' || item.id === 'wayfinder-map')) {
+        card.classList.add('is-tickets-active');
+      }
       card.dataset.shelfId = item.id;
       card.setAttribute('aria-expanded', 'false');
       card.setAttribute('aria-controls', 'card-info');
@@ -7261,6 +8099,9 @@ function syncDOM() {
     ui.shelfChipsBar.hidden = hideEmptyChipsBar;
     ui.shelfChipsBar.classList.toggle('is-retro-mode', shelfFullInRetro);
   }
+  if (ui.shelfSpace) {
+    ui.shelfSpace.classList.toggle('is-retro-mode', shelfFullInRetro);
+  }
   if (ui.shelfChipsTitle) {
     ui.shelfChipsTitle.textContent = t('shelfChipsHeader', { cur: synList.length, max: maxSlots });
   }
@@ -7283,9 +8124,23 @@ function syncDOM() {
     }
   }
   if (!synList.length) {
+    if (ui.shelfChipsBar) ui.shelfChipsBar.classList.remove('is-replace-picking');
+    if (ui.shelfSpace) ui.shelfSpace.classList.remove('is-replace-picking');
     ui.shelfChips.innerHTML = `<span class="retro-chips-empty">${escapeHtml(t('shelfChipsEmpty'))}</span>`;
   } else {
-    for (const syn of synList) {
+    const validPendingReplace = Boolean(
+      shelfFullInRetro
+      && !isMobileM2Viewport()
+      && pendingRetroReplaceChoice
+      && (actions.retro || []).some((a) => a.id === pendingRetroReplaceChoice && !a.id.startsWith('retro-salvage-')),
+    );
+    if (ui.shelfChipsBar) {
+      ui.shelfChipsBar.classList.toggle('is-replace-picking', validPendingReplace);
+    }
+    if (ui.shelfSpace) {
+      ui.shelfSpace.classList.toggle('is-replace-picking', validPendingReplace);
+    }
+    synList.forEach((syn, si) => {
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.className = 'retro-chip-pill info-disclosure-btn';
@@ -7300,14 +8155,25 @@ function syncDOM() {
         ? `<span class="${syn.rarity === 'cursed' ? 'syn-cursed-tag' : 'syn-rare-tag'}">${escapeHtml(rareBadge)}</span>`
         : '';
       const usesHtml = syn.perStageUses > 0 ? `<span class="syn-uses-tag">${syn.usesLeft}/${syn.perStageUses}</span>` : '';
-      pill.innerHTML = `★ ${escapeHtml(syn.name)}${rareHtml}${usesHtml}`;
-      bindDisclosureTrigger(
-        pill,
-        () => buildShelfChipDisclosurePayload(syn),
-        { type: 'shelf-chip', id: syn.id },
-      );
+      if (validPendingReplace) {
+        pill.classList.add('is-replace-target');
+        pill.dataset.replaceSlot = String(si);
+        pill.dataset.slot = String(si);
+        pill.setAttribute('aria-label', t('retroReplaceSlotBtn', { slot: si + 1, name: syn.name }));
+        pill.innerHTML = `<span class="retro-slot-key">[${si + 1}]</span> ★ ${escapeHtml(syn.name)}${rareHtml}${usesHtml}`;
+        pill.addEventListener('click', () => {
+          stepAction(pendingRetroReplaceChoice, { replaceSlot: si });
+        });
+      } else {
+        pill.innerHTML = `★ ${escapeHtml(syn.name)}${rareHtml}${usesHtml}`;
+        bindDisclosureTrigger(
+          pill,
+          () => buildShelfChipDisclosurePayload(syn),
+          { type: 'shelf-chip', id: syn.id },
+        );
+      }
       ui.shelfChips.appendChild(pill);
-    }
+    });
   }
 
   // 6. Boss Fighting Arena vs Free Run Map vs Active Stage Board & Deck
@@ -7351,8 +8217,8 @@ function syncDOM() {
     ui.toggleHideBadgesModeNote.hidden = false;
     ui.toggleHideBadgesModeNote.textContent = t('hideBadgesAlwaysOnModeNote');
   }
-  ui.soundBtn.textContent = soundEngine.sfxEnabled ? t('soundOn') : t('soundOff');
-  ui.musicBtn.textContent = soundEngine.musicEnabled ? t('musicOn') : t('musicOff');
+  syncAudioButtonsUI();
+  rebindPinnedInfoAnchor();
 
   ui.menu.hidden = activeModal !== 'pause';
   ui.guide.hidden = activeModal !== 'guide';
@@ -7636,6 +8502,14 @@ function renderRunMap(view) {
   }
 }
 
+function formatReviewHpReasons(pc) {
+  const hpReasons = [];
+  if (pc.fixRiskZoneHpLoss > 0) hpReasons.push(t('forecastReasonRiskZone'));
+  if (pc.fixCompactedCloseHpLoss > 0) hpReasons.push(t('forecastReasonCompact'));
+  if (pc.fixDebtHpLoss > 0) hpReasons.push(t('forecastReasonDebt'));
+  return hpReasons.join(' + ');
+}
+
 function renderReviewChoiceModal(view) {
   const pc = view.mission.pendingReviewChoice;
   const shouldShow = Boolean(
@@ -7657,7 +8531,13 @@ function renderReviewChoiceModal(view) {
   const fixHours = pc.fixHours ?? 1;
   const canAffordFix = view.resources.hoursLeft >= fixHours;
   const isFatalFix = Boolean(canAffordFix && pc.fixCausesDeadlineLoss);
-  const pushSurvivable = tddShieldReady || view.resources.repoHealth > (pc.pushDamage || 16);
+  const isFanoutOnlyFix = Boolean(canAffordFix && !isFatalFix && pc.fixLeavesFanoutOnly);
+  const fixHoursAfterLabel = formatUnit(currentLocale, 'hour', pc.fixHoursAfter ?? Math.max(0, view.resources.hoursLeft - fixHours));
+  const fixHpLoss = Number(pc.fixGuaranteedHpLoss || 0);
+  const fixHpReason = formatReviewHpReasons(pc);
+  const pushReviewHit = tddShieldReady ? 0 : (pc.pushDamage || 12);
+  const pushTotalHpLoss = pushReviewHit + fixHpLoss;
+  const pushSurvivable = view.resources.repoHealth > pushTotalHpLoss;
   ui.reviewChoiceActions.innerHTML = '';
 
   const fixBtn = document.createElement('button');
@@ -7668,7 +8548,15 @@ function renderReviewChoiceModal(view) {
   fixBtn.dataset.gaAction = 'review_fix';
   const fixSubText = !canAffordFix
     ? t('reviewChoiceFixNoHours')
-    : (isFatalFix ? t('reviewChoiceFixFatal') : t('reviewChoiceFixSub'));
+    : (isFatalFix
+      ? t('reviewChoiceFixFatal')
+      : (isFanoutOnlyFix
+        ? (fixHpLoss > 0
+          ? t('reviewChoiceFixFanoutOnlyWithHp', { hours: fixHoursAfterLabel, hp: fixHpLoss, reason: fixHpReason })
+          : t('reviewChoiceFixFanoutOnly', { hours: fixHoursAfterLabel }))
+        : (fixHpLoss > 0
+          ? t('reviewChoiceFixSubWithHp', { hp: fixHpLoss, reason: fixHpReason })
+          : t('reviewChoiceFixSub'))));
   const fixCostLabel = fixHours === 0 ? t('freeCost') : `−${formatUnit(currentLocale, 'hour', fixHours)}`;
   fixBtn.innerHTML =
     `<div class="review-opt-top"><span class="review-opt-cost">${escapeHtml(fixCostLabel)}</span><span class="hk-pill">1</span></div>`
@@ -7683,10 +8571,17 @@ function renderReviewChoiceModal(view) {
   pushBtn.className = 'ga-button review-opt-btn';
   if (!canAffordFix || (isFatalFix && pushSurvivable)) pushBtn.dataset.primary = '';
   pushBtn.dataset.gaAction = 'review_push';
+  const pushSubText = tddShieldReady
+    ? (fixHpLoss > 0
+      ? t('reviewChoicePushShieldedWithHp', { hp: fixHpLoss, reason: fixHpReason })
+      : t('reviewChoicePushShielded'))
+    : (fixHpLoss > 0
+      ? t('reviewChoicePushSubWithHp', { dmg: pushReviewHit, hp: fixHpLoss, reason: fixHpReason, total: pushTotalHpLoss })
+      : t('reviewChoicePushSub', { dmg: pushReviewHit }));
   pushBtn.innerHTML =
     `<div class="review-opt-top"><span class="review-opt-cost">${escapeHtml(t('freeCost'))}</span><span class="hk-pill">2</span></div>`
     + `<span class="review-opt-title">${escapeHtml(t('reviewChoicePush'))}</span>`
-    + `<span class="review-opt-sub">${escapeHtml(tddShieldReady ? t('reviewChoicePushShielded') : t('reviewChoicePushSub', { dmg: pc.pushDamage || 12 }))}</span>`;
+    + `<span class="review-opt-sub">${escapeHtml(pushSubText)}</span>`;
   pushBtn.addEventListener('click', () => stepAction('review_push'));
 
   ui.reviewChoiceActions.append(fixBtn, pushBtn);
@@ -7833,12 +8728,12 @@ function renderDeck(view) {
     if (ui.handQueuePill) {
       ui.handQueuePill.hidden = qCount <= 0;
       if (qCount > 0) {
-        ui.handQueuePill.textContent = t('handQueueBadge', { n: qCount });
+        setDisclosurePillText(ui.handQueuePill, t('handQueueBadge', { n: qCount }));
       }
     }
     if (activeDilemmas.length > 0) {
       ui.dilemmaBanner.hidden = false;
-      ui.dilemmaBanner.textContent = `⚖ ${t('dilemmaLabel')}: ${activeDilemmas[0].title}`;
+      setDisclosurePillText(ui.dilemmaBanner, `⚖ ${t('dilemmaLabel')}: ${activeDilemmas[0].title}`);
       ui.dilemmaBanner.removeAttribute('title');
     } else {
       ui.dilemmaBanner.hidden = true;
@@ -7907,12 +8802,39 @@ function renderDeck(view) {
     }
 
     const isUnaffordable = Boolean(act.unaffordable);
-    btn.disabled = !isPlaying || isUnaffordable;
-    if (isUnaffordable) btn.classList.add('is-unaffordable');
+    const mobileInspectable = isUnaffordable && isMobileM2Viewport();
+    btn.disabled = !isPlaying || (isUnaffordable && !mobileInspectable);
+    if (isUnaffordable) {
+      btn.classList.add('is-unaffordable');
+      if (mobileInspectable) {
+        btn.setAttribute('aria-label', t('mobileUnaffordableCardAria', {
+          cmd: act.cmd,
+          hours: formatUnit(currentLocale, 'hour', act.hourCost),
+        }));
+      } else {
+        btn.setAttribute('aria-disabled', 'true');
+      }
+    }
 
-    const afterK = resources.contextK + act.tokenCost;
-    const willTornado = !mission.retroWindow && act.tokenCost > 0 && afterK > resources.riskMax;
-    const isReliefToken = !mission.retroWindow && act.tokenCost < 0;
+    const preview = (!mission.retroWindow && !isUnaffordable && kernel.S)
+      ? predictActionContextPreview(kernel.S, act.id)
+      : null;
+    const rawAfterK = Math.max(0, resources.contextK + act.tokenCost);
+    const hasExactPreview = Boolean(
+      preview
+      && typeof preview.nextK === 'number'
+      && (!preview.stageChanged || preview.sameBoard),
+    );
+    const afterK = hasExactPreview ? preview.nextK : rawAfterK;
+    const afterZoneId = (hasExactPreview && preview.zone)
+      ? preview.zone
+      : (afterK > resources.riskMax ? 'dumb' : afterK > resources.smartMax ? 'risk' : 'smart');
+    const willTornado = !mission.retroWindow && !isUnaffordable && afterK > resources.riskMax;
+    const isReliefToken = !mission.retroWindow && !isUnaffordable && (
+      act.tokenCost < 0
+      || (hasExactPreview && preview.deltaK < 0)
+      || (resources.zone.id !== 'smart' && afterZoneId === 'smart')
+    );
     const isDilemma = !mission.retroWindow && dilemmaActionIds.has(act.id);
     const isHinted = !isUnaffordable && recHintId === act.id;
     const isNew = typeof act.isNew === 'boolean'
@@ -7921,8 +8843,8 @@ function renderDeck(view) {
 
     if (isDilemma) btn.classList.add('is-dilemma');
     if (willTornado) btn.classList.add('risk-hot');
+    if (isReliefToken) btn.classList.add('forecast-relief');
     if (isHinted) btn.classList.add('hinted');
-    if (act.readinessBadge) btn.classList.add('is-blocked-soft');
 
     const hoursLabel = mission.retroWindow
       ? formatUnit(currentLocale, 'hour', 0)
@@ -7952,21 +8874,21 @@ function renderDeck(view) {
           ? t('retroCardCursed')
           : (chip.rarity === 'rare' ? t('retroCardRare') : t('retroCardActive'));
         if (chip.cursed) btn.classList.add('is-cursed-card');
-        retroEffectHtml = `<div class="c-retro-effect">${escapeHtml(chip.effect)}</div>`;
+        const cursedWarnHtml = chip.cursed ? `<div class="c-retro-warn">${escapeHtml(t('retroCursedLockWarning'))}</div>` : '';
+        retroEffectHtml = `<div class="c-retro-effect">${escapeHtml(chip.effect)}${cursedWarnHtml}</div>`;
+        artFile = getRetroCardArtFile(act.id, chip);
+        btn.dataset.retroChipId = chip.id;
       }
     } else if (act.id === 'retro-log') {
       cmdText = t('retroLogCmd');
       ruText = t('retroLogSub');
       retroEffectHtml = `<div class="c-retro-effect">${escapeHtml(t('retroLogEffect'))}</div>`;
+      artFile = getRetroCardArtFile(act.id);
     }
 
     const badges = [];
     if (isUnaffordable) {
       badges.push(`<span class="c-pill pill-tornado">${escapeHtml(t('cardUnaffordable'))}</span>`);
-    }
-    if (act.readinessBadge) {
-      const waitLabel = act.readinessBadge.key ? t(act.readinessBadge.key) : act.readinessBadge.label;
-      badges.push(`<span class="c-pill pill-wait">${escapeHtml(waitLabel)}</span>`);
     }
     if (act.modelInvoked) {
       badges.push(`<span class="c-pill pill-model" title="${escapeHtml(t('modelInvokedTip'))}">${escapeHtml(t('modelInvokedBadge'))}</span>`);
@@ -7977,12 +8899,26 @@ function renderDeck(view) {
     if (isDilemma) {
       badges.push(`<span class="c-pill pill-dilemma">⚖ ${escapeHtml(t('dilemmaLabel'))}</span>`);
     }
-    if (willTornado) {
-      badges.push(`<span class="c-pill pill-tornado">⚡ ${escapeHtml(t('riskTornadoBadge'))}</span>`);
-    } else if (act.reviewRisk > 0) {
+    if (!mission.retroWindow && !isUnaffordable) {
+      const forecastKey = afterZoneId === 'dumb'
+        ? 'cardForecastDumb'
+        : afterZoneId === 'risk'
+          ? 'cardForecastRisk'
+          : 'cardForecastSmart';
+      const forecastCls = afterZoneId === 'dumb'
+        ? 'c-pill c-forecast pill-tornado is-dumb'
+        : afterZoneId === 'risk'
+          ? 'c-pill c-forecast is-risk'
+          : 'c-pill c-forecast is-smart';
+      badges.push(
+        `<span class="${forecastCls}" data-forecast-k="${afterK}" data-forecast-zone="${afterZoneId}">${escapeHtml(t(forecastKey, { k: afterK }))}</span>`,
+      );
+    }
+    if (!willTornado && act.reviewRisk > 0) {
       badges.push(`<span class="c-pill pill-risk">⚠ ${escapeHtml(t('riskReviewBadge', { n: act.reviewRisk }))}</span>`);
     } else if (
-      !mission.retroWindow
+      !willTornado
+      && !mission.retroWindow
       && (act.id === 'grill' || act.id === 'grill-me' || act.id === 'to-spec' || act.id === 'to-tickets')
       && afterK > resources.smartMax
       && afterK <= resources.riskMax
@@ -8009,11 +8945,11 @@ function renderDeck(view) {
       + `</div>`;
 
     btn.addEventListener('click', () => {
-      if (isUnaffordable) return;
       if (isMobileM2Viewport()) {
         focusMobileAction(mission.retroWindow ? 'retro' : 'card', act.id);
         return;
       }
+      if (isUnaffordable) return;
       if (mission.retroWindow) {
         selectRetroCard(act.id, shelfFull);
         return;
@@ -8112,7 +9048,7 @@ function renderDeck(view) {
           + `<div class="rsb-sticky-foot">`
           + `<div class="rsb-salvage-row">`
           + `<button type="button" class="ga-button tab-btn" id="rsb-hours">${escapeHtml(t('retroSalvageHoursBtn'))}</button>`
-          + `<button type="button" class="ga-button tab-btn" id="rsb-heal">${escapeHtml(t('retroSalvageHealBtn'))}</button>`
+          + `<button type="button" class="ga-button tab-btn" id="rsb-heal">${escapeHtml(t('retroSalvageHealBtn', { pct: mission.retroSalvageHealPct ?? 15 }))}</button>`
           + `</div>`
           + `<button type="button" class="ga-button tab-btn" id="rsb-cancel">${escapeHtml(t('mobileBackBtn'))}</button>`
           + `</div>`;
@@ -8138,20 +9074,22 @@ function renderDeck(view) {
         ui.retroSalvageBar.innerHTML =
           `<div class="rsb-title">${escapeHtml(t('retroShelfFullPick', { cur: owned.length, max: maxSlotsCount, name: pendingCard.name }))}</div>`
           + `<div class="rsb-btns">`
-          + owned.map((syn, si) => `<button type="button" class="ga-button tab-btn rsb-slot-btn" data-slot="${si}">${escapeHtml(t('retroReplaceSlotBtn', { slot: si + 1, name: syn.name }))}</button>`).join('')
           + `<button type="button" class="ga-button tab-btn" id="rsb-cancel">${escapeHtml(t('retroCancelBtn'))}</button>`
+          + `<button type="button" class="ga-button tab-btn" id="rsb-hours">${escapeHtml(t('retroSalvageHoursBtn'))}</button>`
+          + `<button type="button" class="ga-button tab-btn" id="rsb-heal">${escapeHtml(t('retroSalvageHealBtn', { pct: mission.retroSalvageHealPct ?? 15 }))}</button>`
           + `</div>`;
-        ui.retroSalvageBar.querySelectorAll('.rsb-slot-btn').forEach((sb) => {
-          sb.addEventListener('click', () => stepAction(pendingCard.id, { replaceSlot: Number(sb.dataset.slot) }));
-        });
         const cancelBtn = ui.retroSalvageBar.querySelector('#rsb-cancel');
+        const hBtn = ui.retroSalvageBar.querySelector('#rsb-hours');
+        const hpBtn = ui.retroSalvageBar.querySelector('#rsb-heal');
         if (cancelBtn) cancelBtn.addEventListener('click', () => { pendingRetroReplaceChoice = null; syncDOM(); });
+        if (hBtn) hBtn.addEventListener('click', () => stepAction('retro-salvage-hours'));
+        if (hpBtn) hpBtn.addEventListener('click', () => stepAction('retro-salvage-heal'));
       } else {
         ui.retroSalvageBar.innerHTML =
           `<div class="rsb-title">${escapeHtml(t('retroShelfFullHint', { cur: owned.length, max: maxSlotsCount }))}</div>`
           + `<div class="rsb-btns">`
           + `<button type="button" class="ga-button tab-btn" id="rsb-hours">${escapeHtml(t('retroSalvageHoursBtn'))}</button>`
-          + `<button type="button" class="ga-button tab-btn" id="rsb-heal">${escapeHtml(t('retroSalvageHealBtn'))}</button>`
+          + `<button type="button" class="ga-button tab-btn" id="rsb-heal">${escapeHtml(t('retroSalvageHealBtn', { pct: mission.retroSalvageHealPct ?? 15 }))}</button>`
           + `</div>`;
         const hBtn = ui.retroSalvageBar.querySelector('#rsb-hours');
         const hpBtn = ui.retroSalvageBar.querySelector('#rsb-heal');
@@ -8262,6 +9200,15 @@ function renderDeck(view) {
     ui.phaseTree.textContent = t('phaseTreeContinue', { list: unlockedNames });
   }
 
+  if (ui.inspRestKeys) {
+    const bKeys = (actions.boundaries || []).map((b) => BOUNDARY_HOTKEY[b.id]).filter(Boolean);
+    ui.inspRestKeys.textContent = bKeys.length
+      ? `1–5 · ${bKeys.join('/')} · Esc`
+      : '1–5 · Esc';
+  }
+  if (activeModal === 'guide') {
+    syncGuideCurrentRoute(view);
+  }
   if (!actions.boundaries.length) {
     ui.boundaryControls.innerHTML = `<div class="phase-empty">${escapeHtml(t('phaseEmpty'))}</div>`;
   } else {
@@ -8282,27 +9229,68 @@ function renderDeck(view) {
       const isDilemma = !mission.retroWindow && !isUnaffordable && dilemmaActionIds.has(b.id);
       const isNew = !mission.retroWindow && Boolean(b.isNew);
       const willTornado = Boolean(!mission.retroWindow && !isUnaffordable && b.willTornado);
+      const bPreview = (!mission.retroWindow && !isUnaffordable && kernel.S)
+        ? predictActionContextPreview(kernel.S, b.id)
+        : null;
+      const bHasExact = Boolean(
+        bPreview
+        && typeof bPreview.nextK === 'number'
+        && (!bPreview.stageChanged || bPreview.sameBoard),
+      );
+      const bAfterK = bHasExact ? bPreview.nextK : Math.max(0, resources.contextK + (b.tokenCost || 0));
+      const bAfterZone = (bHasExact && bPreview.zone)
+        ? bPreview.zone
+        : (bAfterK > resources.riskMax ? 'dumb' : bAfterK > resources.smartMax ? 'risk' : 'smart');
+      const isBoundaryRelief = !mission.retroWindow && !isUnaffordable && !willTornado && (
+        (bHasExact && bPreview.deltaK < 0)
+        || (resources.zone.id !== 'smart' && bAfterZone === 'smart')
+      );
       if (isUnaffordable) btn.classList.add('is-unaffordable');
       if (isHinted) btn.classList.add('hinted');
       if (isDilemma) btn.classList.add('is-dilemma');
       if (isNew) btn.classList.add('is-new');
       if (willTornado) btn.classList.add('risk-hot');
+      if (isBoundaryRelief) {
+        btn.classList.add('forecast-relief');
+        btn.dataset.relief = '1';
+        btn.dataset.forecastK = String(bAfterK);
+      }
 
-      let subLabel = b.label || t(`act_${b.id}_ru`);
+      const BOUNDARY_SHORT_KEY = {
+        clear: 'pb_short_clear',
+        handoff: 'pb_short_handoff',
+        subagent: 'pb_short_subagent',
+        compact: 'pb_short_compact',
+      };
+      const shortKey = BOUNDARY_SHORT_KEY[b.id];
+      const isDefaultLabel = !b.label || b.label === t(`act_${b.id}_ru`);
+      let subLabel = (isDefaultLabel && shortKey && dict[shortKey]) ? t(shortKey) : (b.label || t(`act_${b.id}_ru`));
       if (mission.retroWindow && b.id === 'clear') {
         subLabel = getRetroClearLabel(mission);
       } else if (b.tokenCost > 0) {
-        subLabel = `${subLabel} (+${b.tokenCost}k)`;
+        subLabel = `${subLabel} +${b.tokenCost}k`;
       }
 
       const costText = b.hourCost === 0 ? t('freeCost') : formatUnit(currentLocale, 'hour', b.hourCost);
-      const costClass = b.hourCost === 0 ? 'p-cost is-free' : 'p-cost';
+      const costClass = `${b.hourCost === 0 ? 'p-cost is-free' : 'p-cost'}${isBoundaryRelief ? ' cost-relief' : ''}`;
       const newBadgeHtml = isNew ? `<span class="c-pill pill-new">${escapeHtml(t('newBadge'))}</span>` : '';
       const unaffordableBadgeHtml = isUnaffordable
         ? `<span class="c-pill pill-tornado">${escapeHtml(t('cardUnaffordable'))}</span>`
         : '';
       const tornadoBadgeHtml = willTornado
         ? `<span class="c-pill pill-tornado">⚡ ${escapeHtml(t('riskTornadoBadge'))}</span>`
+        : '';
+
+      const boundaryForecast = !mission.retroWindow
+        ? buildActionForecast(b.id)
+        : (b.id === 'clear'
+          ? {
+            zone: (mission.retroCleared || !(mission.retroChoices && mission.retroChoices.length)) ? 'dumb' : 'risk',
+            text: getRetroClearLabel(mission),
+          }
+          : null);
+      const boundaryForecastHtml = boundaryForecast && boundaryForecast.text
+        ? `<span class="p-forecast is-${escapeHtml(boundaryForecast.zone || 'smart')}">${escapeHtml(boundaryForecast.text)}</span>`
         : '';
 
       btn.innerHTML =
@@ -8313,6 +9301,7 @@ function renderDeck(view) {
         + `<span class="p-right"><span class="${costClass}">${escapeHtml(costText)}</span></span>`
         + `</span>`
         + `<span class="p-meta">${unaffordableBadgeHtml}${newBadgeHtml}${tornadoBadgeHtml}<span class="c-ru">${escapeHtml(subLabel)}</span></span>`
+        + boundaryForecastHtml
         + `</span>`;
 
       btn.addEventListener('click', () => {
@@ -8470,10 +9459,10 @@ function renderEndModal(view) {
     ]);
     ui.tally.innerHTML =
       `<div class="tally-item">${escapeHtml(t('boss_tally_rank'))}<strong>${escapeHtml(bossRank)}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('boss_tally_score'))}<strong>${bossScore}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('boss_tally_bot_hp'))}<strong>${boss.playerHp}/${boss.playerMaxHp}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('boss_tally_matt_hp'))}<strong>${boss.bossHp}/${boss.bossMaxHp}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('boss_tally_max_combo'))}<strong>×${boss.maxCombo}</strong></div>`;
+      + `<div class="tally-item">${escapeHtml(t('boss_tally_score'))}<strong>${escapeHtml(String(bossScore))}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('boss_tally_bot_hp'))}<strong>${escapeHtml(String(boss.playerHp))}/${escapeHtml(String(boss.playerMaxHp))}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('boss_tally_matt_hp'))}<strong>${escapeHtml(String(boss.bossHp))}/${escapeHtml(String(boss.bossMaxHp))}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('boss_tally_max_combo'))}<strong>×${escapeHtml(String(boss.maxCombo))}</strong></div>`;
     ui.endDebrief.innerHTML = '';
 
     ui.endBossBtn.hidden = true;
@@ -8528,11 +9517,16 @@ function renderEndModal(view) {
       { label: t('tallyStages'), value: `${daily.stagesCleared}/${daily.totalStages}` },
       { label: t('meterRepoHealth'), value: `${resources.repoHealth}%` },
     ]);
+    const safeDailyStages = toSafeNonNegInt(daily.stagesCleared);
+    const safeDailyTotal = toSafeNonNegInt(daily.totalStages);
+    const safeDailyPeak = toSafeNonNegInt(daily.peakContextK);
+    const safeDailyTornado = toSafeNonNegInt(daily.tornadoCount);
+    const safeDailyHealth = toSafeNonNegInt(resources.repoHealth);
     ui.tally.innerHTML =
-      `<div class="tally-item">${escapeHtml(t('tallyStages'))}<strong>${daily.stagesCleared}/${daily.totalStages}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('tallyPeakContext'))}<strong>${daily.peakContextK}k</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('tallyTornado'))}<strong>${daily.tornadoCount}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${resources.repoHealth}%</strong></div>`;
+      `<div class="tally-item">${escapeHtml(t('tallyStages'))}<strong>${escapeHtml(`${safeDailyStages}/${safeDailyTotal}`)}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('tallyPeakContext'))}<strong>${escapeHtml(`${safeDailyPeak}k`)}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('tallyTornado'))}<strong>${escapeHtml(String(safeDailyTornado))}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${escapeHtml(`${safeDailyHealth}%`)}</strong></div>`;
 
     const shareUrl = `${location.origin}${location.pathname}?mode=daily&date=${daily.dateStr}`;
     const shareText = buildDailyShareText(S, shareUrl, currentLocale);
@@ -8643,9 +9637,9 @@ function renderEndModal(view) {
     ]);
     ui.tally.innerHTML =
       `<div class="tally-item">${escapeHtml(t('tallyDaysCleared'))}<strong>${escapeHtml(daysDoneFmt)}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${resources.repoHealth}%</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('tallyRetroSynergies'))}<strong>${(synergies || []).length}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('tallyRunSeed'))}<strong>#${run.seed}</strong></div>`;
+      + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${escapeHtml(`${toSafeNonNegInt(resources.repoHealth)}%`)}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('tallyRetroSynergies'))}<strong>${escapeHtml(String((synergies || []).length))}</strong></div>`
+      + `<div class="tally-item">${escapeHtml(t('tallyRunSeed'))}<strong>#${escapeHtml(String(run.seed))}</strong></div>`;
 
     renderDebriefInto(ui.endDebrief, S, { useFullRunLog: true });
 
@@ -8753,8 +9747,8 @@ function renderEndModal(view) {
   ]);
   ui.tally.innerHTML =
     `<div class="tally-item">${escapeHtml(t('tallyRankScore'))}<strong>${escapeHtml(rank ? `${rank.rank} (${rank.score})` : String(campaign.score))}</strong></div>`
-    + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${resources.repoHealth}%</strong></div>`
-    + `<div class="tally-item">${escapeHtml(t('tallyRetroSynergies'))}<strong>${chipsCount}/${view.maxRetroSlots || 4}</strong></div>`
+    + `<div class="tally-item">${escapeHtml(t('meterRepoHealth'))}<strong>${escapeHtml(`${toSafeNonNegInt(resources.repoHealth)}%`)}</strong></div>`
+    + `<div class="tally-item">${escapeHtml(t('tallyRetroSynergies'))}<strong>${escapeHtml(`${chipsCount}/${view.maxRetroSlots || 4}`)}</strong></div>`
     + `<div class="tally-item">${escapeHtml(t('tallyFinishHours'))}<strong>${escapeHtml(resources.hoursLabel)}</strong></div>`;
 
   renderDebriefInto(ui.endDebrief, S, { useFullRunLog: true });
@@ -8998,10 +9992,13 @@ ui.codexShowAll.addEventListener('change', () => { soundEngine.playClick(); rend
 
 ui.dailyShareCopyBtn.addEventListener('click', async () => {
   soundEngine.playClick();
+  const startResetGen = localResetGeneration;
+  const startRunToken = currentRunToken;
   const view = getViewModel(kernel.S, currentLocale);
   const canAwardShare = view.status === 'won' && !(view.campaign && view.campaign.practiceMode);
   const txt = ui.dailyShareCopyBtn.dataset.shareText || ui.dailySharePreview.textContent || '';
   const ok = await copyToClipboard(txt);
+  if (startResetGen !== localResetGeneration || startRunToken !== currentRunToken || isResetGenerationStale()) return;
   if (ok) {
     if (canAwardShare) awardDuelChallengerWithToast();
     ui.dailyShareCopyBtn.textContent = t('dailyShareCopied');
@@ -9009,7 +10006,11 @@ ui.dailyShareCopyBtn.addEventListener('click', async () => {
     selectElementText(ui.dailySharePreview);
     ui.dailyShareCopyBtn.textContent = t('copyFailedBtn');
   }
-  setTimeout(() => { ui.dailyShareCopyBtn.textContent = t('dailyShareCopyBtn'); }, 2400);
+  setTimeout(() => {
+    if (startResetGen === localResetGeneration && startRunToken === currentRunToken) {
+      ui.dailyShareCopyBtn.textContent = t('dailyShareCopyBtn');
+    }
+  }, 2400);
 });
 ui.dailyShareTgBtn.addEventListener('click', () => {
   soundEngine.playClick();
@@ -9165,33 +10166,51 @@ if (ui.endScrollHint) {
 if (ui.endSharePngBtn) {
   ui.endSharePngBtn.addEventListener('click', async () => {
     soundEngine.playClick();
+    const startResetGen = localResetGeneration;
+    const startRunToken = currentRunToken;
     const view = getViewModel(kernel.S, currentLocale);
     const isPractice = Boolean(view.campaign && view.campaign.practiceMode);
     const pass = buildReleasePassData(view, currentLocale);
     const res = await generateAndShareResultPng(view);
+    if (startResetGen !== localResetGeneration || startRunToken !== currentRunToken || isResetGenerationStale()) return;
     if (res === 'shared' || res === 'downloaded') {
       const isWin = view.status === 'won' || Boolean(view.run && view.run.victoryLocked);
       if (isWin && !isPractice) awardDuelChallengerWithToast();
       ui.endSharePngBtn.textContent = pass.readyStatus;
-      setTimeout(() => { ui.endSharePngBtn.textContent = t('sharePngBtn'); }, 2200);
+      setTimeout(() => {
+        if (startResetGen === localResetGeneration && startRunToken === currentRunToken) {
+          ui.endSharePngBtn.textContent = t('sharePngBtn');
+        }
+      }, 2200);
     } else if (res === 'failed') {
       ui.endSharePngBtn.textContent = pass.failedStatus;
-      setTimeout(() => { ui.endSharePngBtn.textContent = t('sharePngBtn'); }, 2200);
+      setTimeout(() => {
+        if (startResetGen === localResetGeneration && startRunToken === currentRunToken) {
+          ui.endSharePngBtn.textContent = t('sharePngBtn');
+        }
+      }, 2200);
     }
   });
 }
 if (ui.endDuelBtn) {
   ui.endDuelBtn.addEventListener('click', async () => {
     soundEngine.playClick();
+    const startResetGen = localResetGeneration;
+    const startRunToken = currentRunToken;
     const view = getViewModel(kernel.S, currentLocale);
     const isPractice = Boolean(view.campaign && view.campaign.practiceMode);
     const url = buildDuelUrl(view);
     const shareText = buildDuelShareText(view, url, currentLocale);
     const ok = await copyToClipboard(shareText);
+    if (startResetGen !== localResetGeneration || startRunToken !== currentRunToken || isResetGenerationStale()) return;
     const isWin = view.status === 'won' || Boolean(view.run && view.run.victoryLocked);
     if (ok && isWin && !isPractice) awardDuelChallengerWithToast();
     ui.endDuelBtn.textContent = ok ? t('duelChallengeCopied') : t('copyFailedBtn');
-    setTimeout(() => { ui.endDuelBtn.textContent = t('duelChallengeBtn'); }, 2400);
+    setTimeout(() => {
+      if (startResetGen === localResetGeneration && startRunToken === currentRunToken) {
+        ui.endDuelBtn.textContent = t('duelChallengeBtn');
+      }
+    }, 2400);
   });
 }
 ui.menuComicsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('comics'); });
@@ -9240,6 +10259,7 @@ function resetAllProgress() {
   isolatedSession = false;
   activeSessionId = null;
   activeSessionRev = 0;
+  clearSessionBaseline();
   staleSession = false;
   fridayMilestoneRecorded = false;
   overtime8MilestoneRecorded = false;
@@ -9329,8 +10349,71 @@ ui.toggleHideBadges.addEventListener('change', () => {
   applyHideBadgesToggle(checked);
 });
 
-ui.soundBtn.addEventListener('click', () => { soundEngine.toggleSfx(); syncDOM(); });
-ui.musicBtn.addEventListener('click', () => { soundEngine.toggleMusic(); syncDOM(); });
+let audioToastTimer = null;
+
+function showAudioStatusToast(isMuted) {
+  if (!ui.audioToast) return;
+  ui.audioToast.textContent = isMuted ? t('audioToastMuted') : t('audioToastUnmuted');
+  ui.audioToast.dataset.muted = isMuted ? 'true' : 'false';
+  ui.audioToast.hidden = false;
+  clearTimeout(audioToastTimer);
+  audioToastTimer = setTimeout(() => {
+    if (ui.audioToast) ui.audioToast.hidden = true;
+  }, 1500);
+}
+
+function syncAudioControlsUI() {
+  const muted = soundEngine.isEffectivelyMuted();
+  const muteButtons = [ui.muteBtn, ui.comicMuteBtn, ui.tourMuteBtn];
+  for (const btn of muteButtons) {
+    if (!btn) continue;
+    btn.textContent = muted ? '🔇' : '🔊';
+    btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    btn.setAttribute('aria-label', muted ? t('muteBtnAriaOff') : t('muteBtnAriaOn'));
+    btn.title = t('muteBtnTitle');
+  }
+  const mPct = Math.round(soundEngine.musicVolume * 100);
+  const sPct = Math.round(soundEngine.sfxVolume * 100);
+  if (ui.musicVolSlider && ui.musicVolSlider.value !== String(mPct)) {
+    ui.musicVolSlider.value = String(mPct);
+  }
+  if (ui.musicVolVal) ui.musicVolVal.textContent = `${mPct}%`;
+  if (ui.sfxVolSlider && ui.sfxVolSlider.value !== String(sPct)) {
+    ui.sfxVolSlider.value = String(sPct);
+  }
+  if (ui.sfxVolVal) ui.sfxVolVal.textContent = `${sPct}%`;
+}
+
+function handleQuickMuteToggle({ showToast = false } = {}) {
+  const muted = soundEngine.toggleMasterMute();
+  syncAudioButtonsUI();
+  if (showToast) showAudioStatusToast(muted);
+  return muted;
+}
+
+for (const btn of [ui.muteBtn, ui.comicMuteBtn, ui.tourMuteBtn]) {
+  if (!btn) continue;
+  btn.addEventListener('click', () => {
+    handleQuickMuteToggle({ showToast: false });
+  });
+}
+if (ui.musicVolSlider) {
+  ui.musicVolSlider.addEventListener('input', () => {
+    const pct = Number(ui.musicVolSlider.value) || 0;
+    soundEngine.setMusicVolume(pct / 100, { preview: true });
+    if (ui.musicVolVal) ui.musicVolVal.textContent = `${Math.round(soundEngine.musicVolume * 100)}%`;
+  });
+}
+if (ui.sfxVolSlider) {
+  ui.sfxVolSlider.addEventListener('input', () => {
+    const pct = Number(ui.sfxVolSlider.value) || 0;
+    soundEngine.setSfxVolume(pct / 100, { preview: true });
+    if (ui.sfxVolVal) ui.sfxVolVal.textContent = `${Math.round(soundEngine.sfxVolume * 100)}%`;
+  });
+}
+
+ui.soundBtn.addEventListener('click', () => { soundEngine.toggleSfx(); syncAudioButtonsUI(); });
+ui.musicBtn.addEventListener('click', () => { soundEngine.toggleMusic(); syncAudioButtonsUI(); });
 
 ui.comicsClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 ui.levelsClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
@@ -9349,6 +10432,27 @@ if (ui.guideHeaderClose) {
   ui.guideHeaderClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 }
 ui.guideTourBtn.addEventListener('click', () => { soundEngine.playClick(); startSpotlightTour(); });
+if (ui.guideTabQuick && ui.guideTabRef) {
+  ui.guideTabQuick.addEventListener('click', () => { soundEngine.playClick(); setGuideTab('quick'); });
+  ui.guideTabRef.addEventListener('click', () => { soundEngine.playClick(); setGuideTab('ref'); });
+  const handleGuideTabKey = (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      soundEngine.playClick();
+      setGuideTab(activeGuideTab === 'quick' ? 'ref' : 'quick', { focus: true });
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      soundEngine.playClick();
+      setGuideTab('quick', { focus: true });
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      soundEngine.playClick();
+      setGuideTab('ref', { focus: true });
+    }
+  };
+  ui.guideTabQuick.addEventListener('keydown', handleGuideTabKey);
+  ui.guideTabRef.addEventListener('keydown', handleGuideTabKey);
+}
 
 ui.tourPrev.addEventListener('click', () => advanceTourStep(-1));
 ui.tourNext.addEventListener('click', () => advanceTourStep(1));
@@ -9362,6 +10466,8 @@ window.addEventListener('scroll', () => {
 window.addEventListener('resize', () => {
   if (activeTour) {
     syncTourMobileShelfForStep(activeTour.steps[activeTour.currentIdx]);
+    const step = activeTour.steps[activeTour.currentIdx];
+    if (step) ui.tourText.textContent = resolveTourStepText(step);
     positionTourElements();
   }
   if (activeModal === 'guide') updateGuideScrollHint();
@@ -9428,7 +10534,11 @@ ui.endSameSeedBtn.addEventListener('click', () => {
     && Number(sameSeed) === Number(activeDuelChallenge.seed)
     && (samePersona || 'default') === (activeDuelChallenge.personaId || 'default')
   );
-  startFreeRun(sameSeed, samePersona, { allowDuelPersona: isMatchingDuel, keepDuel: isMatchingDuel });
+  startFreeRun(sameSeed, samePersona, {
+    allowDuelPersona: isMatchingDuel,
+    keepDuel: isMatchingDuel,
+    isolated: Boolean(isolatedSession || isMatchingDuel),
+  });
 });
 ui.watchEpilogueBtn.addEventListener('click', () => {
   soundEngine.playClick();
@@ -9469,7 +10579,10 @@ ui.restartBtn.addEventListener('click', () => {
       && activeDuelChallenge.mode === 'daily'
       && normalizeDailyDate(kernel.S.daily.dateStr) === normalizeDailyDate(activeDuelChallenge.date)
     );
-    startDailyGrill(kernel.S.daily.dateStr, { keepDuel: isMatchingDuel, isolated: isMatchingDuel });
+    startDailyGrill(kernel.S.daily.dateStr, {
+      keepDuel: isMatchingDuel,
+      isolated: Boolean(isolatedSession || isMatchingDuel),
+    });
   } else if (kernel.S && kernel.S.run && kernel.S.run.active) {
     const savedRun = (isolatedSession || activeDuelChallenge) ? loadSavedFreeRun() : null;
     if (savedRun) {
@@ -9502,11 +10615,25 @@ if (ui.guideScrollHint) {
   });
 }
 window.addEventListener('resize', () => {
+  syncFlaskProportions();
   vfxEngine.resize();
   syncArtStageSnapshot();
   updateEndScrollHint();
   updateGuideScrollHint();
 });
+if (typeof ResizeObserver !== 'undefined' && ui.flaskTube) {
+  const flaskRO = new ResizeObserver(() => {
+    syncFlaskProportions();
+  });
+  flaskRO.observe(ui.flaskTube);
+}
+if (ui.botZonePill) {
+  bindDisclosureTrigger(
+    ui.botZonePill,
+    () => (kernel.S ? buildStatDisclosurePayload('zone', getViewModel(kernel.S, currentLocale)) : null),
+    { type: 'stat', id: 'zone' },
+  );
+}
 ui.mobileToast.addEventListener('click', hideMobileToast);
 ui.modalBackdrop.addEventListener('click', () => {
   if (activeModal) {
@@ -9522,21 +10649,69 @@ document.addEventListener('pointermove', (e) => {
   lastPointerY = e.clientY;
 }, { capture: true });
 
+let pointerDownResetTimer = 0;
+document.addEventListener('pointerdown', (e) => {
+  if (ui.objects && ui.objects.classList.contains('is-retro-defer')) {
+    ui.objects.classList.remove('is-retro-defer');
+  }
+  if (pointerDownResetTimer) {
+    clearTimeout(pointerDownResetTimer);
+    pointerDownResetTimer = 0;
+  }
+  pointerDownInCardInfo = Boolean(
+    (ui.cardInfo && ui.cardInfo.contains(e.target))
+    || (infoOwner && infoOwner.contains(e.target))
+  );
+}, true);
+
 document.addEventListener('pointerdown', (e) => {
   lastPointerX = e.clientX;
   lastPointerY = e.clientY;
   const isLocaleToggle = Boolean(e.target && e.target.closest && e.target.closest('[data-ga-locale-switch]'));
   if (infoOwner && !infoOwner.contains(e.target) && !ui.cardInfo.contains(e.target) && !isLocaleToggle) {
-    hideCardInfo();
+    hideCardInfo({ restoreFocus: false });
   }
 });
 
+const schedulePointerDownReset = () => {
+  if (pointerDownResetTimer) clearTimeout(pointerDownResetTimer);
+  pointerDownResetTimer = setTimeout(() => {
+    pointerDownResetTimer = 0;
+    pointerDownInCardInfo = false;
+  }, 0);
+};
+document.addEventListener('pointerup', schedulePointerDownReset, true);
+document.addEventListener('pointercancel', schedulePointerDownReset, true);
+
+if (ui.cardInfo) {
+  ui.cardInfo.addEventListener('focusout', (e) => {
+    if (!infoPinned || ui.cardInfo.hidden || pointerDownInCardInfo) return;
+    const nextTarget = e.relatedTarget;
+    if (!nextTarget) return;
+    if (ui.cardInfo.contains(nextTarget)) return;
+    if (nextTarget.closest && nextTarget.closest('[data-ga-locale-switch]')) return;
+    const activeSheet = getActiveMobileSheetEl();
+    if (activeSheet && activeSheet.contains(nextTarget)) return;
+    hideCardInfo({ restoreFocus: false });
+  });
+}
+
 window.addEventListener('keydown', (e) => {
+  if (ui.objects && ui.objects.classList.contains('is-retro-defer')) {
+    ui.objects.classList.remove('is-retro-defer');
+  }
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!kernel || !kernel.S) return;
   // Contain Tab / Shift+Tab inside any open modal dialog or mobile bottom sheet (F7 / F1)
   if (e.key === 'Tab') {
-    const activeTrap = getActiveDialogEl() || getActiveMobileSheetEl();
+    const activeDialog = getActiveDialogEl();
+    const activeSheet = activeDialog ? null : getActiveMobileSheetEl();
+    const activeTrap = activeDialog || activeSheet;
     if (activeTrap) {
-      const focusables = getFocusableIn(activeTrap);
+      const focusables = activeSheet && infoPinned && ui.cardInfo && !ui.cardInfo.hidden
+        ? [...getFocusableIn(activeTrap), ...getFocusableIn(ui.cardInfo)]
+        : getFocusableIn(activeTrap);
       if (focusables.length === 0) {
         e.preventDefault();
         return;
@@ -9544,7 +10719,8 @@ window.addEventListener('keydown', (e) => {
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       const cur = document.activeElement;
-      if (!activeTrap.contains(cur)) {
+      const inTrap = activeTrap.contains(cur) || Boolean(activeSheet && infoPinned && ui.cardInfo && !ui.cardInfo.hidden && ui.cardInfo.contains(cur));
+      if (!inTrap) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
         return;
@@ -9559,6 +10735,17 @@ window.addEventListener('keydown', (e) => {
         first.focus();
         return;
       }
+      if (activeSheet && infoPinned && ui.cardInfo && !ui.cardInfo.hidden) {
+        const curIdx = focusables.indexOf(cur);
+        if (curIdx >= 0) {
+          const nextIdx = e.shiftKey
+            ? (curIdx - 1 + focusables.length) % focusables.length
+            : (curIdx + 1) % focusables.length;
+          e.preventDefault();
+          focusables[nextIdx].focus();
+          return;
+        }
+      }
       return;
     }
   }
@@ -9566,6 +10753,23 @@ window.addEventListener('keydown', (e) => {
   const isInteractiveKeyTarget = (target) => Boolean(
     target && typeof target.closest === 'function' && target.closest('button, a, [role="button"]'),
   );
+  const isEditableTarget = Boolean(
+    e.target && typeof e.target.closest === 'function' && e.target.closest('input, textarea, select, [contenteditable="true"]'),
+  );
+
+  // Universal M / Ь master mute hotkey: works across comic & tour overlays, ignores editable inputs & OS modifiers
+  if (
+    !isEditableTarget
+    && !e.repeat
+    && !e.ctrlKey
+    && !e.metaKey
+    && !e.altKey
+    && (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь')
+  ) {
+    e.preventDefault();
+    handleQuickMuteToggle({ showToast: true });
+    return;
+  }
 
   if (activeTour) {
     if (e.key === 'Escape') { e.preventDefault(); closeSpotlightTour(); return; }
@@ -9601,14 +10805,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  const isEditableTarget = Boolean(
-    e.target && typeof e.target.closest === 'function' && e.target.closest('input, textarea, select, [contenteditable="true"]'),
-  );
   const blockingModal = hasBlockingModalOpen();
 
   if (e.key === 'Escape') {
     if (blockingModal) return;
-    if (infoPinned && !ui.cardInfo.hidden) { hideCardInfo(); return; }
+    if (infoPinned && !ui.cardInfo.hidden) { hideCardInfo({ restoreFocus: true }); return; }
     if (activeMobileSheet) { closeMobileSheet({ clearRetro: true }); syncDOM(); return; }
     if (pendingRetroReplaceChoice) { pendingRetroReplaceChoice = null; syncDOM(); return; }
     if (activeModal === 'confirm') pendingConfirm = null;
@@ -9661,11 +10862,6 @@ window.addEventListener('keydown', (e) => {
     setModal(activeModal === 'levels' ? null : 'levels');
     return;
   }
-  if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') {
-    soundEngine.toggleMusic();
-    syncDOM();
-    return;
-  }
   if (e.key === 'p' || e.key === 'P' || e.key === 'з' || e.key === 'З') {
     if (blockingModal || isInFreeRunMap()) return;
     toggleAskMatt();
@@ -9676,6 +10872,7 @@ window.addEventListener('keydown', (e) => {
   const view = getViewModel(kernel.S, currentLocale);
   if (view.boss && view.boss.active) {
     if (e.key === ' ' || e.code === 'Space') {
+      if (isInteractiveKeyTarget(e.target)) return;
       if (view.boss.superCharge >= 100) {
         e.preventDefault();
         stepAction('boss_super');
@@ -9770,6 +10967,10 @@ window.addEventListener('keydown', (e) => {
 
 kernel.on((ev, payload) => {
   if (ev === 'reset' || ev === 'restore') {
+    clearPendingAudioCues();
+    clearVfxTimers();
+    vfxEngine.clearAll();
+    pendingTurnTrophyIds = [];
     hintData = null;
     hintCountedThisTurn = false;
     directHintCountedThisTurn = false;
@@ -9786,13 +10987,20 @@ kernel.on((ev, payload) => {
       runHintsUsed = 0;
       levelEntrySnapshot = G.snapshot();
     }
-    syncJitCuesOnView(kernel.S ? getViewModel(kernel.S, currentLocale) : null, { reset: true });
-    syncDOM();
+    lastKnownStage = kernel.S ? kernel.S.stage : null;
+    const view = kernel.S ? getViewModel(kernel.S, currentLocale) : null;
+    if (view) {
+      const milestoneSync = syncMilestoneRecords(view);
+      syncOutcomeRecords(view);
+      pendingTurnTrophyIds = [];
+      if (milestoneSync && milestoneSync.changed && ev === 'restore' && G.status() === 'playing') {
+        persistActiveState();
+      }
+    }
+    syncJitCuesOnView(view, { reset: true });
+    syncDOM(view);
   } else if (ev === 'step') {
-    recordCodexFromStep(kernel.S, payload && payload.id);
-    persistActiveState();
-    syncJitCuesOnView(kernel.S ? getViewModel(kernel.S, currentLocale) : null, { reset: false });
-    syncDOM();
+    completeAcceptedStep(payload, activeUiStepContext);
   }
 });
 
@@ -9817,63 +11025,146 @@ window.__GA_SYNC_TG_LOCALE__ = syncLocaleFromTelegram;
 // =========================================================
 // BOOTSTRAP
 // =========================================================
+function hideBootLocaleError() {
+  const el = document.getElementById('boot-locale-error');
+  if (el) el.hidden = true;
+}
+
+function showBootLocaleError(onRetry) {
+  let el = document.getElementById('boot-locale-error');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'boot-locale-error';
+    el.setAttribute('role', 'alert');
+    el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(16,19,26,0.92);color:#fff8e8;font-family:system-ui,-apple-system,sans-serif;';
+    el.innerHTML =
+      '<div style="max-width:460px;width:100%;padding:24px;background:#1c2333;border:3px solid #f7c948;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,0.45);text-align:center;">'
+      + '<h2 style="margin:0 0 10px;font-size:20px;line-height:1.25;">Skill Grill · Скилл-Гриль</h2>'
+      + '<p style="margin:0 0 8px;font-size:15px;line-height:1.45;">Не удалось загрузить языковые файлы. Проверьте сеть и попробуйте снова.</p>'
+      + '<p style="margin:0 0 18px;font-size:14px;line-height:1.45;opacity:0.86;">Could not load language files. Check your connection and try again.</p>'
+      + '<button id="boot-locale-retry-btn" type="button" style="cursor:pointer;padding:10px 20px;font-size:15px;font-weight:700;background:#f7c948;color:#141821;border:2px solid #141821;border-radius:8px;">Повторить · Retry</button>'
+      + '</div>';
+    document.body.appendChild(el);
+  }
+  el.hidden = false;
+  const retryBtn = el.querySelector('#boot-locale-retry-btn');
+  if (retryBtn) {
+    retryBtn.disabled = false;
+    retryBtn.onclick = () => {
+      retryBtn.disabled = true;
+      onRetry();
+    };
+  }
+}
+
 async function boot() {
-  currentLocale = resolveLocale();
-  await loadLocale(currentLocale);
+  const requestedLocale = resolveLocale();
+  let loadedLocale = null;
+  try {
+    await loadLocale(requestedLocale);
+    loadedLocale = requestedLocale;
+  } catch {
+    const fallbackLocale = requestedLocale === 'ru' ? 'en' : 'ru';
+    try {
+      await loadLocale(fallbackLocale);
+      loadedLocale = fallbackLocale;
+    } catch {
+      loadedLocale = null;
+    }
+  }
+  if (!loadedLocale) {
+    window.__GA_READY__ = false;
+    showBootLocaleError(() => { boot(); });
+    return;
+  }
+  hideBootLocaleError();
+  currentLocale = loadedLocale;
   dict = getLocalePack(currentLocale);
   applyStaticI18n();
 
   const startLvl = Number(query.get('level'));
+  const rawDuelParam = query.get('challenge') || query.get('duel');
   const parsedChallenge = parseDuelFromSearch(location.search);
+  let pendingBootNotice = null;
   if (parsedChallenge) {
-    activeDuelChallenge = parsedChallenge;
+    const hasRulesetMismatch = parsedChallenge.ruleset !== undefined
+      && Number(parsedChallenge.ruleset) !== DUEL_RULESET_VERSION;
+    activeDuelChallenge = hasRulesetMismatch ? null : parsedChallenge;
+    if (hasRulesetMismatch) {
+      const isRu = currentLocale === 'ru';
+      pendingBootNotice = {
+        stamp: isRu ? 'ДУЭЛЬ · ВЕРСИЯ ПРАВИЛ' : 'DUEL · RULESET MISMATCH',
+        text: isRu
+          ? `Ссылка дуэли создана для другой версии правил (ruleset v${parsedChallenge.ruleset}, сейчас v${DUEL_RULESET_VERSION}). Сравнение цели отключено — можно сыграть партию без сравнения.`
+          : `This duel link was created for another ruleset version (ruleset v${parsedChallenge.ruleset}, current v${DUEL_RULESET_VERSION}). Target comparison is disabled — you can still play without comparison.`,
+      };
+    }
     if (parsedChallenge.mode === 'daily') {
-      startDailyGrill(parsedChallenge.date || getTodayDateStr(), { keepDuel: true, isolated: true });
+      startDailyGrill(parsedChallenge.date || getTodayDateStr(), { keepDuel: !hasRulesetMismatch, isolated: true });
     } else if (parsedChallenge.mode === 'run') {
       startFreeRun(Number(parsedChallenge.seed) || generateFreshRunSeed(), parsedChallenge.personaId || 'default', {
         allowDuelPersona: true,
-        keepDuel: true,
+        keepDuel: !hasRulesetMismatch,
         isolated: true,
       });
     }
-  } else if (query.get('mode') === 'boss') {
-    startBossFight(hasSeedParam ? initialSeed : generateFreshRunSeed());
-  } else if (query.get('mode') === 'daily') {
-    const targetDate = query.get('date') ? normalizeDailyDate(query.get('date')) : getTodayDateStr();
-    if (targetDate === getTodayDateStr() && !hasSeedParam) {
-      if (!resumeSavedDaily(targetDate)) startDailyGrill(targetDate);
-    } else {
-      startDailyGrill(targetDate, { isolated: hasSeedParam });
-    }
-  } else if (query.get('mode') === 'run') {
-    if (!hasSeedParam) {
-      if (!resumeSavedFreeRun()) startFreeRun(generateFreshRunSeed());
-    } else {
-      startFreeRun(initialSeed, null, { isolated: true });
-    }
-  } else if (Number.isInteger(startLvl) && startLvl >= 1 && startLvl <= STAGE_SLOTS.length) {
-    jumpToStage(startLvl - 1, initialSeed);
-  } else if (!hasSeedParam && resumeLastActiveMode()) {
-    // Resumed last active mode (Campaign, Free Run, or today's Daily Grill) seamlessly
   } else {
-    isolatedSession = false;
-    const rng = makeRng(initialSeed);
-    const next = {
-      _rng: rng.state,
-      seed: initialSeed,
-      turn: 0,
-      log: [],
-      ...GAME_RULES.makeCampaignState(initialSeed, { rand: () => rng.rand() }, {
-        campaignRunCount: hasSeedParam ? 0 : meta.campaignRunCount,
-        recentScenarios: hasSeedParam ? [] : meta.recentScenarios,
-        hideBadgesFromAct1: meta.hideBadgesFromAct1,
-      }),
-    };
-    next._rng = rng.state;
-    G.restore(next);
-    levelEntrySnapshot = G.snapshot();
-    if (!hasSeedParam) persistActiveState();
-    maybeOpenStripForCurrentState();
+    if (rawDuelParam) {
+      const isRu = currentLocale === 'ru';
+      pendingBootNotice = {
+        stamp: isRu ? 'ДУЭЛЬ' : 'DUEL LINK',
+        text: isRu
+          ? 'Код дуэли повреждён или содержит неверную дату. Запущен обычный режим.'
+          : 'The duel link is malformed or has an invalid date. Opened standard mode instead.',
+      };
+    }
+    if (query.get('mode') === 'boss') {
+      startBossFight(hasSeedParam ? initialSeed : generateFreshRunSeed());
+    } else if (query.get('mode') === 'daily') {
+      const rawDateParam = query.get('date');
+      const strictDate = rawDateParam ? parseStrictDailyDate(rawDateParam) : null;
+      const targetDate = strictDate || getTodayDateStr();
+      if (targetDate === getTodayDateStr() && !hasSeedParam) {
+        if (!resumeSavedDaily(targetDate)) startDailyGrill(targetDate);
+      } else {
+        startDailyGrill(targetDate, { isolated: hasSeedParam });
+      }
+    } else if (query.get('mode') === 'run') {
+      if (!hasSeedParam) {
+        if (!resumeSavedFreeRun()) startFreeRun(generateFreshRunSeed());
+      } else {
+        startFreeRun(initialSeed, null, { isolated: true });
+      }
+    } else if (Number.isInteger(startLvl) && startLvl >= 1 && startLvl <= STAGE_SLOTS.length) {
+      jumpToStage(startLvl - 1, initialSeed);
+    } else if (!hasSeedParam && resumeLastActiveMode()) {
+      // Resumed last active mode (Campaign, Free Run, or today's Daily Grill) seamlessly
+    } else {
+      isolatedSession = false;
+      activeSessionId = !hasSeedParam ? generateSessionId() : null;
+      activeSessionRev = 0;
+      if (!hasSeedParam) captureSessionBaseline(CAMPAIGN_SAVE_KEY);
+      else clearSessionBaseline();
+      staleSession = false;
+      storageSaveWarning = false;
+      const rng = makeRng(initialSeed);
+      const next = {
+        _rng: rng.state,
+        seed: initialSeed,
+        turn: 0,
+        log: [],
+        ...GAME_RULES.makeCampaignState(initialSeed, { rand: () => rng.rand() }, {
+          campaignRunCount: hasSeedParam ? 0 : meta.campaignRunCount,
+          recentScenarios: hasSeedParam ? [] : meta.recentScenarios,
+          hideBadgesFromAct1: meta.hideBadgesFromAct1,
+        }),
+      };
+      next._rng = rng.state;
+      G.restore(next);
+      levelEntrySnapshot = G.snapshot();
+      if (!hasSeedParam) persistActiveState();
+      maybeOpenStripForCurrentState();
+    }
   }
 
   if (query.get('codex') === '1') {
@@ -9887,6 +11178,9 @@ async function boot() {
   await syncLocaleFromTelegram();
   syncReducedMotionAttr();
   syncDOM();
+  if (pendingBootNotice) {
+    showNoticeToast(pendingBootNotice.stamp, pendingBootNotice.text, { tone: 'tradeoff', durationMs: 6000 });
+  }
   window.__GA_READY__ = true;
   if (performance.mark) performance.mark('ga:first-playable-frame');
   idlePrefetchAssets([...IDLE_PREFETCH_NIGHT_BOUNDARIES, ...IDLE_PREFETCH_NEAR_CARDS], {

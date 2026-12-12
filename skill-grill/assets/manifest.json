@@ -54,16 +54,42 @@
       }
     },
     {
+      "path": "style-bold-comic/mono-latin.woff2",
+      "kind": "font",
+      "source": {
+        "kind": "reuse",
+        "url": "https://fontsource.org/fonts/jetbrains-mono/about",
+        "author": "The JetBrains Mono Project Authors",
+        "license": "OFL-1.1",
+        "downloadUrl": "https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.5/files/jetbrains-mono-latin-wght-normal.woff2",
+        "sha256": "18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e",
+        "at": "2026-12-12T11:30:00.000Z"
+      }
+    },
+    {
+      "path": "style-bold-comic/mono-cyrillic.woff2",
+      "kind": "font",
+      "source": {
+        "kind": "reuse",
+        "url": "https://fontsource.org/fonts/jetbrains-mono/about",
+        "author": "The JetBrains Mono Project Authors",
+        "license": "OFL-1.1",
+        "downloadUrl": "https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.5/files/jetbrains-mono-cyrillic-wght-normal.woff2",
+        "sha256": "d274604c40757f98f07df623a8b8fb5194508a6fa4f5413a7a107f09e3b7452a",
+        "at": "2026-12-12T11:30:00.000Z"
+      }
+    },
+    {
       "path": "style-bold-comic/OFL.txt",
       "kind": "reference",
       "source": {
         "kind": "reuse",
         "url": "https://scripts.sil.org/OFL",
-        "author": "The Oswald Project Authors; The Onest Project Authors",
+        "author": "The Oswald Project Authors; The Onest Project Authors; The JetBrains Mono Project Authors",
         "license": "OFL-1.1",
         "downloadUrl": "https://scripts.sil.org/OFL",
-        "sha256": "9ca3b784feb1bee6b93a92bfb7c2fb4388ce49c84847f821959d52f61085dc0e",
-        "at": "2026-12-11T17:38:00.000Z"
+        "sha256": "0bd42939578b766d7a4063f12ecafc676e308e8fd55b360c54de5e7e9f3532de",
+        "at": "2026-12-12T11:30:00.000Z"
       }
     },
     {
@@ -1595,6 +1621,278 @@
         "at": "2026-12-11T18:04:34.213202Z"
       },
       "derivedFrom": "characters/matt-boss.webp"
+    },
+    {
+      "path": "cards/retro/tdd_seams.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a curved riveted golden-and-emerald guardrail shield bumper reinforced with crimson X, emerald checkmark, and golden wrench circular medallions deflecting a jagged crimson lightning bolt into yellow sparks. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "1bbfed8ff0057c82dacbe18ffa08b3c4f2c8cacbbe015d6d35c46dd907cee953",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/double_review.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: twin overlapping riveted gold-framed and emerald-teal magnifying loupes inspecting an angled stack of blank cream code cards with purely abstract colored bars, crossing scanner glints meeting at a sparkling emerald checkmark. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "63894d7979ffa998c424d7de0d448c9b113b210d036bdd0b9e2d07074e4ae562",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/subagent_pool.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a riveted brass-and-emerald launch bay dock holding three identical wine-magenta and cream mini-bot drones side-by-side beneath a crackling turquoise-emerald isolation halo arc. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "a4db2ae2534a33aff73781fcd978c46fc0562e38c89de4294003feb50baad34f",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/bot-smart.webp"
+    },
+    {
+      "path": "cards/retro/auto_wizard.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a brushed-steel and brass clockwork robotic gripper-arm turning an ornate golden skeleton key inside an unlocking emerald-and-gold padlock with a glowing brass hand-lantern hanging beside it. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "13046fa7bc6cec8edff87d9562f540305bb69d0257120e7e0148897aa8a76493",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/deep_modules.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: three pristine interlocking emerald-teal and cream architectural foundation columns clamped by riveted golden dovetail brackets on a clean pedestal crushing tangled dark plum wires and rusty gears. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "0519ee7a01e5f36499d1dfbd2c59c26f46206cebaf4b32dcdd82c18761bbdf61",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/clean_pr.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: two brushed-steel railway branch tracks merging horizontally left-to-right through an emerald-and-gold Y-junction into one unified track capped by a riveted golden checkmark seal medallion and a compact green-lit railway semaphore arm. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "d31869461d09d1d60c992186346f50c770cba5307566417ee5f23fc41782de89",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/quick_clear.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a chunky riveted brass-and-emerald arcade speed-reset button (blank glossy emerald cap with a single white four-point sparkle) bursting sideways with a curling turquoise-emerald comic ocean wave sweeping three tiny gray noise cubes aside. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "ad3b86c363f224bb45cb586105e9e67f0a10573f9aa5e42bc631474f4523ae2b",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/fresh_glossary.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: an open emerald-teal and riveted-gold hardcover glossary book with blank cream pages and a golden bookmark ribbon projecting a glowing emerald-and-gold clarity dome arc that repels swirling dark plum fog puffs into golden sparkles. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "d65f626719f7056e152462959bd3a7b4071168d0422ee315370f3688590a1766",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/smart_compact.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a precision riveted brass-and-steel twin-jaw hydraulic vise press gently compressing loose geometric cubes from left and right into a spotless radiant faceted emerald crystal diamond cube. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "5da814b3300ba3c97ad16e6c5f2b3f66cd43a5ac28fd2c2492e7cc3ac03a1cd9",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/spec_fanout.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a compact riveted golden-and-emerald blueprint spec-seal disc fanning horizontally along three tight emerald-teal circuit ribbons into three zooming wine-magenta and cream mini-bot drones in a compact staggered arrow formation. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "1d52bab2396a82704afc79885317ccbd7e4459203a949a02af18905fb9acd0cd",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/bot-smart.webp"
+    },
+    {
+      "path": "cards/retro/yolo_deploy.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a blank glossy crimson emergency launch button bolted onto a brass-and-steel turbo rocket thruster recklessly wrapped in silver duct tape with a sizzling cartoon bomb fuse and roaring downward exhaust flames. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "608e0d53e2b6c5708c03f28f748826a1a5ef325fe9c443871ffe10159654873e",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/denis-cocky.webp"
+    },
+    {
+      "path": "cards/retro/monorepo_steroids.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a hulking dark-plum and riveted-steel monolithic server-block cube overstuffed with blank cream folders, supercharged with oversized golden hydraulic pistons, crimson power coils, glowing cracks, and three roaring jet boosters. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "f8debe0686949e69638a96ce1b22c6eb317d920f5d33390b9b2f7be2ae307d94",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/async_senior.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a gleaming brass reconnaissance spyglass telescope and riveted emerald radar dish mounted atop a heavy crimson clamping vise squeezing a luminous emerald crystal gauge bar narrowly while beaming golden radar waves. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "7694dd85b5f6e2176087b0f5119a1b734da65750d710fac5185753020f257320",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/iron_lint.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a heavy riveted dark-iron and brushed-brass armored shield clamp gripping a luminous emerald checkmark gem locked tight by chunky dark-indigo iron anchor chains and a riveted crimson-and-brass padlock. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "a88dcb07cc89c13cc1e5d0580f1836497dad0a95ca2be7d455be85136e6fc79c",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/hotfix_gremlin.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: a gleaming brass pocket stopwatch (purely geometric ticks, zero numbers), golden crescent moon, and blank crimson coffee mug strapped with dark-plum cables onto a crackling overloaded plum-and-amber power block. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "e70b865f76ead1d1a4abd9608581912db50f8ed86cec80ed56bdbefc69413ff1",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
+    },
+    {
+      "path": "cards/retro/log.webp",
+      "kind": "ui",
+      "size": {
+        "w": 480,
+        "h": 360
+      },
+      "source": {
+        "kind": "generated",
+        "provider": "antigravity-image-generator",
+        "license": "own",
+        "prompt": "Full-bleed 4:3 Bold Comic card illustration matching cards/retro.webp on warm ochre-gold #e3a94b to canary #ffe174 Ben-Day halftone background with cream #fff5cc starburst and white sticker contour: an unrolling spiral of perforated cream session-log tape with purely abstract colored horizontal dash bars curling into a riveted golden guardrail shield with an emerald five-point star, inspected by a brass magnifying lens with golden sparks. Thick ink-indigo #241f3a outlines, flat cel-shading. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS.",
+        "sha256": "c834753b268124793ce1d259b46a3a75c7c67cc6731f0d0e26179bbbce21f3b2",
+        "at": "2026-12-12T10:38:13.677226Z"
+      },
+      "derivedFrom": "characters/matt-calm.webp"
     }
   ]
 }
