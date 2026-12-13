@@ -11137,8 +11137,8 @@ async function boot() {
       }
     } else if (Number.isInteger(startLvl) && startLvl >= 1 && startLvl <= STAGE_SLOTS.length) {
       jumpToStage(startLvl - 1, initialSeed);
-    } else if (!hasSeedParam && resumeLastActiveMode()) {
-      // Resumed last active mode (Campaign, Free Run, or today's Daily Grill) seamlessly
+    } else if (!hasSeedParam && (query.get('mode') === 'campaign' ? resumeSavedCampaign() : resumeLastActiveMode())) {
+      // An explicit campaign link must never resume a side mode.
     } else {
       isolatedSession = false;
       activeSessionId = !hasSeedParam ? generateSessionId() : null;

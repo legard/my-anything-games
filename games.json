@@ -2,8 +2,8 @@
   {
     "id": "skill-grill",
     "title": "Skill Grill",
-    "subtitle": "Roast the idea before your agent burns out (mattpocock/skills)",
-    "description": "Comic roguelite built on mattpocock/skills: the 3-act Ship Week campaign, 5-day Free Run with Overtime, Daily Grill mode, and the 25-card Skill Codex.",
+    "subtitle": "Roast the idea before your agent burns out",
+    "description": "Play skill cards to get your project ready for Friday’s demo.",
     "genre": "Comic Roguelite",
     "tags": [
       "Ship Week · Free Run · Daily Grill",
@@ -12,20 +12,20 @@
     ],
     "quickLinks": [
       {
-        "label": "Start Ship Week (Act 1)",
-        "url": "./skill-grill/",
+        "label": "Ship Week",
+        "url": "./skill-grill/?mode=campaign",
         "primary": true
       },
       {
-        "label": "Free Run ⚡",
+        "label": "Free Run",
         "url": "./skill-grill/?mode=run"
       },
       {
-        "label": "Daily Grill 🔥",
+        "label": "Daily Grill",
         "url": "./skill-grill/?mode=daily"
       },
       {
-        "label": "Skill Codex 📖",
+        "label": "Skill Codex",
         "url": "./skill-grill/?codex=1"
       }
     ],
@@ -37,8 +37,8 @@
     "i18n": {
       "ru": {
         "title": "Скилл-Гриль",
-        "subtitle": "Прожарь идею раньше, чем сгорит агент (mattpocock/skills)",
-        "description": "Комикс-рогалик по mattpocock/skills: 3-актовая кампания «Неделя до прода», 5-дневный «Свободный забег» с Овертаймом, «Гриль дня» для Telegram и «Кодекс скиллов» (25 карточек).",
+        "subtitle": "Прожарь идею раньше, чем сгорит агент",
+        "description": "Разыгрывай карты скиллов и доведи проект до пятничного демо.",
         "genre": "Комикс-рогалик",
         "tags": [
           "Неделя до прода · Свободный забег · Гриль дня",
@@ -47,28 +47,28 @@
         ],
         "quickLinks": [
           {
-            "label": "Неделя до прода (Акт 1)",
-            "url": "./skill-grill/",
+            "label": "Неделя до прода",
+            "url": "./skill-grill/?mode=campaign",
             "primary": true
           },
           {
-            "label": "Свободный забег ⚡",
+            "label": "Свободный забег",
             "url": "./skill-grill/?mode=run"
           },
           {
-            "label": "Гриль дня 🔥",
+            "label": "Гриль дня",
             "url": "./skill-grill/?mode=daily"
           },
           {
-            "label": "Кодекс скиллов 📖",
+            "label": "Кодекс скиллов",
             "url": "./skill-grill/?codex=1"
           }
         ]
       },
       "en": {
         "title": "Skill Grill",
-        "subtitle": "Roast the idea before your agent burns out (mattpocock/skills)",
-        "description": "Comic roguelite built on mattpocock/skills: the 3-act Ship Week campaign, 5-day Free Run with Overtime, Daily Grill mode, and the 25-card Skill Codex.",
+        "subtitle": "Roast the idea before your agent burns out",
+        "description": "Play skill cards to get your project ready for Friday’s demo.",
         "genre": "Comic Roguelite",
         "tags": [
           "Ship Week · Free Run · Daily Grill",
@@ -77,20 +77,20 @@
         ],
         "quickLinks": [
           {
-            "label": "Start Ship Week (Act 1)",
-            "url": "./skill-grill/",
+            "label": "Ship Week",
+            "url": "./skill-grill/?mode=campaign",
             "primary": true
           },
           {
-            "label": "Free Run ⚡",
+            "label": "Free Run",
             "url": "./skill-grill/?mode=run"
           },
           {
-            "label": "Daily Grill 🔥",
+            "label": "Daily Grill",
             "url": "./skill-grill/?mode=daily"
           },
           {
-            "label": "Skill Codex 📖",
+            "label": "Skill Codex",
             "url": "./skill-grill/?codex=1"
           }
         ]

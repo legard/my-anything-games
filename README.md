@@ -10,7 +10,7 @@ Static HTML5 game collection published on GitHub Pages with live `RU / EN` langu
 ### Games
 
 #### Skill Grill (`skill-grill`)
-- **Play (Ship Week):** https://legard.github.io/my-anything-games/skill-grill/?lang=en
+- **Play (Ship Week):** https://legard.github.io/my-anything-games/skill-grill/?mode=campaign&lang=en
 - **Free Run:** https://legard.github.io/my-anything-games/skill-grill/?mode=run&lang=en
 - **Daily Grill:** https://legard.github.io/my-anything-games/skill-grill/?mode=daily&lang=en
 - **Skill Codex:** https://legard.github.io/my-anything-games/skill-grill/?codex=1&lang=en
@@ -39,7 +39,7 @@ Static HTML5 game collection published on GitHub Pages with live `RU / EN` langu
 ### Игры
 
 #### Скилл-Гриль (`skill-grill`)
-- **Играть («Неделя до прода»):** https://legard.github.io/my-anything-games/skill-grill/?lang=ru
+- **Играть («Неделя до прода»):** https://legard.github.io/my-anything-games/skill-grill/?mode=campaign&lang=ru
 - **Свободный забег:** https://legard.github.io/my-anything-games/skill-grill/?mode=run&lang=ru
 - **Гриль дня:** https://legard.github.io/my-anything-games/skill-grill/?mode=daily&lang=ru
 - **Кодекс скиллов:** https://legard.github.io/my-anything-games/skill-grill/?codex=1&lang=ru
