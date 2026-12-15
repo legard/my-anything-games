@@ -106,6 +106,8 @@
     h2 span { color:var(--wine) }
     .sub { max-width:19em; font-size:2.18cqw; line-height:1.16; font-weight:700; letter-spacing:-.02em; text-wrap:balance }
     .desc { max-width:22.3em; margin-top:1cqw; font-size:max(16px,1.6cqw); line-height:1.38; color:#4c4356; text-wrap:pretty }
+    .about { font-size:14px; line-height:1.35; max-width:32em }
+    .about p { margin-top:8px }
     .actions {
       display:grid; grid-template-columns:1.25fr 1fr;
       gap:1.35cqw; max-width:40cqw; margin-top:2.8cqw;
@@ -257,7 +259,7 @@
         },
       };
 
-      const FALLBACK = [{"id":"skill-grill","title":"Skill Grill","subtitle":"Roast the idea before your agent burns out","description":"Play skill cards to get your project ready for Friday’s demo.","genre":"Comic Roguelite","tags":["Ship Week · Free Run · Daily Grill","25-card Skill Codex","mattpocock/skills"],"quickLinks":[{"label":"Ship Week","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Free Run","url":"./skill-grill/?mode=run"},{"label":"Daily Grill","url":"./skill-grill/?mode=daily"},{"label":"Skill Codex","url":"./skill-grill/?codex=1"}],"url":"./skill-grill/","source":{"label":"mattpocock/skills","url":"https://github.com/mattpocock/skills"},"i18n":{"ru":{"title":"Скилл-Гриль","subtitle":"Прожарь идею раньше, чем сгорит агент","description":"Разыгрывай карты скиллов и доведи проект до пятничного демо.","genre":"Комикс-рогалик","tags":["Неделя до прода · Свободный забег · Гриль дня","Кодекс скиллов (25)","mattpocock/skills"],"quickLinks":[{"label":"Неделя до прода","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Свободный забег","url":"./skill-grill/?mode=run"},{"label":"Гриль дня","url":"./skill-grill/?mode=daily"},{"label":"Кодекс скиллов","url":"./skill-grill/?codex=1"}]},"en":{"title":"Skill Grill","subtitle":"Roast the idea before your agent burns out","description":"Play skill cards to get your project ready for Friday’s demo.","genre":"Comic Roguelite","tags":["Ship Week · Free Run · Daily Grill","25-card Skill Codex","mattpocock/skills"],"quickLinks":[{"label":"Ship Week","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Free Run","url":"./skill-grill/?mode=run"},{"label":"Daily Grill","url":"./skill-grill/?mode=daily"},{"label":"Skill Codex","url":"./skill-grill/?codex=1"}]}}}];
+      const FALLBACK = [{"id":"skill-grill","title":"Skill Grill","subtitle":"Build with AI. Five days to ship.","description":"Ship two-click checkout by Friday. Bot forgets details, the team is rushing you and every move costs time. Can you get it live?","genre":"Card strategy","tags":["Ship Week · Free Run · Daily Grill","25-card Skill Codex","mattpocock/skills"],"quickLinks":[{"label":"Ship Week","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Free Run","url":"./skill-grill/?mode=run"},{"label":"Daily Grill","url":"./skill-grill/?mode=daily"},{"label":"Skill Codex","url":"./skill-grill/?codex=1"}],"url":"./skill-grill/","source":{"label":"mattpocock/skills","url":"https://github.com/mattpocock/skills"},"i18n":{"ru":{"title":"Скилл-Гриль","subtitle":"Разработка с ИИ. До релиза пять дней.","description":"До пятницы нужно запустить оплату в два клика. Бот забывает детали, коллеги торопят, а каждый ход стоит времени. Сможешь довести проект до релиза?","genre":"Карточная стратегия","tags":["Неделя до прода · Свободный забег · Гриль дня","Кодекс скиллов (25)","mattpocock/skills"],"quickLinks":[{"label":"Неделя до прода","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Свободный забег","url":"./skill-grill/?mode=run"},{"label":"Гриль дня","url":"./skill-grill/?mode=daily"},{"label":"Кодекс скиллов","url":"./skill-grill/?codex=1"}]},"en":{"title":"Skill Grill","subtitle":"Build with AI. Five days to ship.","description":"Ship two-click checkout by Friday. Bot forgets details, the team is rushing you and every move costs time. Can you get it live?","genre":"Card strategy","tags":["Ship Week · Free Run · Daily Grill","25-card Skill Codex","mattpocock/skills"],"quickLinks":[{"label":"Ship Week","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Free Run","url":"./skill-grill/?mode=run"},{"label":"Daily Grill","url":"./skill-grill/?mode=daily"},{"label":"Skill Codex","url":"./skill-grill/?codex=1"}]}}}];
 
       function normalizeLocale(code) {
         if (typeof code !== 'string') return null;
@@ -453,6 +455,19 @@
             actions.append(a);
           }
           copy.append(actions);
+          if (isGrill) {
+            const about = element('div', 'about');
+            for (const line of activeLocale === 'ru' ? [
+              '10 этапов · Прогресс сохраняется в браузере. Опыт работы с ИИ не нужен.',
+              'Учись уточнять требования, сохранять решения в файлах и освобождать память Бота.',
+              'В забеге выбирай свой путь на пять дней. В Гриле дня у всех одна задача с особым условием.',
+            ] : [
+              '10 stages · Progress saved in this browser. No AI experience needed.',
+              'Learn to clarify requirements, save decisions to files and free up Bot’s memory.',
+              'Choose a five-day route in Free Run. Daily Grill gives everyone the same challenge with a twist.',
+            ]) about.append(element('p', '', line));
+            copy.append(about);
+          }
           card.append(copy);
           root.append(card);
 

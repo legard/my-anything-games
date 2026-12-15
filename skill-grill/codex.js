@@ -339,7 +339,8 @@ const NOTICE_TO_PATTERN = {
   needSpecFirst: 'spec_tickets',
   needTicketsFirst: 'spec_tickets',
   needSpecAndTickets: 'spec_tickets',
-  specUnneeded: 'spec_tickets',
+  specUnneeded: 'repeat_plan',
+  ticketsRepeated: 'repeat_plan',
   useImplementForSingle: 'spec_tickets',
   triageOwnTickets: 'triage_scope',
   needTriage: 'triage_scope',
@@ -366,6 +367,7 @@ const PATTERN_PICKS = {
   diagnose_cycle: ['diagnose', 'retro'],
   jargon_clarify: ['wait-what', 'grill'],
   research_api: ['research', 'grill'],
+  repeat_plan: ['clear', 'implement'],
   spec_tickets: ['to-spec', 'to-tickets'],
   triage_scope: ['triage', 'implement-spec'],
   human_blockers: ['wizard', 'questionnaire'],
@@ -498,7 +500,7 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE, policy = null)
   }
   const l2SkillCounts = {};
   for (const entry of directHintEntries) {
-    addScore(actionToPattern(entry.action), 1);
+    if (!mistakes.length) addScore(actionToPattern(entry.action), 1);
     const cid = normalizeActionToCodexId(entry.action);
     if (cid) l2SkillCounts[cid] = (l2SkillCounts[cid] || 0) + 1;
   }
@@ -604,9 +606,12 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE, policy = null)
 export function toBareAgentPrompt(promptExample) {
   const trimmed = typeof promptExample === 'string' ? promptExample.trim() : '';
   if (!trimmed) return '';
-  const stripped = trimmed.replace(/^\/[a-z0-9-]+(?:\s+[^—–:\n]+?)?\s*(?:—|–|:)\s*/i, '');
-  if (!stripped) return trimmed;
-  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+  // Remove the command for plain chat, but keep its arguments (e.g. a ticket ID).
+  const match = trimmed.match(/^\/[a-z0-9-]+(?:[ \t]+([^—–:\n]+?))?\s*[—–:]\s*(.+)$/is);
+  if (!match) return trimmed;
+  const [, args, body] = match;
+  const sentence = body.charAt(0).toUpperCase() + body.slice(1);
+  return args?.trim() ? `${args.trim()} — ${sentence}` : sentence;
 }
 
 export function formatPromptWithTask(promptExample, taskText = '', locale = DEFAULT_LOCALE) {
@@ -765,6 +770,7 @@ export function predictActionContextPreview(rulesApi, S, actId, locale = DEFAULT
         removedIds: cp.removedIds,
         removedAll: cp.removedAll,
         unsavedWorkingBlocks: cp.unsavedWorkingBlocks,
+        preservedFiles: cp.preservedFiles || [],
         unchanged: curK === 0 && cp.removedIds.length === 0,
       };
     }

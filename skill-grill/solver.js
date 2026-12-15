@@ -599,8 +599,11 @@ export function chooseOptimalAction(O, legal, opts = {}) {
     const impK = costK('implement');
     const fanK = costK('implement-spec');
     const remTickets = O.ticketsRemaining ?? 2;
+    const deadline = O.buildDeadline;
+    if (deadline?.fanoutOnly && has(legalIds, deadline.fanFirst) && !d4Force && mode === 'optimal') return deadline.fanFirst;
     const needSerialH = remTickets * impH + Math.max(0, remTickets - 1) * clearH;
-    const needSerialWithInitClear = needSerialH + ((contextK + impK > smartMax || O.windowCompacted || O.implementDirtyInWindow) ? clearH : 0);
+    const needSerialWithInitClear = (deadline?.serial ?? needSerialH)
+      + ((!deadline?.needsClear && (contextK + impK > smartMax || O.windowCompacted || O.implementDirtyInWindow)) ? clearH : 0);
 
     const canFan = has(legalIds, 'implement-spec') && (
       remTickets >= 2

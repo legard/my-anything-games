@@ -14,7 +14,7 @@ Static HTML5 game collection published on GitHub Pages with live `RU / EN` langu
 - **Free Run:** https://legard.github.io/my-anything-games/skill-grill/?mode=run&lang=en
 - **Daily Grill:** https://legard.github.io/my-anything-games/skill-grill/?mode=daily&lang=en
 - **Skill Codex:** https://legard.github.io/my-anything-games/skill-grill/?codex=1&lang=en
-- **About:** Comic roguelite built on Matt Pocock's AI engineering workflow ([mattpocock/skills](https://github.com/mattpocock/skills)) featuring the 3-act **Ship Week** campaign, 5-day **Free Run** with **Overtime**, **Daily Grill**, and the 25-card **Skill Codex**. The legacy `/smart-zone-sprint/` path redirects automatically to `/skill-grill/` while preserving query parameters and URL hashes.
+- **About:** Card strategy game about AI-assisted development based on Matt Pocock's AI engineering workflow ([mattpocock/skills](https://github.com/mattpocock/skills)) featuring the 3-act **Ship Week** campaign, 5-day **Free Run** with **Overtime**, **Daily Grill**, and the 25-card **Skill Codex**. The legacy `/smart-zone-sprint/` path redirects automatically to `/skill-grill/` while preserving query parameters and URL hashes.
 
 ### Adding a New Game
 
@@ -43,7 +43,7 @@ Static HTML5 game collection published on GitHub Pages with live `RU / EN` langu
 - **Свободный забег:** https://legard.github.io/my-anything-games/skill-grill/?mode=run&lang=ru
 - **Гриль дня:** https://legard.github.io/my-anything-games/skill-grill/?mode=daily&lang=ru
 - **Кодекс скиллов:** https://legard.github.io/my-anything-games/skill-grill/?codex=1&lang=ru
-- **О чём:** комикс-рогалик по инженерному процессу и скиллам Мэтта Покока ([mattpocock/skills](https://github.com/mattpocock/skills)): 3-актовая кампания **«Неделя до прода»**, 5-дневный **«Свободный забег»** с **Овертаймом**, **«Гриль дня»** и **«Кодекс скиллов»** (25 карточек). Старый путь `/smart-zone-sprint/` автоматически перенаправляет на `/skill-grill/` с сохранением параметров URL и якоря.
+- **О чём:** карточная стратегия про разработку с ИИ по инженерному процессу и скиллам Мэтта Покока ([mattpocock/skills](https://github.com/mattpocock/skills)): 3-актовая кампания **«Неделя до прода»**, 5-дневный **«Свободный забег»** с **Овертаймом**, **«Гриль дня»** и **«Кодекс скиллов»** (25 карточек). Старый путь `/smart-zone-sprint/` автоматически перенаправляет на `/skill-grill/` с сохранением параметров URL и якоря.
 
 ### Как добавить новую игру
 

@@ -2569,13 +2569,38 @@ export class SoundEngine {
     }
     this._commitElapsedTransition();
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (now - (this._lastRecipeTime.get(kind) || 0) < 30) return;
+    if (now - (this._lastRecipeTime.get(kind) || 0) < (kind === 'paper' ? 180 : 30)) return;
     this._lastRecipeTime.set(kind, now);
     this.lastCueKind = kind;
     this._recentCues.push({ kind, at: now });
     if (this._recentCues.length > 32) this._recentCues.shift();
 
     switch (kind) {
+      case 'paper':
+        this._whoosh(0, .065, 3300, 930, .26);
+        this._sfxTone(330, .008, .04, 'triangle', .092, 165);
+        break;
+      case 'deal':
+        for (let i = 0; i < 3; i++) this._whoosh(i * .038, .075, 1800 + 400 * i, 650, .11);
+        break;
+      case 'seal':
+        this._whoosh(0, .065, 1050, 340, .225);
+        this._sfxTone(215, 0, .095, 'triangle', .17, 81);
+        this._sfxTone(520, .045, .05, 'triangle', .075, 340);
+        break;
+      case 'desk_tick':
+        this._sfxTone(1340, 0, .035, 'triangle', .036, 920);
+        this._sfxTone(960, .28, .05, 'triangle', .029, 640);
+        break;
+      case 'desk_cup':
+        this._sfxTone(1318, 0, .19, 'sine', .043);
+        this._sfxTone(2031, .01, .11, 'sine', .017);
+        this._sfxTone(196, 0, .07, 'triangle', .044, 102);
+        break;
+      case 'desk_night':
+        this._sfxTone(659.25, 0, .32, 'sine', .025);
+        this._sfxTone(987.77, .145, .35, 'sine', .016);
+        break;
       case 'setup':
         this._microDuck();
         this._sfxTone(330, 0, 0.09, 'square', 0.08, 440);
@@ -2605,11 +2630,15 @@ export class SoundEngine {
         this._microDuck();
         this._whoosh(0, 0.22, 2400, 320, 0.17);
         this._sfxTone(880, 0.09, 0.14, 'sine', 0.11, 520);
+        [660, 494, 330].forEach((f, i) =>
+          this._sfxTone(f, .15 + i * .075, .08, 'sine', .053 - i * .01, f * 1.55));
         break;
       case 'compact':
         this._microDuck();
         this._sfxTone(620, 0, 0.12, 'sawtooth', 0.07, 260);
         this._sfxTone(420, 0.09, 0.1, 'triangle', 0.12, 540);
+        this._whoosh(.25, .06, 2000, 450, .14);
+        this._sfxTone(185, .26, .085, 'triangle', .095, 78);
         break;
       case 'subagent':
         this._microDuck();
@@ -2623,6 +2652,7 @@ export class SoundEngine {
         break;
       case 'shift_night':
         this._microDuck(0.24);
+        this._whoosh(0, .044, 3000, 600, .14);
         this._sfxTone(440, 0, 0.1, 'sine', 0.1, 587);
         this._sfxTone(659, 0.08, 0.16, 'triangle', 0.11, 880);
         break;
@@ -2634,6 +2664,7 @@ export class SoundEngine {
       case 'tornado':
         this._duck(0.65);
         this._whoosh(0, 0.32, 320, 2200, 0.22);
+        this._sfxTone(119, .09, .74, 'sine', .067, 58);
         this._sfxTone(196, 0, 0.18, 'sawtooth', 0.12, 92, 'stinger', false);
         this._sfxTone(146, 0.14, 0.24, 'sawtooth', 0.11, 78, 'stinger', false);
         break;
@@ -2646,7 +2677,7 @@ export class SoundEngine {
         this._duck(0.75);
         this._whoosh(0, 0.18, 700, 2400, 0.14);
         [392, 523.25, 659.25, 783.99].forEach((f, i) =>
-          this._sfxTone(f, 0.05 + i * 0.075, 0.2, i === 3 ? 'square' : 'triangle', i === 3 ? 0.085 : 0.14, null, 'stinger', false));
+          this._sfxTone(f, 0.05 + i * 0.105, 0.2, i === 3 ? 'square' : 'triangle', i === 3 ? 0.085 : 0.14, null, 'stinger', false));
         break;
       case 'retro': {
         this._duck(0.7);

@@ -790,7 +790,7 @@ export const SCENARIO_POOL = [
     title: 'Выдвижная корзина и логика скидок',
     speaker: 'lena',
     emotion: 'skeptic',
-    missionText: 'Неясно, как поведёт себя выдвижная корзина при смене купона, а Стек у Зоны риска. Пощупай в макете!',
+    missionText: 'Основная ветка занята. Проверь смену купона в отдельной ветке и верни правило в проект.',
     bark: 'Надо пощупать живой макет!',
     stackBlocks: [
       { kind: 'logs', label: 'Заметки созвона по UI', tokensK: 48, noise: true, jargon: false },

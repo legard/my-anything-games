@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Skill Grill</title>
+  <link rel="preload" as="image" href="assets/cutscenes/strip_act1_open-p1.webp">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style-pack/entry.css" data-ga-style>
   <link rel="stylesheet" href="scene.css">
@@ -13,6 +14,7 @@
     <div class="shift-lamp-beam" aria-hidden="true"></div>
     <canvas id="world-canvas" hidden aria-hidden="true"></canvas>
 
+    <button id="skip-cards" type="button" data-i18n="skipCards">Jump to cards</button>
     <div class="app-shell">
       <div id="mobile-sticky-bar" class="mobile-sticky-bar" hidden aria-live="polite"></div>
       <div id="duel-challenge-banner" class="duel-challenge-banner" hidden aria-live="polite"></div>
@@ -75,6 +77,7 @@
               <span class="ruler-mark m0">0k</span>
             </div>
             <div class="flask-tube" id="flask-tube">
+              <div class="flask-bubbles" aria-hidden="true"></div>
               <div class="compact-jaw is-top" id="compact-jaw-top" aria-hidden="true"></div>
               <div class="compact-jaw is-bot" id="compact-jaw-bot" aria-hidden="true"></div>
               <div class="flask-laser l145" aria-hidden="true"></div>
@@ -93,11 +96,20 @@
               <div class="flask-ghost" id="flask-ghost" hidden aria-hidden="true"></div>
             </div>
           </div>
+          <div class="stack-clear-preview" id="stack-clear-preview" hidden>
+            <strong id="stack-clear-title"></strong>
+            <span id="stack-clear-detail"></span>
+          </div>
           <button type="button" class="mobile-clear-select" id="mobile-clear-select" hidden data-i18n-aria="mobileClearSelectAria" aria-label="Select /clear in confirm dock">/clear</button>
           <div class="stack-fx" id="stack-fx" aria-hidden="true"></div>
         </article>
 
-        <button type="button" class="phase-tree-trigger info-disclosure-btn" id="phase-tree-trigger" hidden aria-expanded="false" aria-controls="card-info" data-i18n="phaseTreeTriggerBtn" data-i18n-aria="phaseTreeTriggerAria">5-step phase boundary tree ⓘ</button>
+        <button type="button" class="phase-tree-trigger info-disclosure-btn" id="phase-tree-trigger" hidden aria-expanded="false" aria-controls="card-info" data-i18n-aria="phaseTreeTriggerAria">
+          <img src="assets/boundaries/continue.webp" alt="" width="36" height="30">
+          <span class="memory-question" data-i18n="phaseTreeTriggerBtn">How do I manage Bot's memory?</span>
+          <span class="memory-short" data-i18n="memoryShort">Memory</span>
+          <span aria-hidden="true">ⓘ</span>
+        </button>
 
         <div class="phase-tray" id="phase-tray">
           <div class="mobile-sheet-grabber phase-sheet-grabber" aria-hidden="true"></div>
@@ -111,6 +123,7 @@
       </aside>
 
       <div id="desk-world" class="desk-world">
+      <div class="desk-content">
       <header id="mast" data-ga-hud="critical">
         <div class="brand-cluster">
           <button type="button" class="ga-button issue-tag" id="stage-badge" data-i18n-title="stageBadgeTitle" title="Open Ship Week campaign">STAGE 1/10 ▾</button>
@@ -152,8 +165,11 @@
               <button type="button" class="mission-caprice-pill info-disclosure-btn" id="mission-caprice-pill" hidden aria-expanded="false" aria-controls="card-info"></button>
               <button type="button" class="mission-noisy-spec-pill info-disclosure-btn" id="mission-noisy-spec-pill" hidden aria-expanded="false" aria-controls="card-info"></button>
             </div>
-            <h2 class="mission-title" id="mission-title"></h2>
-            <p class="mission-text" id="mission-text"></p>
+            <div class="mission-brief">
+              <h2 class="mission-title" id="mission-title"></h2>
+              <p class="mission-text" id="mission-text"></p>
+              <button type="button" id="mission-details" class="info-disclosure-btn" aria-labelledby="mission-title" aria-controls="card-info" aria-expanded="false">ⓘ</button>
+            </div>
             <div class="retro-header-actions" id="retro-header-actions" hidden>
               <button type="button" class="ga-button tab-btn retro-debrief-btn" id="retro-debrief-btn"></button>
             </div>
@@ -285,7 +301,7 @@
           <div class="space-header shelf-space-header">
             <div class="space-heading">
               <h2 id="shelf-heading" data-i18n="shelfTitle">Repo Files</h2>
-              <span class="space-sub" id="shelf-sub" data-i18n="shelfSubtitle">Persistent files — survive /clear · click a file to preview</span>
+              <span class="space-sub" id="shelf-sub" data-i18n="shelfSubtitle">Saved after /clear · select to preview</span>
             </div>
             <div class="shelf-badges">
               <button type="button" class="prep-pill info-disclosure-btn" id="shelf-prep-badge" hidden aria-expanded="false" aria-controls="card-info"></button>
@@ -306,14 +322,6 @@
           </div>
         </article>
       </section>
-
-      <div id="inspector-anchor" class="inspector-anchor">
-        <div id="inspector-rest" class="inspector-rest">
-          <span class="tray-hint" id="deck-hint" data-i18n="deckHintMouse">Hover a card or Phase Boundary for Stack forecast · Click a Repo File to preview</span>
-          <span class="insp-rest-keys" id="insp-rest-keys" aria-hidden="true">1–5 · C · Esc</span>
-        </div>
-        <div id="card-info" class="card-info" role="tooltip" aria-live="polite" aria-atomic="true" hidden></div>
-      </div>
 
       <section id="objects" class="hand-tray" data-i18n-aria="objectsAria" aria-label="Skills and phase boundaries">
         <div class="tray-head">
@@ -346,10 +354,19 @@
         <div id="retro-skip-bar" class="retro-skip-bar" hidden></div>
       </section>
       </div>
+
+      <div id="inspector-anchor" class="inspector-anchor">
+        <div id="inspector-rest" class="inspector-rest">
+          <span class="tray-hint" id="deck-hint" data-i18n="deckHintMouse">Hover over a card for a preview. Click to play.</span>
+          <span class="insp-rest-keys" id="insp-rest-keys" aria-hidden="true">1–5 · C · Esc</span>
+        </div>
+        <div id="card-info" class="card-info" role="tooltip" aria-live="polite" aria-atomic="true" hidden></div>
+      </div>
+      </div>
     </div>
 
     <div id="mobile-confirm-dock" class="mobile-confirm-dock" hidden aria-live="polite">
-      <div class="mcd-idle" id="mcd-idle" data-i18n="mobileConfirmIdle">Tap a card to preview Stack forecast and play</div>
+      <div class="mcd-idle" id="mcd-idle" data-i18n="mobileConfirmIdle">Tap a card for a preview. Tap Play to make your move.</div>
       <div class="mcd-active" id="mcd-active" hidden>
         <div class="mcd-top">
           <span class="mcd-cmd" id="mcd-cmd"></span>
@@ -509,14 +526,19 @@
       </div>
       <div class="end-body-scroll" id="end-body-scroll">
         <div class="end-col-lead">
-          <div id="tomorrow-plan-box" class="tomorrow-plan-box" hidden></div>
+          <details id="plan-fold" open>
+            <summary data-i18n="planToggle">Tomorrow's plan</summary>
+            <div id="tomorrow-plan-box" class="tomorrow-plan-box" hidden></div>
+          </details>
           <div id="boss-cert-box" class="boss-cert-box" hidden></div>
         </div>
         <div class="end-col-stats">
           <p data-ga-cause id="end-cause"></p>
           <div id="end-duel-verdict" class="end-duel-verdict" hidden></div>
           <ul class="end-facts" id="end-facts" hidden></ul>
+          <button type="button" class="ga-button desk-open" id="end-desk" aria-haspopup="dialog" data-i18n="deskTitle" hidden>My desk</button>
           <div id="end-trophies-box" class="end-trophies-box" hidden></div>
+          <div id="next-modes" hidden></div>
           <div id="end-team-fates" class="end-team-fates" hidden></div>
           <div id="tally" class="end-tally"></div>
           <div id="end-viral-bar" class="end-viral-bar" hidden>
@@ -567,6 +589,7 @@
 
       <div class="menu-primary-row">
         <button type="button" class="ga-button menu-resume-btn" data-primary id="resume" data-i18n="resume">Resume</button>
+        <button type="button" class="ga-button desk-open" id="menu-desk" aria-haspopup="dialog" data-i18n="deskTitle" hidden>My desk</button>
       </div>
 
       <div class="menu-sections-grid">
@@ -578,6 +601,9 @@
         <button type="button" class="ga-button menu-section-btn" id="menu-comics" data-i18n="menuComicsBtn">Campaign Comic Strips</button>
       </div>
 
+      <button class="ga-button tab-btn" type="button" id="retry-deadline" hidden></button>
+      <button class="ga-button tab-btn" type="button" id="copy-diagnostics" data-i18n="diagnosticCopy">Copy game details</button>
+      <output id="diagnostic-result"></output>
       <div class="menu-settings-block">
         <div class="menu-settings-row audio-row">
           <button type="button" class="ga-button tab-btn" id="sound">SFX: ON</button>
@@ -648,18 +674,28 @@
         </div>
       </div>
       <div class="codex-toolbar">
-        <div class="codex-tabs" id="codex-tabs" role="tablist"></div>
+        <div class="codex-tabs" id="codex-tabs" role="tablist" data-i18n-aria="codexCategoriesAria"></div>
+      </div>
+      <div class="codex-filters">
+        <input type="search" id="codex-search" data-i18n-aria="codexSearch" autocomplete="off" aria-controls="codex-grid">
+        <span id="codex-count" role="status"></span>
         <label class="codex-show-all" for="codex-show-all">
           <input type="checkbox" id="codex-show-all">
           <span data-i18n="codexShowAll">Show all 25</span>
         </label>
       </div>
-      <p class="codex-model-note">💡 <span data-i18n="codexModelInvokedNote">Auto-Invoked (model-invoked) — the agent triggers these automatically in real work; playable cards are clicked by you in-game.</span></p>
-      <p class="codex-mode-footnote" id="codex-mode-footnote" hidden></p>
       <div class="codex-scroll" id="codex-scroll">
+        <div id="book-tools" class="book-actions"></div>
+        <div id="book-page"></div>
+        <details class="codex-legend">
+          <summary data-i18n="codexLegend">How to read the cards</summary>
+          <p class="codex-model-note" data-i18n="codexModelInvokedNote">Auto-Invoked skills run automatically at work. In the game you play those cards yourself. Cascade Steps run within a move.</p>
+          <p class="codex-mode-footnote" id="codex-mode-footnote" hidden></p>
+        </details>
         <div class="codex-grid" id="codex-grid" role="tabpanel"></div>
       </div>
       <div class="codex-footer">
+        <button type="button" class="ga-button" id="codex-guide-btn" data-i18n="guideBtn">Rules ?</button>
         <button type="button" class="ga-button" data-primary id="codex-done-btn" data-i18n="codexDoneBtn">Back to game</button>
       </div>
     </section>
@@ -685,12 +721,16 @@
         <button type="button" class="ga-button tab-btn" id="comics-close" data-i18n="closeBtn">Close</button>
       </div>
       <p class="levels-sub" data-i18n="comicsModalSub">Unlocked Ship Week comic strips. On your first playthrough, they open automatically.</p>
+      <button type="button" class="book-link lesson-open" data-book="gallery"><span class="lesson-icon" aria-hidden="true"></span><span data-i18n="lessonGallery">Skill comics</span></button>
       <div id="comics-list" class="comics-list"></div>
     </section>
 
     <!-- Debrief Modal -->
     <section id="debrief-modal" class="ga-menu modal-card debrief-modal" hidden role="dialog" aria-modal="true" aria-labelledby="debrief-title">
-      <h2 id="debrief-title">Stage Debrief</h2>
+      <div class="debrief-heading">
+        <h2 id="debrief-title">Stage Debrief</h2>
+        <button type="button" class="ga-button desk-open" id="result-desk" aria-haspopup="dialog" data-i18n="deskTitle" hidden>My desk</button>
+      </div>
       <div id="debrief-body" class="debrief"></div>
       <button type="button" class="ga-button" data-primary id="debrief-close" data-i18n="debriefCloseBtn">Next: pick a /retro guardrail</button>
     </section>
@@ -752,67 +792,85 @@
 
       <div id="panel-rules" class="guide-body" tabindex="0">
         <div id="guide-panel-quick" class="guide-panel-quick" role="tabpanel" aria-labelledby="guide-tab-quick">
-          <div class="guide-routes-strip">
-            <p class="guide-quick-goal" data-i18n-html="guideQuickGoal"><b>Ship Week goal:</b> clear 10 stages (Mon–Fri) before <b>Hours to Ship</b> hit 0 and keep <b>Repo Health</b> above 0%.</p>
-            <div class="guide-routes-grid" id="guide-routes-grid">
-              <div class="guide-route-card" data-route="bug">
-                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteBugName">Bug</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
-                <div class="guide-route-path" data-i18n-html="guideRouteBugPath"><code>/diagnosing-bugs</code> (1 window, no <code>/clear</code>)</div>
-              </div>
-              <div class="guide-route-card" data-route="off_repo">
-                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteOffRepoName">Off-Repo Task</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
-                <div class="guide-route-path" data-i18n-html="guideRouteOffRepoPath">Prep → <code>/grill-me</code> (no code or PR)</div>
-              </div>
-              <div class="guide-route-card" data-route="single">
-                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteSingleName">1 Ticket</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
-                <div class="guide-route-path" data-i18n-html="guideRouteSinglePath">Prep → <code>/grill-with-docs</code> → <code>/implement</code></div>
-              </div>
-              <div class="guide-route-card" data-route="multi">
-                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteMultiName">Multi-Ticket</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
-                <div class="guide-route-path" data-i18n-html="guideRouteMultiPath"><code>/grill-with-docs</code> → <code>/to-spec</code> → <code>/to-tickets</code> → <code>/implement</code> (+<code>/clear</code>) or <code>/implement-spec</code></div>
-              </div>
-              <div class="guide-route-card" data-route="epic">
-                <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteEpicName">Epic</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
-                <div class="guide-route-path" data-i18n-html="guideRouteEpicPath"><code>/wayfinder</code> (1 branch per <code>/clear</code>) → <code>/implement</code> or <code>/to-spec</code></div>
-              </div>
+          <p class="guide-quick-goal" data-i18n-html="guideQuickGoal"><b>Run goal</b> Finish each stage on time and keep Repo Health above 0%.</p>
+          <div class="guide-playbook">
+            <div class="guide-routes-strip">
+              <div id="book-route"></div>
+              <details id="book-routes">
+                <summary data-i18n="guideOtherRoutes">Other paths</summary>
+                <div class="guide-routes-grid" id="guide-routes-grid">
+                  <div class="guide-route-card" data-route="bug">
+                    <img src="assets/cards/diagnose.webp" width="72" height="54" alt="">
+                    <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteBugName">Bug</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                    <div class="guide-route-path" data-i18n-html="guideRouteBugPath">Run <code>/diagnosing-bugs</code> in one window without <code>/clear</code>.</div>
+                  </div>
+                  <div class="guide-route-card" data-route="off_repo">
+                    <img src="assets/cards/grill-me.webp" width="72" height="54" alt="">
+                    <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteOffRepoName">Off-Repo Task</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                    <div class="guide-route-path" data-i18n-html="guideRouteOffRepoPath">Gather the facts → <code>/grill-me</code>. No code or PR needed.</div>
+                  </div>
+                  <div class="guide-route-card" data-route="single">
+                    <img src="assets/cards/implement.webp" width="72" height="54" alt="">
+                    <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteSingleName">1 Ticket</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                    <div class="guide-route-path" data-i18n-html="guideRouteSinglePath">Clarify scope with <code>/grill-with-docs</code> → build with <code>/implement</code>.</div>
+                  </div>
+                  <div class="guide-route-card" data-route="multi">
+                    <img src="assets/cards/to-tickets.webp" width="72" height="54" alt="">
+                    <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteMultiName">Multi-Ticket</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                    <div class="guide-route-path" data-i18n-html="guideRouteMultiPath"><code>/grill-with-docs</code> → <code>/to-spec</code> → <code>/to-tickets</code>.<br>Use <code>/implement</code> with <code>/clear</code> between tickets or run <code>/implement-spec</code> for all at once.</div>
+                  </div>
+                  <div class="guide-route-card" data-route="epic">
+                    <img src="assets/cards/wayfinder.webp" width="72" height="54" alt="">
+                    <div class="guide-route-head"><span class="guide-route-name" data-i18n="guideRouteEpicName">Epic</span><span class="guide-route-now" hidden data-i18n="guideRouteNow">Now</span></div>
+                    <div class="guide-route-path" data-i18n-html="guideRouteEpicPath">Map the epic with <code>/wayfinder</code>. Use <code>/clear</code> between branches. Finish with <code>/implement</code> or <code>/to-spec</code>.</div>
+                  </div>
+                </div>
+              </details>
             </div>
-          </div>
-
-          <div class="guide-grid guide-quick-grid">
-            <div class="guide-col">
-              <h3 data-i18n="guideRulesH1">Two Spaces and Two Shifts</h3>
-              <ul>
-                <li data-i18n-html="guideRulesS1Li1"><b>Bot's Context Stack (Session):</b> live chat blocks measured in tokens. Anything not saved to Repo Files is wiped on <code>/clear</code>.</li>
-                <li data-i18n-html="guideRulesS1Li2"><b>Repo Files:</b> persistent files (<code>docs/agents</code>, <code>GLOSSARY.md</code>, <code>SPEC.md</code>, <code>TICKETS</code>, <code>prototype/</code>, <code>research.md</code>, <code>wayfinder:map</code>, <code>/retro</code> guardrails) — survive <code>/clear</code>.</li>
-                <li data-i18n-html="guideRulesS1Li3"><b>Day Shift → Night Shift:</b> clarify scope and write the plan to Repo Files by day; in Night Shift the plan is ready and it's time to run the build (<code>/implement</code> or <code>/implement-spec</code>).</li>
-              </ul>
-              <h3 data-i18n="guideQuickHelpH">Help &amp; Reading the Table</h3>
-              <ul>
-                <li data-i18n-html="guideQuickHelp1"><b><code>ⓘ</code> badges &amp; Codex:</b> tap any <code>ⓘ</code> pill for inline rules. <b>Rules ?</b> explains table mechanics; <b>Skill Codex</b> holds real-world <code>/skill</code> prompts.</li>
-                <li data-i18n-html="guideQuickHelp2"><b>Card in hand ≠ required move:</b> read the stage mission and symptoms first — not every dealt card belongs in this stage.</li>
-                <li data-i18n-html="guideQuickHelp3"><b>Auto-Invoked vs Cascade:</b> <code>Auto-Invoked</code> cards trigger on their own in real tools, but you click them manually in-game; <code>▸ /…</code> Cascade Steps run automatically.</li>
-                <li data-i18n-html="guideQuickHelp4"><b>Rank &amp; Ask Matt (P):</b> Rank (<code>S/A/B/C</code>) grades cleanliness across the run without blocking victory. 1st click on <b>Ask Matt</b> = free cue; 2nd = reveal card (caps run rank at <code>A</code>, even after Retry).</li>
-              </ul>
-            </div>
-            <div class="guide-col">
-              <h3 data-i18n="guideRulesH2">Three Resources and Smooth Degradation</h3>
-              <ul>
-                <li data-i18n-html="guideRulesS2Li1"><b>Smart Zone (0–100k tokens; 80k with Daily's “Narrow Smart Zone: 80k” modifier, down to 50k in Overtime, and −15k to a 45k floor with Async Senior):</b> clean Stack — Bot reasons cleanly and follows domain rules.</li>
-                <li data-i18n-html="guideRulesS2Li2"><b>Risk Zone (above Smart Zone up to 145k tokens):</b> building here always costs <code>−5%</code> Repo Health (<code>−10%</code> with YOLO Deploy), and <code>/code-review</code> bounce risk rises from exceeding Smart Zone, <code>/compact</code>, missing <code>GLOSSARY.md</code>, Debt Tax, and <code>Repo Health &lt; 60%</code> (on fan-out) — gamble to save hours, or clear/compact the Stack.</li>
-                <li data-i18n-html="guideRulesS2Li3"><b>Dumb Zone (&gt;145k tokens):</b> Tactical Tornado — the work fails, the hour is spent, Tornado noise stays in Stack, and <b>Repo Health</b> takes a hit while Repo Files survive (only Stage 1 Tutorial Shield rolls back a mistake).</li>
-                <li data-i18n-html="guideRulesS2Li4"><b>Hours to Ship:</b> time budget <b>for the current stage</b> (resets each stage). Hitting <code>0</code> with open work misses the deadline.</li>
-                <li id="guide-res-health-li" data-i18n-html="guideRulesS2Li5"><b>Repo Health (0–100%):</b> codebase integrity across the whole run. Drops on Tactical Tornado, pushed PR defects, and wrong moves; at <code>0%</code> the release fails.</li>
-                <li data-i18n-html="guideQuickGlossaryDiscount"><b><code>GLOSSARY.md</code> discount:</b> writing domain terms via <code>/grill-with-docs</code> cuts later skill token costs by <code>−25%</code>.</li>
-              </ul>
+            <div class="guide-basics">
+              <h3 data-i18n="guideQuickHelpH">How to play a turn</h3>
+              <ol class="guide-steps">
+                <li><span id="guide-read-brief" data-i18n-html="guideQuickHelp2"><b>Read the brief.</b> Clear blockers like jargon first. You only need some of the cards in your hand.</span><span id="guide-setup" data-i18n-html="guideSetup" hidden><b>Set up the tracker.</b> Play <code>/setup-matt-pocock-skills</code> to save settings in <code>docs/agents</code>.</span></li>
+                <li data-i18n-html="guideCheckCost"><b>Check the card cost.</b> Hours to Ship count down as the Bot's context fills up. Compare the forecast with the zones below.</li>
+                <li data-i18n-html="guideKeepPlan"><b>Save the plan before clearing.</b> For 1h, <code>/clear</code> resets chat. Repo Files stay ready for the build.</li>
+              </ol>
+              <h3 class="guide-meter"><span data-i18n="guideMeterTitle">Bot context in tokens</span><span id="guide-context"></span></h3>
+              <div class="guide-zones">
+                <div><img src="assets/characters/bot-smart.webp" alt=""><b data-i18n="zoneSmart"></b><strong id="guide-smart"></strong><span data-i18n="guideSmart">Keep going</span></div>
+                <div><img src="assets/characters/bot-strained.webp" alt=""><b data-i18n="zoneRisk"></b><strong id="guide-risk"></strong><span data-i18n="guideRisk">Review risk</span></div>
+                <div><img src="assets/characters/bot-tornado.webp" alt=""><b data-i18n="zoneHudDumb"></b><strong id="guide-danger"></strong><span data-i18n="guideDanger">Move fails</span></div>
+              </div>
+              <div class="guide-matt">
+                <img src="assets/characters/matt-explain.webp" width="64" height="64" alt="">
+                <p data-i18n-html="guideQuickHelp4"><b>Ask Matt (P)</b> The first clue is free. Revealing the card caps your run at rank A, even after a retry.</p>
+              </div>
             </div>
           </div>
         </div>
 
         <div id="guide-panel-ref" class="guide-panel-ref" role="tabpanel" aria-labelledby="guide-tab-ref" hidden>
           <details class="guide-ref-section">
-            <summary data-i18n="guideRef1Title">1. Five Phase Boundaries &amp; Stack Block Types</summary>
+            <summary>
+              <img src="assets/boundaries/clear-day.webp" width="76" height="57" alt="">
+              <span><strong data-i18n="guideRef1Title">When should I clear context?</strong><small data-i18n="guideRef1Topics">Hours and Bot zones · Repo Files · /clear · /handoff · Subagent · /compact</small></span>
+            </summary>
             <div class="guide-ref-body">
-              <h4 data-i18n="guideRulesH5">Phase Boundary (Top to Bottom)</h4>
+              <h4 data-i18n="guideRulesH1">What survives /clear?</h4>
+              <ul>
+                <li data-i18n-html="guideRulesS1Li1"><b>The Stack</b> holds your conversation with the Bot, measured in tokens. <code>/clear</code> erases anything left only in chat.</li>
+                <li data-i18n-html="guideRulesS1Li2"><b>Repo Files</b> survive a reset. After <code>/clear</code> the Bot can read the glossary <code>GLOSSARY.md</code>, plan <code>SPEC.md</code> and task list <code>TICKETS</code> again.</li>
+                <li data-i18n-html="guideRulesS1Li3"><b>Day Shift</b> is for clarifying scope and writing the plan. On <b>Night Shift</b>, build with <code>/implement</code> or <code>/implement-spec</code>.</li>
+              </ul>
+              <h4 data-i18n="guideRulesH2">Hours, context and Repo Health</h4>
+              <ul>
+                <li data-i18n-html="guideRulesS2Li4"><b>Hours to Ship</b> reset each stage. You can finish the task in the last hour. Open work at zero means a missed deadline.</li>
+                <li id="guide-res-health-li" data-i18n-html="guideRulesS2Li5"><b>Repo Health (0–100%):</b> codebase integrity across the whole run. Drops on Tactical Tornado, pushed PR defects, and wrong moves; at <code>0%</code> the release fails.</li>
+                <li data-i18n-html="guideRulesS2Li1"><b>Smart Zone (0–100k tokens; 80k with Daily's “Narrow Smart Zone: 80k” modifier, down to 50k in Overtime, and −15k to a 45k floor with Async Senior):</b> clean Stack — Bot reasons cleanly and follows domain rules.</li>
+                <li data-i18n-html="guideRulesS2Li2"><b>Risk Zone (above Smart Zone up to 145k tokens):</b> building here always costs <code>−5%</code> Repo Health (<code>−10%</code> with YOLO Deploy), and <code>/code-review</code> bounce risk rises from exceeding Smart Zone, <code>/compact</code>, missing <code>GLOSSARY.md</code>, Debt Tax, and <code>Repo Health &lt; 60%</code> (on fan-out) — gamble to save hours, or clear/compact the Stack.</li>
+                <li data-i18n-html="guideRulesS2Li3"><b>Dumb Zone (&gt;145k tokens):</b> Tactical Tornado — the work fails, the hour is spent, Tornado noise stays in Stack, and <b>Repo Health</b> takes a hit while Repo Files survive (only Stage 1 Tutorial Shield rolls back a mistake).</li>
+                <li data-i18n-html="guideQuickGlossaryDiscount"><b><code>GLOSSARY.md</code> discount:</b> writing domain terms via <code>/grill-with-docs</code> cuts later skill token costs by <code>−25%</code>.</li>
+              </ul>
+              <h4 data-i18n="guideRulesH5">Five ways to continue</h4>
               <ol>
                 <li data-i18n-html="guideRulesS5Li1"><b>Continue:</b> simply play the next card in the same window.</li>
                 <li data-i18n-html="guideRulesS5Li2"><code>/clear</code> (<code>1h</code>) — reset Stack to <code>0k</code> once a phase is ready in Repo Files (after <code>TICKETS</code> at <code>&gt; 45k</code>, between <code>/implement</code> tickets, between <code>/wayfinder</code> branches, or after single-ticket prep from <code>30k</code> — even lower if build would exceed Smart Zone or the window was compacted). When premature (phase not ready), <code>&lt; 50k</code> is a needless clear and <code>≥ 50k</code> loses the thread (before <code>/to-spec</code> wipes grilling).</li>
@@ -831,25 +889,32 @@
           </details>
 
           <details class="guide-ref-section">
-            <summary data-i18n="guideRef2Title">2. /code-review, Noisy Spec, GLOSSARY.md &amp; Four Dilemmas</summary>
+            <summary>
+              <img src="assets/cards/code-review.webp" width="76" height="57" alt="">
+              <span><strong data-i18n="guideRef2Title">How do I pass review?</strong><small data-i18n="guideRef2Topics">Fix costs · Noisy Spec · GLOSSARY.md · Parallel builds</small></span>
+            </summary>
             <div class="guide-ref-body">
               <ul>
                 <li data-i18n-html="guideRef2Review"><b><code>/code-review</code> rules:</b> at most <b>1 bounce per stage</b>. Fix costs <code>1h</code> normally, or <code>2h</code> in a compacted window or on <code>/implement-spec</code>. On fan-out, <code>Repo Health &lt; 60%</code> adds <code>+18%</code> risk. Guaranteed Risk Zone (<code>−5%/−10%</code>) and compacted-close (<code>−4%</code>) Repo Health costs still apply on Fix.</li>
                 <li data-i18n-html="guideRef2NoisySpec"><b>Noisy Spec:</b> triggered when grilling, <code>/to-spec</code>, or <code>/to-tickets</code> ends inside the Risk Zone (or via Denis's shortcut). Survives <code>/clear</code> and adds <code>+15%</code> risk to <code>/implement</code> and <code>+25%</code> to <code>/implement-spec</code>.</li>
+                <li id="guide-conflict" data-i18n-html="guideConflict"><b>Conflict on /implement-spec.</b> A noisy spec, compression before writing the spec, a missing glossary, a chat-only plan or debt triggers a conflict. A Night Shift <code>Subagent</code> check cuts the risk from 100% to 45%. The main chat's Risk Zone alone has no effect on parallel work.</li>
                 <li data-i18n-html="guideRef2Glossary"><b><code>GLOSSARY.md</code> choice:</b> free (<code>0h</code>, <code>0k</code>) wording check tested after your next <code>/clear</code> — precise wording grants <code>+10</code> score on build, while vague wording triggers a review mismatch.</li>
               </ul>
-              <h4 data-i18n="guideRulesH4">Four Tactical Dilemmas</h4>
+              <h4 data-i18n="guideRulesH4">Choosing your next move</h4>
               <ol>
-                <li data-i18n-html="guideRulesS4Li1">Inside a repo use <code>/grill-with-docs</code> (scope interview + <code>GLOSSARY.md</code> and ADR in Repo Files); outside a repo or stateless — <code>/grill-me</code> (interview in Stack only, wiped on <code>/clear</code>).</li>
-                <li data-i18n-html="guideRulesS4Li2">Gamble on a Risk Zone build vs <code>/clear</code> (when the plan is in Repo Files) vs <code>/compact</code> (lossy gray summary).</li>
-                <li data-i18n-html="guideRulesS4Li3"><code>/improve-codebase-architecture</code> (audit + run the candidate through the flow to remove Debt Tax forever) vs shipping on top of a Ball of Mud.</li>
+                <li data-i18n-html="guideRulesS4Li1">Inside a repo, <code>/grill-with-docs</code> saves terms and decisions to files. Outside a repo, <code>/grill-me</code> keeps answers in chat until <code>/clear</code>.</li>
+                <li data-i18n-html="guideRulesS4Li2">Use <code>/clear</code> before a risky build when the plan is on disk. If you still need the conversation, <code>/compact</code> keeps a summary but loses detail.</li>
+                <li data-i18n-html="guideRulesS4Li3">For a Ball of Mud, use <code>/improve-codebase-architecture</code> to find a weak module, then plan and build the fix to remove Debt Tax.</li>
                 <li data-i18n-html="guideRulesS4Li4">Ticket-by-ticket <code>/implement</code> (with <code>/clear</code> between tickets, safer on fragile repos) vs parallel <code>/implement-spec</code> (no main-chat <code>/clear</code>).</li>
               </ol>
             </div>
           </details>
 
           <details class="guide-ref-section">
-            <summary data-i18n="guideRef3Title">3. Act 2–3 Mechanics, Blocker Order &amp; Glossary</summary>
+            <summary>
+              <img src="assets/cards/retro.webp" width="76" height="57" alt="">
+              <span><strong data-i18n="guideRef3Title">What carries over between stages?</strong><small data-i18n="guideRef3Topics">Debt · /retro · Blockers and clues · Glossary</small></span>
+            </summary>
             <div class="guide-ref-body">
               <ul>
                 <li data-i18n-html="guideRef3Carry"><b>Cross-stage carryover:</b> skipping <code>GLOSSARY.md</code> adds <code>+14k</code> drift on later stages; <b>Denis's Time Bomb</b> persists across the run; unresolved tech debt leaves a <b>Debt Tax</b> trail; clean <code>/retro</code> grants a <code>−4k</code> start bonus.</li>
@@ -860,6 +925,7 @@
               </ul>
               <h4 data-i18n="guideRulesH3">Quick Glossary</h4>
               <ul class="glossary-compact">
+                <li data-i18n-html="guideQuickHelp1"><b>The ⓘ icon</b> explains a control on the board. The Skill Codex includes prompts to try with an agent.</li>
                 <li data-i18n-html="guideRulesS3Li1"><b>Auto-Invoked</b> — a playable card the agent triggers on its own in real work, clicked by you in-game; a <b>Cascade Step</b> (<code>▸ /...</code>) fires automatically inside a move.</li>
                 <li data-i18n-html="guideRulesS3Li3"><b>Seams</b> — clean module boundaries built for fast, reliable tests.</li>
                 <li data-i18n-html="guideRulesS3Li4"><code>ADR</code> — a concise Repo Files note capturing why an architectural decision was made.</li>
@@ -875,7 +941,10 @@
           </details>
 
           <details class="guide-ref-section" id="guide-ref-score-section">
-            <summary data-i18n="guideRef4Title">4. Score, Ranks S/A/B/C, Damage Scaling &amp; Retry</summary>
+            <summary>
+              <img src="assets/cards/pr.webp" width="76" height="57" alt="">
+              <span><strong data-i18n="guideRef4Title">What determines my rank?</strong><small data-i18n="guideRef4Topics">Score · S/A/B/C ranks · Damage · Retries</small></span>
+            </summary>
             <div class="guide-ref-body">
               <ul>
                 <li data-i18n-html="guideRef4Score"><b>Score &amp; Ranks:</b> total = base move/stage score + <code>Repo Health × 2</code>. <b>S</b>: score <code>≥ 180×N + 160</code>, <code>Repo Health ≥ 85%</code>, <code>0</code> Tornadoes, <code>0</code> Denis's Shortcuts, within mistake limit (<code>≤ 1</code>, Daily <code>0</code>), and <code>0</code> Level 2 Ask Matt reveals. <b>A</b>: <code>0</code> Tornadoes, <code>Repo Health ≥ 65%</code>, score <code>≥ 130×N + 130</code> (or S capped by L2/Shortcut). <b>B</b>: <code>Repo Health ≥ 40%</code>. <b>C</b>: <code>&lt; 40%</code>.</li>
@@ -886,7 +955,10 @@
           </details>
 
           <details class="guide-ref-section">
-            <summary data-i18n="guideRef5Title">5. Game Modes &amp; Practice</summary>
+            <summary>
+              <img src="assets/cards/wayfinder.webp" width="76" height="57" alt="">
+              <span><strong data-i18n="guideRef5Title">Where can I practise?</strong><small data-i18n="guideRef5Topics">Game modes · Practice without changing your progress</small></span>
+            </summary>
             <div class="guide-ref-body">
               <ul>
                 <li data-i18n-html="guideRef5Modes"><b>Modes:</b> <b>Ship Week</b> (10-stage campaign), <b>Free Run</b> (5-day branching map with <b>Personas</b>), endless <b>Overtime</b> (narrowing Smart Zone down to <code>50k</code>, halved healing), <b>Daily Grill</b> (shared daily seed + modifier), and <b>Duel</b> (head-to-head seed challenge).</li>
@@ -902,9 +974,30 @@
       <div class="guide-footer">
         <button type="button" class="ga-button tab-btn" id="guide-codex-btn" data-i18n="guideCodexBtn">Skill Codex</button>
         <button type="button" class="ga-button tab-btn" id="guide-tour-btn" data-i18n="guideTourBtn">Table tour</button>
-        <button type="button" class="ga-button" data-primary id="guide-close" data-i18n="guideClose">Got it, let's play!</button>
+        <button type="button" class="ga-button" data-primary id="guide-close" data-i18n="guideClose">Play</button>
       </div>
     </section>
+    <dialog id="week-desk" aria-labelledby="desk-title">
+      <header>
+        <h2 id="desk-title" data-i18n="deskTitle">My desk</h2>
+        <span id="desk-position"></span>
+        <button type="button" id="desk-close" data-i18n="closeBtn" autofocus>Close</button>
+      </header>
+      <nav data-i18n-aria="deskDays"></nav>
+      <div class="week-panel">
+        <svg id="desk-scene" role="group" data-i18n-aria="deskExplore"></svg>
+        <div class="week-caption" aria-live="polite" aria-atomic="true">
+          <strong id="desk-object"></strong>
+          <p id="desk-memory"></p>
+        </div>
+      </div>
+      <footer>
+        <button type="button" id="desk-back" data-i18n-aria="deskBack">←</button>
+        <button type="button" id="desk-next" data-i18n-aria="deskNext">→</button>
+        <span data-i18n="deskExplore"></span>
+        <button type="button" id="desk-play"></button>
+      </footer>
+    </dialog>
   </main>
 
   <script src="ga-kernel.js"></script>

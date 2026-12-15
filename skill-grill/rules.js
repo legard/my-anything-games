@@ -1027,6 +1027,9 @@ function resolveMissionDay(m, loc) {
 
 function resolveMissionIntro(m, loc) {
   if (!m || !m.intro) return m ? m.intro : null;
+  if (m.num === 9 && m.jargonCleared && m.trailEffects?.some(e => e.id === 'fresh-glossary-start')) {
+    return { ...m.intro, text: i18nT(loc, 'jargonHandled'), bark: i18nT(loc, 'jargonReady') };
+  }
   const knownSc = Boolean(m.scenarioId && SCENARIO_BY_ID.has(m.scenarioId));
   const text = m.intro.textKey
     ? resolveMsg(loc, { key: m.intro.textKey, params: m.intro.textParams }, m.intro.text || '')
@@ -1581,6 +1584,13 @@ function buildShelfItemMeta(S, loc, itemId, extra = {}) {
   let preview = (scKey && typeof getLocaleEntry(loc, scKey) === 'string')
     ? i18nT(loc, scKey, params)
     : (typeof getLocaleEntry(loc, domKey) === 'string' ? i18nT(loc, domKey, params) : '');
+
+  if (itemId === 'tickets' && preview && params.total) {
+    const [header, ...rows] = preview.split('\n');
+    const tasks = rows.filter(row => row.startsWith('- [ ]')).slice(0, params.total)
+      .map((row, i) => i < params.done ? row.replace('[ ]', '[x]') : row);
+    preview = [header, ...tasks, i18nT(loc, 'ticketsSerialRule')].join('\n');
+  }
 
   if (
     itemId === 'glossary'
@@ -2799,8 +2809,14 @@ function getReviewInterceptChip(S, actionId, risk, roll) {
   return null;
 }
 
-function recordGuardrailIntercept(S, chipId) {
+function recordGuardrailIntercept(S, chipId, hours = 0, tokens = 0) {
   if (!S || !S.trail || !chipId) return;
+  if (isCampaignRetroMode(S)) {
+    const saved = { chipId, origin: getChipOriginStage(S, chipId), stage: S.mission.num, hours, tokens };
+    S.trail.lastSaving = saved;
+    const best = S.trail.bestSaving;
+    if (!best || hours > best.hours || (hours === best.hours && tokens > best.tokens)) S.trail.bestSaving = saved;
+  }
   S.trail.guardrailIntercepts = (Number(S.trail.guardrailIntercepts) || 0) + 1;
   if (!S.trail.guardrailInterceptCounts || typeof S.trail.guardrailInterceptCounts !== 'object') {
     S.trail.guardrailInterceptCounts = {};
@@ -2813,17 +2829,17 @@ function buildCampaignReviewInterceptMsg(S, chipId, actionId, buildMeta) {
   const stage = getChipOriginStage(S, chipId);
   if (chipId === 'smart_compact') {
     consumeSynergyUse(S, 'smart_compact');
-    recordGuardrailIntercept(S, 'smart_compact');
+    recordGuardrailIntercept(S, 'smart_compact', 2);
     return stage
       ? msg('notice_guardrail_intercept_compact_stage', { stage, hours: { unit: 'hour', n: 2 } })
       : msg('notice_guardrail_intercept_compact', { hours: { unit: 'hour', n: 2 } });
   }
   if (chipId === 'double_review') {
     markSynergyTriggered(S, 'double_review');
-    recordGuardrailIntercept(S, 'double_review');
     const savedH = actionId === 'diagnose'
       ? 2
       : (classifyReviewDefect(S, actionId, buildMeta) === 'standards' ? 1 : 2);
+    recordGuardrailIntercept(S, 'double_review', savedH);
     return stage
       ? msg('notice_guardrail_intercept_double_review_stage', { stage, hours: { unit: 'hour', n: savedH } })
       : msg('notice_guardrail_intercept_double_review', { hours: { unit: 'hour', n: savedH } });
@@ -2834,7 +2850,7 @@ function buildCampaignReviewInterceptMsg(S, chipId, actionId, buildMeta) {
 function tryCampaignTddSeamsIntercept(S, actionId, hCost, kind = 'build') {
   if (!isCampaignRetroMode(S)) return false;
   if (!hasChip(S, 'tdd_seams') || !consumeSynergyUse(S, 'tdd_seams')) return false;
-  recordGuardrailIntercept(S, 'tdd_seams');
+  recordGuardrailIntercept(S, 'tdd_seams', hCost, tokenCost(S, actionId));
   S.hoursLeft += hCost;
   const stage = getChipOriginStage(S, 'tdd_seams');
   const msgKey = kind === 'dumb'
@@ -3269,21 +3285,41 @@ export function getSubagentPreview(S, locale = DEFAULT_LOCALE) {
   };
 }
 
+// The Stack contains both working notes and records of writes to Repo Files.
+// A /clear removes both kinds of block, but the files themselves survive.
+const STACK_FILE_IDS = {
+  stack_setup_docs: 'docs-agents',
+  stack_spec_done: 'spec',
+  stack_tickets_graph: 'tickets',
+  stack_research_done: 'research-doc',
+  stack_questionnaire_done: 'questionnaire-doc',
+  stack_wayfinder_map: 'wayfinder-map',
+  stack_proto_done: 'prototype-branch',
+  stack_wizard_done: 'wizard-sh',
+  stack_arch_survey: 'arch-candidate',
+};
+
 export function getClearPreview(S, locale = DEFAULT_LOCALE) {
   const loc = ensureLocale(locale);
   const m = S && S.mission;
   const stack = Array.isArray(S && S.stack) ? S.stack : [];
-  const unsavedWorkingBlocks = stack
-    .filter((b) => b && !b.noise)
-    .map((b) => ({
-      id: b.id,
-      tokensK: b.tokensK || 0,
-      label: resolveStackBlockLabel(b, loc, m ? m.scenarioId : null),
-    }));
+  const files = S && S.shelf ? getShelfItems(S, loc).filter((item) => !item.id.startsWith('chip-')) : [];
+  const saved = new Set(files.map((item) => item.id));
+  const unsavedWorkingBlocks = [];
+  for (const b of stack) {
+    if (!b || b.noise || saved.has(STACK_FILE_IDS[b.msgKey])) continue;
+    let label = resolveStackBlockLabel(b, loc, m?.scenarioId);
+    if (b.msgKey === 'stack_grill_docs' && saved.has('glossary')) {
+      if (!m?.multiTicket || !m.needsGrill || saved.has('spec')) continue;
+      label = i18nT(loc, 'clearInterviewNotes');
+    }
+    unsavedWorkingBlocks.push({ id: b.id, tokensK: b.tokensK || 0, label });
+  }
   return {
     nextK: 0,
     removedIds: stack.map((b) => b.id),
     removedAll: stack.length > 0,
+    preservedFiles: files.map((item) => item.code),
     unsavedWorkingBlocks,
   };
 }
@@ -3334,7 +3370,7 @@ export function getStagePrepItems(S, locale = DEFAULT_LOCALE) {
   const loc = ensureLocale(locale);
   const items = [];
   const pushCheck = (id, done) => {
-    const key = PREP_ITEM_KEY_BY_ID[id];
+    const key = id === 'grill' && m.num === 1 ? 'prepItem_grill_first' : PREP_ITEM_KEY_BY_ID[id];
     items.push({ id, done: Boolean(done), label: key ? i18nT(loc, key) : id });
   };
   const needsTrackerSetup = Boolean(
@@ -3668,7 +3704,12 @@ export function selectFocusedTable(S) {
   // R13: deterministic shuffle from (seed, stage, phaseKey) so order stays fixed inside the phase
   const phaseKey = layerTag ? `${basePhaseKey}:${layerTag}` : basePhaseKey;
   const phaseSalt = ((S.stage + 1) * 97 + (hashPhaseKey(phaseKey) % 997)) >>> 0;
-  const focusIds = shuffleDeterministic(picked, S.seed, phaseSalt);
+  const shuffled = shuffleDeterministic(picked, S.seed, phaseSalt);
+  // Keep surviving shortcuts, filling holes in seeded order (including a 4 → 3 shrink).
+  const previous = S.handSlots || [];
+  const pinned = shuffled.map((_, i) => picked.includes(previous[i]) && previous.indexOf(previous[i]) === i ? previous[i] : null);
+  const incoming = shuffled.filter(id => !pinned.includes(id));
+  const focusIds = pinned.map(id => id || incoming.shift());
   const focusSet = new Set(focusIds);
   const moreSkills = knownSkillIds.filter((id) => !focusSet.has(id) && !(directWfBranches && id === 'wayfinder'));
   const moreBoundaries = knownBoundaries.filter((id) => !focusSet.has(id));
@@ -4025,70 +4066,75 @@ function getPendingBuildGuaranteedHpLoss(S, choice = null) {
   };
 }
 
-function analyzeReviewFixDeadline(S, choice = null) {
-  const m = S && S.mission;
-  const c = choice || (m && m.pendingReviewChoice);
-  if (!m || !c) return { fatal: false, fanoutOnly: false, hoursAfterFix: S ? (S.hoursLeft || 0) : 0 };
-  const fixHours = c.fixHours ?? 1;
-  const isIntermediateTicket = Boolean(
-    (c.sourceMeta && c.sourceMeta.multiTicketTicketOnly)
-    || (m.multiTicket && m.ticketsRemaining > 1 && c.sourceAction !== 'implement-spec')
-  );
-  if (!(S.hoursLeft >= fixHours && isIntermediateTicket)) {
-    return { fatal: false, fanoutOnly: false, hoursAfterFix: Math.max(0, (S.hoursLeft || 0) - fixHours) };
-  }
-  const hoursAfterFix = S.hoursLeft - fixHours;
-  // Finishing an intermediate ticket with 0h left triggers immediate status(S) === 'lost' (even if a 0h skill exists)
-  if (hoursAfterFix <= 0) {
-    return { fatal: true, fanoutOnly: false, hoursAfterFix: 0 };
-  }
-  const serialNeed = hourCost(S, 'clear') + hourCost(S, 'implement');
-  if (hoursAfterFix >= serialNeed) {
-    return { fatal: false, fanoutOnly: false, hoursAfterFix };
-  }
-  const dailyMod = S.daily && S.daily.active && S.daily.modifier ? S.daily.modifier.id : null;
-  const isV2 = getModePolicy(S).id === 'ship_week_v2';
-  const fanoutEligible = Boolean(
-    m.multiTicket
-    && m.ticketsDone
-    && !(isV2 && m.ticketsRemaining <= 2)
-    && dailyMod !== 'single_implement'
-    && knownSkills(m.num || 1).has('implement-spec')
-  );
-  if (fanoutEligible) {
-    const fanH = hourCost(S, 'implement-spec');
-    const fanDirectOk = hoursAfterFix >= fanH
-      && ((S.contextK || 0) + tokenCost(S, 'implement-spec')) <= ZONE_THRESHOLDS.RISK_MAX;
-    if (fanDirectOk) {
-      return { fatal: false, fanoutOnly: true, hoursAfterFix };
+// Minimum remaining build time. Count mandatory rework, never assume a random bounce.
+// Pending review still owns its ticket until finishPendingBuild runs.
+export function buildDeadline(S, choice = S.mission?.pendingReviewChoice) {
+  const m = S.mission;
+  if (!m || m.retroWindow || S.boss?.active || (S.run?.active && S.run.phase !== 'stage')) return null;
+  if (!choice && (!m.multiTicket || !m.ticketsDone || hasBlockingOpenWork(S))) return null;
+  const policy = getModePolicy(S);
+  const fix = choice ? (choice.fixHours ?? 1) : 0;
+  const intermediate = choice && (choice.sourceMeta?.multiTicketTicketOnly
+    || (m.multiTicket && m.ticketsRemaining > 1 && choice.sourceAction !== 'implement-spec'));
+  const remaining = choice ? (intermediate ? Math.max(1, m.ticketsRemaining - 1) : 0) : m.ticketsRemaining;
+  const left = S.hoursLeft - fix;
+  const dirty = Boolean(intermediate || m.implementDirtyInWindow);
+  const clearH = hourCost(S, 'clear');
+  const needsClear = remaining > 0 && (dirty || S.contextK + tokenCost(S, 'implement') > ZONE_THRESHOLDS.RISK_MAX);
+  const clears = Math.max(0, remaining - 1) + Number(needsClear);
+  const mismatch = !choice && policy.independentGlossaryCheck && m.glossaryWordingReadyForProof
+    && S.shelf.glossaryWording === 'vague' ? 1 : 0;
+  const repeatClear = hasChip(S, 'iron_lint') ? 2 : 1;
+  const serial = remaining * hourCost(S, 'implement') + mismatch
+    + (clears ? clearH + (clears - 1) * repeatClear : 0);
+  const known = knownSkills(m.num || 1);
+  const canFan = remaining > 0 && m.ticketsDone && known.has('implement-spec')
+    && !(policy.focusedTable && remaining === 1)
+    && !(S.daily?.active && S.daily.modifier?.id === 'single_implement');
+  let fan = Infinity;
+  let fanFirst = 'implement-spec';
+  if (canFan) {
+    const cost = hourCost(S, 'implement-spec');
+    const conflict = policy.focusedTable && !choice && !m.reviewBouncedOnce
+      && getD4CompromiseFactors(S).length && !m.nightSubagentChecked;
+    const rework = conflict ? (getSynergyUsesLeft(S, 'spec_fanout') > 0 ? 3 : 4) : 0;
+    const fits = k => k + tokenCost({ ...S, contextK: k }, 'implement-spec') <= ZONE_THRESHOLDS.RISK_MAX;
+    fan = cost + mismatch + rework;
+    if (!fits(S.contextK)) {
+      fanFirst = 'clear';
+      fan += clearH;
     }
-    // Check legal noise offload via Subagent (0h with subagent_pool, or paid if hours allow) before fan-out
-    const heaviestNoise = knownSkills(m.num || 1).has('subagent')
-      ? (S.stack || [])
-        .filter((b) => b && b.noise && !b.jargon && b.tokensK >= 18)
-        .reduce((best, b) => (!best || b.tokensK > best.tokensK ? b : best), null)
-      : null;
-    if (heaviestNoise) {
+    // A pre-check can make a merge conflict uncertain, or offload enough noise to fit.
+    if (known.has('subagent')) {
+      const noise = Math.max(0, ...S.stack.filter(b => b.noise && !b.jargon && b.tokensK >= 18).map(b => b.tokensK));
       const subH = hourCost(S, 'subagent');
-      const freeSub = hasChip(S, 'subagent_pool') && getSynergyUsesLeft(S, 'subagent_pool') > 0;
-      const summaryCost = freeSub ? 0 : SKILLS.subagent.baseTokens;
-      const afterOffloadK = Math.max(0, (S.contextK || 0) - heaviestNoise.tokensK + summaryCost);
-      const fanCostAfterOffload = tokenCost({ ...S, contextK: afterOffloadK }, 'implement-spec');
-      if (hoursAfterFix >= subH + fanH && (hoursAfterFix - subH) > 0 && (afterOffloadK + fanCostAfterOffload) <= ZONE_THRESHOLDS.RISK_MAX) {
-        return { fatal: false, fanoutOnly: true, hoursAfterFix };
+      const after = S.contextK - noise + tokenCost(S, 'subagent');
+      const checked = subH + cost + mismatch;
+      if ((noise || (conflict && canNightSubagentPrecheck(S))) && fits(after) && checked < fan) {
+        fanFirst = 'subagent';
+        fan = checked;
       }
     }
   }
-  return { fatal: true, fanoutOnly: false, hoursAfterFix };
+  const requiredHours = fix + (remaining ? Math.max(1, Math.min(serial, fan)) : 0);
+  const fatal = requiredHours > S.hoursLeft;
+  return { requiredHours, remainingHours: S.hoursLeft, fatal, needsClear,
+    hoursAfterFix: Math.max(0, left), serial, fanoutOnly: !fatal && left < serial, fanFirst };
+}
+
+function analyzeReviewFixDeadline(S, choice) {
+  return buildDeadline(S, choice) || { fatal: false, fanoutOnly: false, hoursAfterFix: S.hoursLeft };
 }
 
 function isReviewFixFatal(S, choice = null) {
-  return analyzeReviewFixDeadline(S, choice).fatal;
+  return Boolean((choice || S.mission?.pendingReviewChoice) && analyzeReviewFixDeadline(S, choice || S.mission.pendingReviewChoice).fatal);
 }
 
 export function recommendAction(S, legal) {
   const legalList = Array.isArray(legal) ? legal : legalActionIds(S);
-  return chooseOptimalAction(observe(S), legalList, { mode: 'optimal' });
+  const observation = observe(S);
+  if (observation.buildDeadline?.fatal && (!S.mission.pendingReviewChoice || !observation.policy.allowReviewPush)) return null;
+  return chooseOptimalAction(observation, legalList, { mode: 'optimal' });
 }
 
 // --- R14: Explicit Hint Request (NEVER automatic!) ---
@@ -4103,7 +4149,7 @@ function isCheckShiftStage(S) {
 export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
   const loc = ensureLocale(locale);
   const legal = legalActionIds(S);
-  const actionId = (opts && typeof opts.actionId === 'string' && opts.actionId)
+  const actionId = (opts && typeof opts.actionId === 'string' && legal.includes(opts.actionId))
     ? opts.actionId
     : recommendAction(S, legal);
   if (S.boss && S.boss.active) {
@@ -4178,6 +4224,18 @@ export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
   const requestedLevel = opts && opts.level === 1 ? 1 : 2;
   const checkShift = isCheckShiftStage(S);
 
+  const deadline = buildDeadline(S);
+  if (deadline?.fatal && (!S.mission.pendingReviewChoice || !getModePolicy(S).allowReviewPush)
+    && !(checkShift && requestedLevel === 2)) {
+    const { requiredHours, remainingHours } = deadline;
+    return {
+      level: requestedLevel, actionId: null, requiredHours, remainingHours, deadline: true,
+      canRevealDirect: false, checkShiftBlocked: false, blocked: true,
+      speaker: 'matt', emotion: 'skeptic', bark: i18nT(loc, 'deadlineBark'),
+      text: i18nT(loc, isCampaignRetroMode(S) ? 'deadlineHint' : 'deadlineRunHint', { need: requiredHours, left: remainingHours, n: S.mission.num }),
+    };
+  }
+
   // Level 1: symptom cue ("where to look" in Stack / Repo Files / dialogue), never highlights a card, neutral counter.
   if (requestedLevel === 1) {
     if (opts && opts.record && S) {
@@ -4186,7 +4244,7 @@ export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
         S.mission.symptomHintsUsed = (Number(S.mission.symptomHintsUsed) || 0) + 1;
       }
     }
-    const l1Key = (actionId === 'grill-me' && S.mission && S.mission.offRepo)
+    const l1Key = actionId === 'clear' && S.mission.implementDirtyInWindow ? 'dirtyCue' : (actionId === 'grill-me' && S.mission && S.mission.offRepo)
       ? 'hint_l1_grill-me_off_repo'
       : (actionId === 'grill-me' && S.mission && !S.mission.offRepo)
         ? 'hint_l1_grill-me_tight'
@@ -4240,7 +4298,7 @@ export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
     }
   }
 
-  const hintKey = (actionId === 'grill-me' && S.mission && S.mission.offRepo)
+  const hintKey = actionId === 'clear' && S.mission.implementDirtyInWindow ? 'dirtyDirect' : (actionId === 'grill-me' && S.mission && S.mission.offRepo)
     ? 'hint_grill-me_off_repo'
     : (actionId === 'grill-me' && S.mission && !S.mission.offRepo)
       ? 'hint_grill-me_tight'
@@ -4670,7 +4728,8 @@ function buildCampaignRetroReason(S, loc) {
 
 function enterMissionStage(S, nextMission, tookRetro) {
   const prevMission = S.mission || null;
-  if (prevMission && Array.isArray(S.levelLog) && S.levelLog.length > 0) {
+  // The finishing move is appended to the previous stage's log after this transition.
+  if (prevMission && Array.isArray(S.levelLog) && (S.levelLog.length > 0 || (S.stage > 0 && isCampaignRetroMode(S)))) {
     const hadDebriefEvents = Boolean(
       (prevMission.stageMistakes || 0) > 0
       || prevMission.stageReviewBounced
@@ -4680,6 +4739,13 @@ function enterMissionStage(S, nextMission, tookRetro) {
     );
     S.lastStageDebrief = {
       stageNum: Number(prevMission.num || S.stage || 1),
+      hoursLeft: Math.max(0, S.hoursLeft),
+      hoursLimit: S.hoursLimit,
+      result: prevMission.offRepo ? msg('stageResultPlan')
+        : prevMission.bugOnly ? msg('stageResultBug')
+          : msg(prevMission.publishPr ? 'stageResultPr' : 'stageResultBranch', {
+            count: { unit: 'ticket', n: prevMission.ticketsTotal },
+          }),
       entries: clone(S.levelLog),
       hadEvents: hadDebriefEvents,
       withoutRetro: !tookRetro,
@@ -4753,7 +4819,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
     && hasChip(S, 'fresh_glossary')
     && consumeSynergyUse(S, 'fresh_glossary')
   ) {
-    recordGuardrailIntercept(S, 'fresh_glossary');
+    recordGuardrailIntercept(S, 'fresh_glossary', hourCost(S, 'wait-what'), tokenCost(S, 'wait-what'));
     nextMission.jargonFog = false;
     nextMission.jargonCleared = true;
     nextMission.hadJargon = true;
@@ -8035,7 +8101,12 @@ function applyWithTeaching(S, act) {
   if (!S.synergyState) S.synergyState = { usesThisStage: {}, triggeredThisStep: [] };
   S.synergyState.triggeredThisStep = [];
 
+  const previousSaving = S.trail?.lastSaving;
   applyAction(S, act);
+  const saving = S.trail?.lastSaving;
+  if (saving && saving !== previousSaving && saving.origin && !['double_review', 'smart_compact'].includes(saving.chipId)) {
+    S.lastConsequence = msg('savingDetail', { ...saving, result: S.lastConsequence || '' });
+  }
 
   const noticeType = S.lastNotice || act.id || 'unknown';
   const alreadyShielded = shieldedNotices.includes(noticeType);
@@ -8094,11 +8165,21 @@ function applyWithTeaching(S, act) {
   if (hoursLost > 0 && S.mission && S.mission.num === levelNum) {
     S.mission.stageHoursLostOnMistakes = (Number(S.mission.stageHoursLostOnMistakes) || 0) + hoursLost;
   }
+  // Don't pair a strategic suggestion with a different unmet prerequisite.
+  // The consequence already explains how to unblock the action.
+  const immediate = {
+    needWayfinder: 'wayfinder', needHandoffFirst: 'handoff', needHandoffBack: 'handoff',
+    needHandoffExternal: 'handoff', needTriage: 'triage', needDiagnose: 'diagnose',
+    needSetup: 'setup', needResearch: 'research', needQuestionnaire: 'questionnaire',
+    needSpecFirst: 'to-spec', needTicketsFirst: 'to-tickets', needClearBetweenTickets: 'clear',
+    needWizard: 'wizard', wayfinderNeedClear: 'clear', needWaitWhat: 'wait-what',
+  }[noticeType];
+  const consistent = !immediate || immediate === rec || (immediate === 'wayfinder' && rec?.startsWith('wayfinder_pick_'));
   const logEntry = {
     action: act.id,
     ok: Boolean(S.ok),
     notice: S.lastNotice,
-    rec: S.ok ? '' : rec,
+    rec: S.ok || !consistent || rec === act.id ? '' : (rec || ''),
     rolledBack: Boolean(S.rolledBack),
     usedDirectHint,
     stageNum: levelNum,
@@ -8792,7 +8873,7 @@ function applyAction(S, act) {
         ? ['bark_clear_clean_act2_0', 'bark_clear_clean_act2_1', 'bark_clear_clean_act2_2', 'bark_clear_clean_act2_3']
         : ['bark_clear_clean_act1_0', 'bark_clear_clean_act1_1', 'bark_clear_clean_act1_2'];
       recordOutcome(S, id, true, 'clearClean', msg('stamp_clear_clean'), {
-        consequence: msg('notice_clear_clean'),
+        consequence: msg(m.tutorial && m.ticketsDone && S.shelf.glossary ? 'firstClear' : 'notice_clear_clean'),
         speaker: 'bot',
         emotion: 'smart',
         bark: freeBark || msg(clearBarkKeys[(S.stage + S.turn) % clearBarkKeys.length]),
@@ -8926,7 +9007,7 @@ function applyAction(S, act) {
       m.planningInWindow = true;
       S.lastHandoffDir = 'back';
       recordOutcome(S, id, true, 'handoffBack', msg('stamp_handoff_back'), {
-        consequence: msg('notice_handoff_back'),
+        consequence: msg(m.scenarioId === 'cart-oneclick-ui' ? 'cartReturned' : 'notice_handoff_back'),
         speaker: 'lena',
         emotion: 'happy',
         bark: msg('bark_handoff_back'),
@@ -9097,7 +9178,7 @@ function applyAction(S, act) {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_wait_what_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'waitWhatUnneeded', msg('stamp_wait_what_unneeded'), {
-        consequence: msg('notice_wait_what_unneeded'),
+        consequence: msg(getModePolicy(S).hasRepoHealth ? 'notice_wait_what_unneeded' : 'noJargon'),
         speaker: 'matt',
         emotion: 'calm',
         bark: msg('bark_wait_what_unneeded'),
@@ -9120,7 +9201,8 @@ function applyAction(S, act) {
     if (!S.shelf.docsAgents) {
       S.shelf.docsAgents = true;
       recordOutcome(S, id, true, 'setupDone', msg('stamp_setup_done'), {
-        consequence: msg('notice_setup_done'),
+        consequence: msg(m.num === 1 && m.needsGrill && !m.grilled
+          ? 'notice_setup_needs_interview' : 'notice_setup_done'),
         speaker: 'matt',
         emotion: 'approve',
         bark: msg('bark_setup_done'),
@@ -9375,7 +9457,7 @@ function applyAction(S, act) {
       recordOutcome(S, id, false, 'researchUnneeded', msg('stamp_research_unneeded'), {
         consequence: hCost === 0
           ? msg('notice_research_unneeded_free')
-          : msg('notice_research_unneeded', { hours: { unit: 'hour', n: hCost } }),
+          : msg(getModePolicy(S).hasRepoHealth ? 'notice_research_unneeded' : 'noResearch', { hours: { unit: 'hour', n: hCost } }),
         speaker: 'matt',
         emotion: 'calm',
         bark: msg('bark_research_unneeded'),
@@ -9647,7 +9729,8 @@ function applyAction(S, act) {
       if (S.contextK > getEffectiveSmartMax(S)) m.noisySpec = true;
       const grillBarkKeys = ['bark_grill_docs_0', 'bark_grill_docs_1', 'bark_grill_docs_2'];
       recordOutcome(S, id, true, 'grillDocsDone', msg('stamp_grill_docs_done'), {
-        consequence: msg('notice_grill_docs_done'),
+        consequence: msg(m.num === 1 && !S.shelf.docsAgents
+          ? 'notice_grill_docs_needs_setup' : 'notice_grill_docs_done'),
         speaker: 'matt',
         emotion: 'approve',
         bark: msg(grillBarkKeys[(S.stage + S.turn) % grillBarkKeys.length]),
@@ -9778,7 +9861,7 @@ function applyAction(S, act) {
       S.shelf.prototypeBranch = true;
       pushStackBlock(S, { kind: 'task', msgKey: 'stack_proto_done', tokensK: cost, noise: false });
       recordOutcome(S, id, true, 'prototypeDone', msg('stamp_proto_done'), {
-        consequence: msg('notice_proto_done'),
+        consequence: msg(m.scenarioId === 'cart-oneclick-ui' ? 'cartPrototype' : 'notice_proto_done'),
         speaker: 'lena',
         emotion: 'happy',
         bark: msg('bark_proto_done'),
@@ -9832,10 +9915,10 @@ function applyAction(S, act) {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_spec_extra', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - 6, 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'specUnneeded', msg('stamp_spec_unneeded'), {
-        consequence: msg(m.offRepo ? 'notice_spec_unneeded_off_repo' : (m.specDone ? 'notice_spec_unneeded_done' : 'notice_spec_unneeded_single')),
+        consequence: msg(m.offRepo ? 'notice_spec_unneeded_off_repo' : (m.ticketsDone ? 'specAlreadySliced' : m.specDone ? 'notice_spec_unneeded_done' : 'notice_spec_unneeded_single')),
         speaker: 'matt',
         emotion: 'calm',
-        bark: msg('bark_spec_unneeded'),
+        bark: msg(m.ticketsDone ? 'specAlreadyBark' : 'bark_spec_unneeded'),
       });
     }
     checkLossCause(S);
@@ -9858,7 +9941,7 @@ function applyAction(S, act) {
         ? decoyBarkKeys[(S.stage + S.turn) % decoyBarkKeys.length]
         : cleanBarkKeys[(S.stage + S.turn) % cleanBarkKeys.length];
       recordOutcome(S, id, true, 'ticketsDone', msg('stamp_tickets_done'), {
-        consequence: msg(isDecoy ? 'notice_tickets_done_decoy' : 'notice_tickets_done'),
+        consequence: msg(!legalActionIds(S).includes('implement-spec') ? 'ticketsSerial' : isDecoy ? 'notice_tickets_done_decoy' : 'notice_tickets_done'),
         speaker: isDecoy ? 'denis' : 'bot',
         emotion: isDecoy ? 'cocky' : 'smart',
         bark: msg(barkKey),
@@ -9867,11 +9950,11 @@ function applyAction(S, act) {
     } else {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_tickets_no_spec', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 14), 0, S.maxRepoHealth);
-      recordOutcome(S, id, false, 'needSpecFirst', msg('stamp_need_spec_first'), {
-        consequence: msg('notice_need_spec_first', { conflict: domainConflictParam(S, 'no_spec') }),
+      recordOutcome(S, id, false, m.ticketsDone ? 'ticketsRepeated' : 'needSpecFirst', msg(m.ticketsDone ? 'specAlreadyBark' : 'stamp_need_spec_first'), {
+        consequence: msg(m.ticketsDone ? 'specAlreadySliced' : 'notice_need_spec_first', { conflict: domainConflictParam(S, 'no_spec') }),
         speaker: 'matt',
         emotion: 'skeptic',
-        bark: msg('bark_need_spec_first'),
+        bark: msg(m.ticketsDone ? 'specAlreadyBark' : 'bark_need_spec_first'),
       });
     }
     checkLossCause(S);
@@ -10261,7 +10344,7 @@ function openReviewDefectChoice(S, actionId, sourceMeta, opts = {}) {
   if (isV2) {
     if (actionId === 'implement-spec') {
       if (hasChip(S, 'spec_fanout') && consumeSynergyUse(S, 'spec_fanout')) {
-        recordGuardrailIntercept(S, 'spec_fanout');
+        recordGuardrailIntercept(S, 'spec_fanout', 1);
         independentFixHours = 3;
         specFanoutIntercepted = true;
       } else {
@@ -10278,7 +10361,7 @@ function openReviewDefectChoice(S, actionId, sourceMeta, opts = {}) {
       && hasChip(S, 'spec_fanout')
       && consumeSynergyUse(S, 'spec_fanout')
     ) {
-      recordGuardrailIntercept(S, 'spec_fanout');
+      recordGuardrailIntercept(S, 'spec_fanout', 1);
       independentFixHours = 1;
       specFanoutIntercepted = true;
     } else {
@@ -10576,7 +10659,7 @@ function triggerTacticalTornado(S, actionId, attemptedCost) {
   recordOutcome(S, actionId, false, 'tacticalTornado', msg(shielded ? 'stamp_tactical_tornado_shield' : 'stamp_tactical_tornado'), {
     consequence: shielded
       ? guardrailInterceptMsg(S, 'tdd_seams', 'notice_guardrail_intercept_build', msg(tornadoNoticeKey))
-      : msg(tornadoNoticeKey),
+      : msg(getModePolicy(S).hasRepoHealth ? tornadoNoticeKey : 'overloadCampaign'),
     speaker: shielded ? 'matt' : 'bot',
     emotion: shielded ? 'approve' : 'tornado',
     bark: msg(shielded ? 'synergy_tdd_seams_bark' : 'bark_tactical_tornado'),
@@ -10857,6 +10940,7 @@ export function observe(S) {
     glossaryWording: (S.shelf && S.shelf.glossaryWording) || null,
     glossaryProofResult: m.glossaryProofResult || null,
     reviewFixHours: m.pendingReviewChoice ? m.pendingReviewChoice.fixHours : 0,
+    buildDeadline: buildDeadline(S),
     reviewFixFatal: isReviewFixFatal(S),
     reviewPushBaseDamage: m.pendingReviewChoice ? (m.pendingReviewChoice.pushDamage || 0) : 0,
     reviewPushDamage: (() => {
@@ -10878,6 +10962,8 @@ export function observe(S) {
 function resolveDebriefCmd(actionId, loc, legacyFallback = '') {
   if (!actionId) return legacyFallback;
   if (String(actionId).startsWith('wayfinder_pick_')) return '/wayfinder';
+  if (actionId === 'glossary_precise') return i18nT(loc, 'debrief_cmd_glossary_precise');
+  if (actionId === 'glossary_vague') return i18nT(loc, 'debrief_cmd_glossary_vague');
   if (String(actionId).startsWith('denis_hack')) {
     return i18nT(loc, 'debrief_cmd_denis_hack');
   }
@@ -10920,8 +11006,8 @@ function formatDebriefEntries(rawLog, loc, state = null) {
       actionCmd: resolveDebriefCmd(e.action, loc, legacyLabel),
       ok: Boolean(e.ok),
       notice: e.notice || '',
-      rec: e.rec || '',
-      recCmd: e.rec ? resolveDebriefCmd(e.rec, loc, '') : '',
+      rec: e.rec !== e.action ? (e.rec || '') : '',
+      recCmd: e.rec && e.rec !== e.action ? resolveDebriefCmd(e.rec, loc, '') : '',
       rolledBack: Boolean(e.rolledBack),
       usedDirectHint: Boolean(e.usedDirectHint),
       stageNum,
@@ -10972,7 +11058,8 @@ function buildTutorialShelfTrack(S, loc) {
     ariaLabel: i18nT(loc, 'shelfTrackAria'),
     steps: [
       { id: 'docs-agents', code: 'docs/agents', label: i18nT(loc, 'shelfTrack_docs_agents'), done: Boolean(sh.docsAgents) },
-      { id: 'glossary', code: 'GLOSSARY', label: i18nT(loc, 'shelfTrack_glossary'), done: Boolean(sh.glossary) },
+      // This step tracks requirements. An early /clear can leave just the glossary file.
+      { id: 'glossary', code: 'GLOSSARY', label: i18nT(loc, 'shelfTrack_glossary'), done: Boolean(m.grilled) },
       { id: 'spec', code: 'SPEC', label: i18nT(loc, 'shelfTrack_spec'), done: Boolean(sh.spec) },
       { id: 'tickets', code: 'TICKETS', label: i18nT(loc, 'shelfTrack_tickets'), done: Boolean(sh.tickets) },
       { id: 'pr', code: 'PR', label: i18nT(loc, 'shelfTrack_pr'), done: Boolean(m.prMerged || m.retroWindow) },
@@ -11070,6 +11157,12 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
     if (id === 'handoff' && m && isReadyForHandoffBack(m)) {
       dynamicLabel = i18nT(loc, 'handoffReturnLabel');
       dynamicFocusLabel = i18nT(loc, 'act_handoff_return_focus');
+    } else if (id === 'handoff' && getModePolicy(S).focusedTable) {
+      dynamicFocusLabel = i18nT(loc, 'act_handoff_focus', { k: getHandoffPreview(S).nextK });
+    }
+    if (id === 'clear' && m.num === 2 && m.triaged && !m.implementDirtyInWindow
+      && getModePolicy(S).focusedTable && S.contextK < 50) {
+      dynamicFocusLabel = i18nT(loc, 'clearLowStack');
     }
     if (id === 'subagent' && canNightSubagentPrecheck(S)) {
       dynamicFocusLabel = i18nT(loc, 'act_subagent_night_focus');
@@ -11572,6 +11665,9 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       return {
         stageNum: last.stageNum,
         title: i18nT(loc, 'debriefTitle', { n: last.stageNum }),
+        result: resolveMsg(loc, last.result),
+        hoursLeft: last.hoursLeft,
+        hoursLimit: last.hoursLimit,
         count: entries.length,
         hadEvents: Boolean(last.hadEvents),
         withoutRetro: Boolean(last.withoutRetro),

@@ -2,9 +2,9 @@
   {
     "id": "skill-grill",
     "title": "Skill Grill",
-    "subtitle": "Roast the idea before your agent burns out",
-    "description": "Play skill cards to get your project ready for Friday’s demo.",
-    "genre": "Comic Roguelite",
+    "subtitle": "Build with AI. Five days to ship.",
+    "description": "Ship two-click checkout by Friday. Bot forgets details, the team is rushing you and every move costs time. Can you get it live?",
+    "genre": "Card strategy",
     "tags": [
       "Ship Week · Free Run · Daily Grill",
       "25-card Skill Codex",
@@ -37,9 +37,9 @@
     "i18n": {
       "ru": {
         "title": "Скилл-Гриль",
-        "subtitle": "Прожарь идею раньше, чем сгорит агент",
-        "description": "Разыгрывай карты скиллов и доведи проект до пятничного демо.",
-        "genre": "Комикс-рогалик",
+        "subtitle": "Разработка с ИИ. До релиза пять дней.",
+        "description": "До пятницы нужно запустить оплату в два клика. Бот забывает детали, коллеги торопят, а каждый ход стоит времени. Сможешь довести проект до релиза?",
+        "genre": "Карточная стратегия",
         "tags": [
           "Неделя до прода · Свободный забег · Гриль дня",
           "Кодекс скиллов (25)",
@@ -67,9 +67,9 @@
       },
       "en": {
         "title": "Skill Grill",
-        "subtitle": "Roast the idea before your agent burns out",
-        "description": "Play skill cards to get your project ready for Friday’s demo.",
-        "genre": "Comic Roguelite",
+        "subtitle": "Build with AI. Five days to ship.",
+        "description": "Ship two-click checkout by Friday. Bot forgets details, the team is rushing you and every move costs time. Can you get it live?",
+        "genre": "Card strategy",
         "tags": [
           "Ship Week · Free Run · Daily Grill",
           "25-card Skill Codex",

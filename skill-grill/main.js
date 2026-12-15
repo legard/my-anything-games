@@ -6,10 +6,12 @@ import GAME_RULES, {
   CAMPAIGN_RETRO_FILE_BY_ID,
   getViewModel,
   getModePolicy,
+  getHandoffCapK,
   MODE_POLICIES,
   getCompactMinK,
   resolveLearnCopyKey,
   requestHint,
+  buildDeadline,
   preserveMonotonicRunFlags,
   setSettings,
   buildDailyShareText,
@@ -38,10 +40,13 @@ import {
   getPhaseBoundaryTree,
   getSkillFlavor,
   buildTomorrowPlan,
-  toBareAgentPrompt,
   formatPromptWithTask,
   predictActionContextPreview as predictActionContextPreviewWithRules,
 } from './codex.js';
+import {
+  groups, currentRoute, confirmations, mergeMastery, createGuideCopy,
+  lessons, lessonForCard, lessonReview, couponAvailable,
+} from './guide.js';
 import {
   formatTokens,
   formatUnit,
@@ -70,6 +75,9 @@ import {
   IDLE_PREFETCH_NIGHT_BOUNDARIES,
   IDLE_PREFETCH_NEAR_CARDS,
 } from './motion-vfx.js';
+import { createDesk, deskMiniature } from './desk.js';
+import { celebrate, connectCascade, deskProp, sampleStack, stackEffect, stopEffects } from './game-feel.js';
+import { createPortraitPainter } from './portrait-motion.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -109,6 +117,7 @@ const ui = {
   missionNoisySpecPill: $('#mission-noisy-spec-pill'),
   missionTitle: $('#mission-title'),
   missionText: $('#mission-text'),
+  missionDetails: $('#mission-details'),
   retroHeaderActions: $('#retro-header-actions'),
   retroDebriefBtn: $('#retro-debrief-btn'),
   transitionDebriefBtn: $('#transition-debrief-btn'),
@@ -192,8 +201,12 @@ const ui = {
   stackZoneFill: $('#stack-zone-fill'),
   stackZonePreview: $('#stack-zone-preview'),
   stackBlocks: $('#stack-blocks'),
+  stackClearPreview: $('#stack-clear-preview'),
+  stackClearTitle: $('#stack-clear-title'),
+  stackClearDetail: $('#stack-clear-detail'),
 
   shelfSpace: $('#shelf-space'),
+  shelfSub: $('#shelf-sub'),
   reviewScanner: $('#review-scanner'),
   mobileShelfToggle: $('#mobile-shelf-toggle'),
   shelfCollapsible: $('#shelf-collapsible'),
@@ -371,6 +384,9 @@ const ui = {
   codexComicsBtn: $('#codex-comics-btn'),
   codexLocaleBtn: $('#codex-locale-btn'),
   codexTabs: $('#codex-tabs'),
+  codexSearch: $('#codex-search'),
+  codexCount: $('#codex-count'),
+  codexScroll: $('#codex-scroll'),
   codexShowAll: $('#codex-show-all'),
   codexModeFootnote: $('#codex-mode-footnote'),
   codexGrid: $('#codex-grid'),
@@ -451,6 +467,8 @@ const UNLOCKED_STRIPS_KEY = 'skill-grill-unlocked-strips-v1';
 const TOUR_SEEN_KEY = 'skill_grill_tour_seen_v1';
 const RUN_RECORD_KEY = 'skill-grill-run-record-v1';
 const DAILY_HISTORY_KEY = 'skill-grill-daily-history-v1';
+const LESSONS_KEY = 'skill-grill-viewed-lessons-v1';
+const MASTERY_KEY = 'skill-grill-mastery-v1';
 const CODEX_SEEN_KEY = 'skill-grill-codex-seen-v1';
 const RESET_GEN_KEY = 'skill-grill-reset-gen-v1';
 
@@ -465,6 +483,8 @@ const PROGRESS_STORAGE_KEYS = new Set([
   TOUR_SEEN_KEY,
   RUN_RECORD_KEY,
   DAILY_HISTORY_KEY,
+  LESSONS_KEY,
+  MASTERY_KEY,
   CODEX_SEEN_KEY,
 ]);
 
@@ -609,6 +629,30 @@ function loadCodexSeenFromStorage() {
     saveJson(CODEX_SEEN_KEY, clean);
   }
   return clean;
+}
+
+function loadViewedLessons() {
+  return loadStringArray(LESSONS_KEY).filter(id => Object.hasOwn(lessons, id));
+}
+
+const viewedLessons = new Set(loadViewedLessons());
+
+function markLessonViewed(id) {
+  if (viewedLessons.has(id) || staleSession || isResetGenerationStale()) return;
+  for (const other of loadViewedLessons()) viewedLessons.add(other);
+  viewedLessons.add(id);
+  saveJson(LESSONS_KEY, [...viewedLessons]);
+}
+
+let mastery = mergeMastery(localResetGeneration, loadJson(MASTERY_KEY, null));
+function recordMastery(S) {
+  if (!isMainCampaignState(S)) return;
+  const credits = confirmations(S.runLog);
+  if (!credits.length) return;
+  const skills = {};
+  for (const { id, stage, solo } of credits) skills[id] = { applied: [stage], solo: solo ? [stage] : [] };
+  mastery = mergeMastery(localResetGeneration, mastery, loadJson(MASTERY_KEY, null), { generation: localResetGeneration, skills });
+  saveJson(MASTERY_KEY, mastery);
 }
 
 const codexSeen = new Set(loadCodexSeenFromStorage());
@@ -777,6 +821,7 @@ let lastWasMobileViewport = window.innerWidth <= 780;
 let mobileFocusedAction = null; // { type: 'card' | 'boundary' | 'denis' | 'retro', id: string }
 let mobileCommitInFlight = false;
 let moreDrawerOpen = false;
+let deskScrollBeforeDrawer = null;
 let lastMoreDrawerStageKey = '';
 let activeMobileSheet = null; // null | 'boundaries' | 'stack' | 'retro'
 let mobileSheetReturnFocus = null;
@@ -793,6 +838,11 @@ function getReturnFocusSelector(el) {
 
 function isMobileM2Viewport() {
   return window.innerWidth <= 780;
+}
+
+// Keep the card interaction independent of the portrait-only sheet layout.
+function usesCardConfirmation() {
+  return isMobileM2Viewport() || (ui.stage.dataset.focusedTable === '1' && isTouchPrimary());
 }
 
 function isMobileLandscapeViewport() {
@@ -1151,11 +1201,14 @@ function renderMobileConfirmDock(view) {
   if (!ui.mobileConfirmDock) return;
   const isBoss = Boolean(view && view.boss && view.boss.active);
   const inRunMap = Boolean(view && view.run && view.run.active && view.run.phase === 'map');
-  const showDock = Boolean(view && isMobileM2Viewport() && !isBoss && !inRunMap && view.status === 'playing');
+  const showDock = Boolean(view && usesCardConfirmation() && (isMobileM2Viewport() || mobileFocusedAction)
+    && !isBoss && !inRunMap && view.status === 'playing');
   ui.mobileConfirmDock.hidden = !showDock;
   ui.stage.classList.toggle('has-mobile-dock', showDock);
   if (!showDock) {
     ui.stage.style.removeProperty('--m2-dock-space');
+    ui.mobileConfirmDock.classList.remove('is-active');
+    syncMobileFocusVisuals();
     return;
   }
   ui.stage.style.setProperty('--m2-dock-space', '112px');
@@ -1166,7 +1219,13 @@ function renderMobileConfirmDock(view) {
     ui.mobileConfirmDock.classList.remove('is-active');
     if (ui.mcdIdle) {
       ui.mcdIdle.hidden = false;
-      ui.mcdIdle.textContent = t('mobileConfirmIdle');
+      ui.mcdIdle.textContent = moreDrawerOpen ? t('mobileMoreIdle') : t('mobileConfirmIdle');
+      const prep = view.mission?.prepProgress;
+      if (view.mission?.tutorial && prep && !view.mission.retroWindow) {
+        const progress = document.createElement('strong');
+        progress.textContent = t('shelfPrepBadge', prep);
+        ui.mcdIdle.prepend(progress);
+      }
     }
     if (ui.mcdActive) ui.mcdActive.hidden = true;
     syncMobileFocusVisuals();
@@ -1187,7 +1246,10 @@ function renderMobileConfirmDock(view) {
       ui.mcdForecast.textContent = '';
     }
   }
-  if (ui.mcdDesc) ui.mcdDesc.textContent = resolved.desc || '';
+  if (ui.mcdDesc) {
+    ui.mcdDesc.textContent = resolved.id === 'clear' && resolved.forecast?.lossWarning
+      ? resolved.forecast.lossWarning : (resolved.desc || '');
+  }
   if (ui.mobileConfirmPlay) {
     ui.mobileConfirmPlay.textContent = resolved.unaffordable
       ? t('mobileConfirmNoHours')
@@ -1209,7 +1271,8 @@ function renderMobileConfirmDock(view) {
 }
 
 function focusMobileAction(type, id) {
-  if (!kernel.S || !isMobileM2Viewport()) return;
+  if (!kernel.S || !usesCardConfirmation()) return;
+  hideCardInfo();
   mobileFocusedAction = { type, id };
   mobileCommitInFlight = false;
   soundEngine.playClick();
@@ -1588,6 +1651,9 @@ function applyCrossTabResetSync(newGen) {
   seenStrips.clear();
   unlockedStrips.clear();
   unlockedStrips.add('strip_act1_open');
+  viewedLessons.clear();
+  mastery = mergeMastery(localResetGeneration);
+  bookHistory.length = 0;
   codexSeen.clear();
   codexActiveCategory = 'all';
   if (typeof ui !== 'undefined') {
@@ -1715,6 +1781,19 @@ window.addEventListener('storage', (e) => {
     Object.assign(dailyHistory, loadDailyHistoryFromStorage());
   } else if (e.key === RUN_RECORD_KEY) {
     Object.assign(runRecord, loadRunRecordFromStorage());
+  } else if (e.key === LESSONS_KEY) {
+    if (isResetGenerationStale()) return;
+    if (e.newValue === null) viewedLessons.clear();
+    else for (const id of loadViewedLessons()) viewedLessons.add(id);
+    if (activeModal === 'codex' && bookPage === 'gallery') renderCodexModal();
+  } else if (e.key === MASTERY_KEY) {
+    if (isResetGenerationStale()) return;
+    const stored = loadJson(MASTERY_KEY, null);
+    mastery = mergeMastery(localResetGeneration, stored, stored && mastery);
+    if (stored?.generation === localResetGeneration && JSON.stringify(mastery) !== JSON.stringify(stored)) {
+      saveJson(MASTERY_KEY, mastery);
+    }
+    if (activeModal === 'codex') renderCodexModal();
   } else if (e.key === CODEX_SEEN_KEY) {
     if (e.newValue === null) {
       codexSeen.clear();
@@ -1810,7 +1889,7 @@ let currentLocale = resolveLocale();
 let userExplicitLocaleChoice = false;
 let dict = {};
 let activeModal = null; // null | 'pause' | 'guide' | 'levels' | 'comics' | 'debrief' | 'confirm'
-let debriefModalSource = 'stage'; // 'stage' | 'last-stage' | 'full-week'
+let debriefModalSource = 'stage'; // 'stage' | 'last-stage' | 'transition' | 'full-week'
 let debriefFullWeekMode = 'issues'; // 'issues' | 'all'
 let migrationNoticeVisible = false;
 let pendingConfirm = null;
@@ -2059,6 +2138,7 @@ const GUIDE_V2_HTML_MAP = Object.freeze({
   guideRulesS5Li4: 'guideRulesS5Li4V2',
   guideRulesS5Li5: 'guideRulesS5Li5V2',
   guideRef2Review: 'guideRef2ReviewV2',
+  guideRef2NoisySpec: 'guideRef2NoisySpecV2',
   guideRef2Glossary: 'guideRef2GlossaryV2',
   guideRulesS4Li4: 'guideRulesS4Li4V2',
   guideRef3Carry: 'guideRef3CarryV2',
@@ -2086,6 +2166,7 @@ function syncGuideForPolicy(policy) {
   });
   if (ui.guideResHealthLi) ui.guideResHealthLi.hidden = isV2;
   if (ui.guideRefScoreSection) ui.guideRefScoreSection.hidden = isV2;
+  $('#guide-conflict').hidden = !isV2;
 }
 
 function applyStaticI18n() {
@@ -2412,6 +2493,10 @@ function renderPortraitInto(container, speaker, emotion = 'calm') {
     container.dataset.portraitKey = `${sp}:${em}:${firstReadyUrl}`;
   }
   tryLoad(0, 0);
+  // Animate a new pose once, even when the same panel is re-rendered many times.
+  if (firstReadyUrl === primaryUrl && container.matches('.portrait-frame, .mid-event-portrait')) {
+    playTeamPose(container);
+  }
 }
 
 function makePanelFallbackSvg(panel) {
@@ -3656,6 +3741,7 @@ function openComicStrip(stripId, { archetypeId = 'architect', isRewatch = false,
   syncAudioMood();
   syncDialogFocusAndInert();
   syncArtStageSnapshot();
+  resetIdle();
 }
 
 function shouldAutoStartSpotlightTour() {
@@ -3674,6 +3760,9 @@ function closeComicStrip() {
   ui.comicOverlay.hidden = true;
   syncAudioMood();
   syncDOM();
+  if (!wasRewatch && closedStripId === 'strip_victory_epilogue' && G.status() === 'won') {
+    playVictory(getViewModel(kernel.S, currentLocale), false);
+  } else if (!wasRewatch) playTeamPose(ui.missionPortrait);
   if (closedStripId === 'strip_boss_matt_intro' && !wasRewatch) {
     soundEngine.playCue('boss_round');
     if (!wasFromGallery && kernel.S && kernel.S.boss && kernel.S.boss.active) {
@@ -3882,6 +3971,7 @@ function renderTourStep() {
   syncAudioMood();
   syncDialogFocusAndInert();
   syncArtStageSnapshot();
+  resetIdle();
 }
 
 function advanceComicPanel(delta = 1) {
@@ -4047,7 +4137,157 @@ let lastVfxEvent = null;
 let pendingHandDeal = false;
 let activeVfxTimers = [];
 
+const TEAM_POSES = {
+  lena: ['pitch', 'skeptic', 'urgent', 'happy'],
+  denis: ['cocky', 'rush', 'panic', 'respect'],
+};
+const activePortraits = new Map();
+
+function playTeamPose(container) {
+  const [actor, emotion] = (container.dataset.portraitKey || '').split(':');
+  const pose = TEAM_POSES[actor]?.indexOf(emotion) ?? -1;
+  if (pose >= 0) playPortrait(container, actor, pose);
+}
+
+// One short, interruptible beat per portrait. Keep the original WebP underneath
+// for slow loads, sibling/SVG fallbacks and the static final frame.
+function playPortrait(container, actor, pose, options = {}) {
+  if (!container || isMotionReduced() || document.hidden) return;
+  const img = container.querySelector('img');
+  const key = container.dataset.portraitKey;
+  if (!img || !key) return;
+  const [speaker, emotion] = key.split(':');
+  const url = `assets/characters/${speaker}-${emotion}.webp`;
+  if (!key.endsWith(':' + url) || !img.src.split('?')[0].endsWith('/' + url)) return;
+
+  activePortraits.get(container)?.();
+  const layer = document.createElement('canvas');
+  layer.setAttribute('aria-hidden', 'true');
+  layer.className = 'portrait-motion';
+  layer.dataset.beat = options.beat || emotion;
+  const duration = options.duration || 1450;
+  let frame, paint, start;
+  function stop() {
+    cancelAnimationFrame(frame);
+    layer.remove();
+    activePortraits.delete(container);
+  }
+  function tick(now) {
+    if (container === ui.missionPortrait && (activeComic || activeModal)) return stop();
+    if (!img.isConnected || container.dataset.portraitKey !== key || document.hidden || isMotionReduced()) {
+      return stop();
+    }
+    start ??= now;
+    const elapsed = now - start;
+    if (elapsed >= duration || (options.idle && !boardAwake())) return stop();
+    if (img.naturalWidth && !paint) {
+      if (!isElementRendered(container) || elapsed > 400) return stop();
+      const size = Math.ceil(Math.max(img.clientWidth, img.clientHeight) * Math.min(devicePixelRatio, 1.5));
+      layer.width = layer.height = size;
+      const ctx = layer.getContext('2d');
+      if (!ctx) return stop();
+      ctx.scale(size / 512, size / 512);
+      paint = createPortraitPainter(ctx);
+      container.appendChild(layer);
+    }
+    if (paint) {
+      paint(actor, pose, elapsed, options);
+      layer.style.opacity = String(Math.min(1, elapsed / 72, (duration - elapsed) / 180));
+    }
+    frame = requestAnimationFrame(tick);
+  }
+  stop.idle = options.idle;
+  activePortraits.set(container, stop);
+  frame = requestAnimationFrame(tick);
+}
+
+// Idle beats run once per pause. They never replace the result of a move.
+let idleTimer, lastInput = 0, lastAmbience = -Infinity;
+const gaze = { tracking: true, idle: true, focused: true, beat: 'look', duration: 880 };
+
+function boardAwake() {
+  return kernel.S && !document.hidden && !activeComic && !activeModal && !activeTour
+    && !activeMobileSheet && !ui.stage.classList.contains('in-run-map')
+    && !kernel.S.boss?.active && G.status() === 'playing' && ui.modalBackdrop.hidden;
+}
+
+function idleBeat(index) {
+  if (!boardAwake() || isMotionReduced()) return;
+  const S = kernel.S;
+  const tired = S.shift === 'night';
+  if (index === 0) {
+    if (!activePortraits.has(ui.botPortrait) && S.zone.id === 'smart') {
+      playPortrait(ui.botPortrait, 'bot', S.botEmotion === 'strained' ? 2 : 0,
+        { idle: true, focused: true, tracking: true, beat: 'blink', duration: 650, tired });
+    }
+    if (performance.now() - lastAmbience > 30000 && !fastMode) {
+      lastAmbience = performance.now();
+      const cue = S.hoursLeft <= 2 ? 'desk_tick' : tired ? 'desk_night' : 'desk_cup';
+      if (cue !== 'desk_cup' || ui.stage.dataset.friday !== '1') soundEngine.playCue(cue);
+    }
+    idleTimer = setTimeout(() => idleBeat(1), 6500);
+  } else if (index === 1) {
+    if (ui.missionPortrait.dataset.speaker === 'lena') {
+      triggerOverlayAnim(ui.missionPortrait, 'is-checking-time', 1800);
+    }
+    const denis = isElementRendered(ui.denisHackPocket) ? ui.denisHackPocket : null;
+    if (denis) triggerOverlayAnim(denis, 'is-sneaking', 1200);
+    idleTimer = setTimeout(() => idleBeat(2), tired ? 3500 : 10500);
+  } else if (S.zone.id === 'smart' && S.botEmotion !== 'strained') {
+    playPortrait(ui.botPortrait, 'bot', 0, { beat: 'sleep', idle: true, focused: true, duration: 4100 });
+  }
+}
+
+function resetIdle() {
+  clearTimeout(idleTimer);
+  const stop = activePortraits.get(ui.botPortrait);
+  if (stop?.idle) stop();
+  if (!document.hidden && !isMotionReduced()) idleTimer = setTimeout(() => idleBeat(0), 5500);
+}
+
+function glance(zone, event) {
+  if (isMotionReduced() || !boardAwake() || kernel.S.zone.id === 'dumb') return;
+  const current = activePortraits.get(ui.botPortrait);
+  if (current && !current.idle) return;
+  const danger = zone === 'dumb' || zone === 'risk' || kernel.S.botEmotion === 'strained';
+  const beat = danger ? 'warning' : 'look';
+  gaze.tired = kernel.S.shift === 'night';
+  if (event) {
+    const center = getElCenter(ui.botPortrait);
+    gaze.look = Math.tanh((event.clientX - center.x) / (innerWidth * .48));
+    gaze.gazeY = Math.tanh((event.clientY - center.y) / (innerHeight * .48));
+  }
+  if (current && gaze.beat === beat && ui.botPortrait.querySelector('[data-beat="' + beat + '"]')) return;
+  gaze.beat = beat;
+  playPortrait(ui.botPortrait, 'bot', danger ? 2 : 0, gaze);
+}
+
+document.addEventListener('pointermove', event => {
+  if (event.pointerType !== 'mouse' || isMotionReduced()) return;
+  const card = event.target.closest?.('.playing-card');
+  if (card && !card.disabled) {
+    const box = card.parentElement.getBoundingClientRect();
+    const x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    const y = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
+    card.style.setProperty('--pitch', ((.5 - y) * 6).toFixed(2) + 'deg');
+    card.style.setProperty('--yaw', ((x - .5) * 7).toFixed(2) + 'deg');
+    card.style.setProperty('--shine', (x * 100).toFixed(1) + '%');
+  }
+  const now = performance.now();
+  if (now - lastInput < 48) return;
+  lastInput = now;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => idleBeat(0), 5500);
+  glance(card?.querySelector('[data-forecast-zone]')?.dataset.forecastZone || ui.flaskGhost?.dataset.zone, event);
+}, { passive: true });
+for (const event of ['pointerdown', 'keydown', 'visibilitychange']) {
+  document.addEventListener(event, resetIdle, true);
+}
+
 function clearVfxTimers() {
+  stopEffects();
+  clearTimeout(idleTimer);
+  for (const stop of activePortraits.values()) stop();
   const pending = activeVfxTimers;
   activeVfxTimers = [];
   for (const entry of pending) {
@@ -4207,10 +4447,11 @@ function triggerOverlayAnim(el, cls, durationMs) {
   scheduleVfxTimer(() => el.classList.remove(cls), durationMs);
 }
 
-function triggerBotPortraitRecoil() {
-  if (isMotionReduced()) return;
-  triggerOverlayAnim(ui.botPortrait, 'is-recoil', 280);
-  triggerOverlayAnim(ui.botZonePill, 'is-pop', 280);
+function reactToMove(container, emotion, { clear, tornado, built, forgot, look = 0 }) {
+  const beat = tornado || emotion === 'tornado' ? 'tornado'
+    : clear ? 'clear' : emotion === 'strained' ? 'risk' : built ? 'built' : 'focus';
+  const pose = { tornado: 3, risk: 2, clear: 1, built: 0, focus: 0 }[beat];
+  playPortrait(container, 'bot', pose, { beat: forgot ? 'forgot' : beat, look, focused: beat === 'focus' });
 }
 
 function flashHealthDeltaBadge(deltaPct) {
@@ -4245,11 +4486,12 @@ function spreadHandNeighbors(hoverIdx) {
 function animateCascadeStagger() {
   if (isMotionReduced() || !ui.newsCascade || ui.newsCascade.hidden) return;
   const pills = Array.from(ui.newsCascade.querySelectorAll('.cascade-chip-btn'));
+  if (ui.newsCascade.querySelector('.chain-count')) connectCascade(ui.newsCascade);
   pills.forEach((pill, i) => {
     scheduleVfxTimer(() => {
       pill.classList.add('is-lit');
       scheduleVfxTimer(() => pill.classList.remove('is-lit'), 340);
-    }, i * 105, () => pill.classList.remove('is-lit'));
+    }, 50 + i * 105, () => pill.classList.remove('is-lit'));
   });
 }
 
@@ -4264,7 +4506,10 @@ function orchestrateMoveVfx({
   prevHealth,
   prevContextK,
   prevStackIds,
+  stackLayers,
   prevShelfMap,
+  prevTicketsDone,
+  prevZone,
   prevRetroIds,
   view,
   S,
@@ -4282,22 +4527,49 @@ function orchestrateMoveVfx({
       }
     }
   }
-  if (isMotionReduced()) {
+  if (document.hidden || isMotionReduced()) {
     lastVfxEvent = { type: 'reduced', actId };
     return;
   }
 
   const flaskEl = ui.flaskTube || ui.stackSpace;
   const flaskPt = getElCenter(flaskEl);
-  const shelfPt = getElCenter(ui.shelfItems || ui.shelfSpace);
+  const shelfPt = getElCenter(ui.shelfItems, getElCenter(ui.mobileShelfToggle, getElCenter(ui.shelfSpace)));
   const fromPt = sourcePt || getElCenter(ui.handCards || ui.objects);
   const nextHealth = (view.resources && typeof view.resources.repoHealth === 'number') ? view.resources.repoHealth : prevHealth;
   const hpDelta = nextHealth - prevHealth;
   const tokDelta = (view.resources ? view.resources.contextK : prevContextK) - prevContextK;
 
+  const built = prevTicketsDone !== null && S.shelf.ticketsDoneCount > prevTicketsDone
+    && view.feedback.ok && !rolledBack && !isTornado;
+  const cleared = actId === 'clear' && !rolledBack && view.feedback.ok;
+  if (isTornado) stackEffect(ui.flaskTube, 'vortex', stackLayers);
+  else if (!rolledBack && view.feedback.ok && (actId === 'clear' || actId === 'compact')) {
+    stackEffect(ui.flaskTube, actId, stackLayers);
+  }
+  if (sourcePt) vfxEngine.spawnRing(fromPt.x, fromPt.y, '#ffe174', 42, 185);
+  reactToMove(ui.botPortrait, view.bot.emotion, {
+    clear: cleared,
+    // A ticket can be built between two clears. Only count this stage's successful clears.
+    forgot: cleared && S.levelLog.slice(-3, -1).some(e => e.action === 'clear' && e.ok && !e.rolledBack),
+    tornado: isTornado,
+    built,
+    look: Math.max(-1, Math.min(1, (fromPt.x - getElCenter(ui.botPortrait).x) / 240)),
+  });
+  if (prevZone !== S.zone.id) triggerOverlayAnim(ui.botZonePill, 'is-pop', 280);
+  if (built) {
+    const filled = ui.shelfItems.querySelectorAll('.shelf-progress i.is-filled');
+    for (const [index, segment] of Array.from(filled).slice(prevTicketsDone).entries()) {
+      segment.style.setProperty('--fill-delay', `${220 + 70 * index}ms`);
+      triggerOverlayAnim(segment, 'is-new-ticket', 850);
+    }
+    if (!isElementRendered(ui.shelfItems)) triggerOverlayAnim(ui.mobileShelfToggle, 'is-received', 800);
+  }
+
   // Pulse #news & pop Stage Moves counter on every non-reduced move
   if (ui.news) {
     triggerOverlayAnim(ui.news, 'is-move-pulse', 420);
+    triggerOverlayAnim(ui.newsStamp, 'is-reviewed', 660);
   }
   if (ui.moveHistorySummary) {
     triggerOverlayAnim(ui.moveHistorySummary, 'is-bump', 280);
@@ -4314,6 +4586,10 @@ function orchestrateMoveVfx({
       }
     }
   }
+  if (newStackEls.length && !isTornado && actId !== 'compact') {
+    triggerOverlayAnim(ui.flaskTube, 'is-settling', 420);
+  }
+  if (view.resources.zone.id === 'risk' && tokDelta > 0) triggerOverlayAnim(ui.flaskTube, 'is-rattling', 670);
   const landedStackPt = newStackEls.length
     ? getElCenter(newStackEls[newStackEls.length - 1], flaskPt)
     : flaskPt;
@@ -4331,7 +4607,7 @@ function orchestrateMoveVfx({
       if (!folderEl) continue;
       if (item.status === 'bomb') {
         newBombEl = folderEl;
-      } else if (item.status === 'done') {
+      } else if (item.status === 'done' || (item.id === 'tickets' && prevStatus === undefined)) {
         changedFolders.push({ item, el: folderEl });
       }
     }
@@ -4388,7 +4664,6 @@ function orchestrateMoveVfx({
     lastVfxEvent = { type: 'tornado', actId };
     vfxEngine.triggerHitStop(60);
     vfxEngine.shakeElement(ui.botWorld, 8, 280, -1, 1);
-    triggerBotPortraitRecoil();
     const riskMax = (view.resources && view.resources.riskMax) || 145;
     vfxEngine.spawnRing(flaskPt.x, flaskPt.y - 26, '#ff5c62', 84, 340);
     vfxEngine.spawnBurst(flaskPt.x, flaskPt.y - 20, { count: 24, kind: 'crimson', speedMin: 90, speedMax: 260, gravity: 220 });
@@ -4403,14 +4678,15 @@ function orchestrateMoveVfx({
     lastVfxEvent = { type: 'clear', actId };
     triggerOverlayAnim(ui.clearSweepOverlay, 'is-sweeping', 440);
     vfxEngine.triggerHitStop(45);
-    triggerBotPortraitRecoil();
     vfxEngine.spawnBurst(flaskPt.x, flaskPt.y, { count: 20, kind: 'dotMint', speedMin: 60, speedMax: 210, gravity: -90 });
-    vfxEngine.spawnComicStamp(flaskPt.x, flaskPt.y - 22, t('vfxStampClear'), '#3be0b2', '#102923', 680);
+    const clearStamp = ui.flaskTube?.clientWidth < 100 && window.innerWidth <= 780 ? '0k' : t('vfxStampClear');
+    vfxEngine.spawnComicStamp(flaskPt.x, flaskPt.y - 22, clearStamp, '#3be0b2', '#102923', 680);
     if (ui.shelfSpace) {
       triggerOverlayAnim(ui.shelfSpace, 'is-persisted-glow', 1400);
     }
     if (ui.shelfItems) {
-      ui.shelfItems.querySelectorAll('.shelf-card:not(.status-pending)').forEach((folderEl) => {
+      ui.shelfItems.querySelectorAll('.shelf-card:is(.status-done, .status-active)').forEach((folderEl, i) => {
+        folderEl.style.setProperty('--safe-delay', `${160 + Math.min(i, 7) * 80}ms`);
         triggerOverlayAnim(folderEl, 'is-safe-pulse', 1400);
       });
     }
@@ -4424,7 +4700,6 @@ function orchestrateMoveVfx({
     triggerOverlayAnim(ui.compactJawBot, 'is-crushing', 320);
     vfxEngine.triggerHitStop(45);
     vfxEngine.shakeElement(ui.botWorld, 5, 220, 1, 0.6);
-    triggerBotPortraitRecoil();
     vfxEngine.spawnBurst(flaskPt.x, flaskPt.y, { count: 16, kind: 'dotSmoke', speedMin: 45, speedMax: 155, gravity: 40 });
     vfxEngine.spawnComicStamp(flaskPt.x, flaskPt.y - 18, t('vfxStampCompact'), '#e89b2c', '#191224', 700);
     return;
@@ -4444,7 +4719,6 @@ function orchestrateMoveVfx({
     const targetPt = noisePt || flaskPt;
     const outPt = { x: targetPt.x + 140, y: Math.max(44, targetPt.y - 90) };
     vfxEngine.triggerHitStop(45);
-    triggerBotPortraitRecoil();
     vfxEngine.spawnDroneMission(fromPt, targetPt, outPt, {
       onGrab: () => {
         vfxEngine.spawnBurst(targetPt.x, targetPt.y, { count: 12, kind: 'dotMint', speedMin: 50, speedMax: 150, gravity: 80 });
@@ -4462,7 +4736,6 @@ function orchestrateMoveVfx({
     lastVfxEvent = { type: 'handoff', actId };
     const targetK = (view.resources && view.resources.contextK) || 18;
     vfxEngine.triggerHitStop(45);
-    triggerBotPortraitRecoil();
     vfxEngine.spawnArcProjectile(fromPt, flaskPt, {
       color: '#fffdf4',
       style: 'envelope',
@@ -4482,7 +4755,6 @@ function orchestrateMoveVfx({
     lastVfxEvent = { type: 'denis_hack', actId };
     const targetPt = noisePt || flaskPt;
     vfxEngine.triggerHitStop(45);
-    triggerBotPortraitRecoil();
     if (hpDelta < 0) flashHealthDeltaBadge(hpDelta);
     vfxEngine.spawnArcProjectile(fromPt, targetPt, {
       style: 'lightning',
@@ -4507,7 +4779,6 @@ function orchestrateMoveVfx({
   if (actId === 'wait-what' && view.feedback.ok && !rolledBack) {
     lastVfxEvent = { type: 'wait-what', actId };
     const targetPt = jargonPt || flaskPt;
-    triggerBotPortraitRecoil();
     const stampTxt = tokDelta < 0
       ? t('vfxStampWaitWhatDelta', { k: Math.abs(tokDelta) })
       : t('vfxStampWaitWhat');
@@ -4545,7 +4816,6 @@ function orchestrateMoveVfx({
         repoPt = getElCenter(ticketsEl, shelfPt);
       }
     }
-    triggerBotPortraitRecoil();
     vfxEngine.spawnArcProjectile(fromPt, repoPt, { color: '#3be0b2', style: 'minibot', durationMs: 300, lift: 84 });
     vfxEngine.spawnArcProjectile(fromPt, { x: repoPt.x + 26, y: repoPt.y - 8 }, { color: '#ffe174', style: 'minibot', durationMs: 340, lift: 52 });
     vfxEngine.spawnArcProjectile(fromPt, landedStackPt, {
@@ -4565,21 +4835,23 @@ function orchestrateMoveVfx({
   if (changedFolders.length > 0 && !rolledBack) {
     lastVfxEvent = { type: 'repo-commit', actId };
     vfxEngine.triggerHitStop(45);
-    triggerBotPortraitRecoil();
     if (hpDelta > 0) flashHealthDeltaBadge(hpDelta);
-    for (const cf of changedFolders) {
-      triggerOverlayAnim(cf.el, 'is-snapping', 380);
-    }
     const lead = changedFolders[0];
-    const folderPt = getElCenter(lead.el, shelfPt);
+    const compact = !isElementRendered(lead.el) && isElementRendered(ui.mobileShelfToggle);
+    const folderPt = compact ? getElCenter(ui.mobileShelfToggle.querySelector('.shelf-stack'), shelfPt)
+      : getElCenter(lead.el, shelfPt);
+    const stamp = compact ? shelfStatusGlyph(lead.item)
+      : lead.item.status === 'done' ? `${lead.item.code} ✓` : lead.item.code;
     vfxEngine.spawnArcProjectile(fromPt, folderPt, {
       color: '#ffe174',
       label: lead.item.code,
       durationMs: 250,
       lift: 68,
       onArrive: () => {
+        if (compact) triggerOverlayAnim(ui.mobileShelfToggle, 'is-received', 800);
+        for (const cf of changedFolders) triggerOverlayAnim(cf.el, 'is-snapping', 380);
         vfxEngine.spawnBurst(folderPt.x, folderPt.y, { count: 12, kind: 'gold', speedMin: 50, speedMax: 160, gravity: 175 });
-        vfxEngine.spawnComicStamp(folderPt.x, folderPt.y - 18, `${lead.item.code} ✓`, '#ffe174', '#241f3a', 600);
+        vfxEngine.spawnComicStamp(folderPt.x, folderPt.y - (compact ? 0 : 18), stamp, '#ffe174', '#241f3a', 600);
       },
     });
     return;
@@ -4597,15 +4869,18 @@ function orchestrateMoveVfx({
   // 11) ROUTINE MOVE: stack squash-and-stretch 300ms + soft arc <= 12 particles, STRICTLY NO stamp!
   if (!isRetroChipSelectionId(actId)) {
     lastVfxEvent = { type: 'routine', actId };
-    triggerBotPortraitRecoil();
     if (hpDelta !== 0) flashHealthDeltaBadge(hpDelta);
-    vfxEngine.spawnArcProjectile(fromPt, landedStackPt, {
-      color: '#ffe174',
-      label: actId,
+    const target = built
+      ? getElCenter(ui.shelfItems.querySelector('[data-shelf-id="tickets"]'),
+        getElCenter(ui.mobileShelfToggle.querySelector('.shelf-latest'), shelfPt))
+      : landedStackPt;
+    vfxEngine.spawnArcProjectile(fromPt, target, {
+      color: built ? '#3be0b2' : '#ffe174',
+      label: built ? `${S.shelf.ticketsDoneCount}/${S.shelf.ticketsTotal}` : actId,
       durationMs: 255,
       lift: 64,
       onArrive: () => {
-        vfxEngine.spawnBurst(landedStackPt.x, landedStackPt.y, { count: 10, kind: 'gold', speedMin: 50, speedMax: 150, gravity: 195 });
+        vfxEngine.spawnBurst(target.x, target.y, { count: 10, kind: built ? 'emerald' : 'gold', speedMin: 50, speedMax: 150, gravity: 195 });
       },
     });
   }
@@ -4759,6 +5034,13 @@ function renderCascadeChips(container, cascadeIds) {
   }
   container.hidden = false;
   container.innerHTML = '';
+  if (list.length > 1 && kernel.S?.ok && !kernel.S.rolledBack) {
+    const tag = document.createElement('span');
+    tag.className = 'chain-count';
+    tag.dataset.short = '×' + list.length;
+    tag.textContent = t('chainCount', { n: list.length });
+    container.appendChild(tag);
+  }
   for (const c of list) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -4824,10 +5106,12 @@ function buildActionForecast(actId) {
 
     if (actId === 'clear') {
       const unsaved = Array.isArray(preview.unsavedWorkingBlocks) ? preview.unsavedWorkingBlocks : [];
-      const hasRepoFiles = Boolean(kernel.S && getViewModel(kernel.S, currentLocale).shelf.some((item) => !item.id.startsWith('chip-')));
-      const lossWarning = unsaved.length > 0
-        ? t('forecastClearWipesBlocks', { blocks: unsaved.map((b) => b.label).join('», «') })
-        : (hasRepoFiles ? t('forecastClearRepoStays') : t('forecastClearRepoEmpty'));
+      const files = preview.preservedFiles || [];
+      const lossWarning = [
+        unsaved.length && t('forecastClearWipesBlocks', { blocks: unsaved.map((b) => b.label).join(', ') }),
+        files.length > 5 ? t('forecastClearRepoStays')
+          : files.length ? t(files.length === 1 ? 'forecastClearSavedOne' : 'forecastClearSaved', { files: files.join(', ') }) : t('forecastClearRepoEmpty'),
+      ].filter(Boolean).join(' ');
       return {
         zone: 'neutral',
         text: `${preview.curK}k → 0k · ${hoursPart}`,
@@ -4951,24 +5235,39 @@ function buildActionForecast(actId) {
 }
 
 function positionCardInfo(anchor) {
+  ui.cardInfo.classList.remove('is-above-card');
   if (isDesktopAnchoredInspector()) {
     ui.cardInfo.classList.add('is-anchored');
     ui.cardInfo.classList.remove('is-floating');
     ui.cardInfo.style.left = '';
     ui.cardInfo.style.top = '';
+    if (!infoPinned && ui.objects.contains(anchor) && window.innerHeight > 460) {
+      // A tall preview can shrink the scrollable desk and steal hover from the card.
+      const card = anchor.getBoundingClientRect();
+      const panel = ui.cardInfo.getBoundingClientRect();
+      if (panel.top < card.bottom && card.top > panel.height + 12) {
+        ui.cardInfo.classList.add('is-above-card');
+        const bottom = ui.inspectorAnchor.getBoundingClientRect().bottom;
+        ui.cardInfo.style.setProperty('--preview-offset', (bottom - card.top + 6) + 'px');
+      }
+    }
     return;
   }
   ui.cardInfo.classList.remove('is-anchored');
   ui.cardInfo.classList.add('is-floating');
   const r = anchor.getBoundingClientRect();
-  const maxW = ui.cardInfo.classList.contains('is-file-preview') ? 390 : 320;
-  const realW = Math.min(maxW, ui.cardInfo.offsetWidth || (maxW - 20), window.innerWidth - 16);
+  // Measure at the full available width before centering a wrapped tooltip.
+  ui.cardInfo.style.left = '8px';
+  const realW = ui.cardInfo.offsetWidth;
   const realH = ui.cardInfo.offsetHeight || 100;
   let left = r.left + r.width / 2 - realW / 2;
   left = Math.max(8, Math.min(window.innerWidth - realW - 8, left));
-  let top = r.top - realH - 10;
-  if (top < 8) top = Math.min(window.innerHeight - realH - 8, r.bottom + 10);
-  top = Math.max(8, Math.min(window.innerHeight - realH - 8, top));
+  const dock = ui.mobileConfirmDock;
+  const bottom = dock && !dock.hidden ? dock.getBoundingClientRect().top : window.innerHeight;
+  const above = r.top - realH - 10;
+  const headerBottom = ui.localeBtn.getBoundingClientRect().bottom;
+  const minTop = Math.max(8, Math.min(headerBottom + 6, bottom - realH - 8));
+  const top = Math.max(minTop, Math.min(bottom - realH - 8, above >= minTop ? above : r.bottom + 10));
   ui.cardInfo.style.left = `${Math.round(left)}px`;
   ui.cardInfo.style.top = `${Math.round(top)}px`;
 }
@@ -5043,9 +5342,30 @@ function buildShelfTrackDisclosurePayload(stp) {
   };
 }
 
+// Use the same artwork for a skill, its output and the file preview.
+const FILE_SKILLS = {
+  'docs-agents': 'setup', glossary: 'grill', spec: 'to-spec', tickets: 'to-tickets',
+  'research-doc': 'research', 'questionnaire-doc': 'questionnaire',
+  'wayfinder-map': 'wayfinder', 'prototype-branch': 'prototype', 'wizard-sh': 'wizard',
+  'arch-clean': 'arch', 'arch-candidate': 'arch',
+};
+
+function shelfArtwork(item) {
+  if (item.status === 'bomb') return 'assets/cards/denis-hack.webp';
+  if (item.isGuardrailFile) return `assets/cards/${getRetroCardArtFile('retro', { id: item.chipId })}`;
+  return getCodexCardArtPath(FILE_SKILLS[item.id]);
+}
+
+function shelfStatusGlyph(item) {
+  if (item.status === 'done') return '✓';
+  if (item.status === 'bomb') return '!';
+  return item.status === 'pending' ? '…' : '▸';
+}
+
 function buildShelfItemDisclosurePayload(item) {
   return {
     title: item.code,
+    fileArt: shelfArtwork(item),
     badge: item.label || '',
     rows: item.role ? [{ text: item.role }] : [],
     snippet: item.preview || '',
@@ -5298,7 +5618,7 @@ function buildStatDisclosurePayload(statId, view) {
       rows: [
         { text: t('discStatZoneSmart', { smartMax: safeSmartMax }) },
         { text: t('discStatZoneRisk', { smartMax: safeSmartMax, riskMax: safeRiskMax }) },
-        { text: t('discStatZoneDumb', { riskMax: safeRiskMax }) },
+        { text: t(view.policy?.hasRepoHealth ? 'discStatZoneDumb' : 'overloadCampaign', { riskMax: safeRiskMax }) },
       ],
     };
   }
@@ -5357,7 +5677,7 @@ function buildRunMapGuardrailsDisclosurePayload(view) {
 function buildStackBlockDisclosurePayload(blk) {
   if (!blk) return null;
   let text = t('discBlockCleanText');
-  if (blk.compacted) text = t('discBlockCompactedText');
+  if (blk.compacted) text = t(getModePolicy(kernel.S).hasRepoHealth ? 'discBlockCompactedText' : 'compactCampaign');
   else if (blk.kind === 'tornado') text = t('discBlockTornadoText');
   else if (blk.jargon && !blk.clarified) text = t('discBlockJargonText');
   else if (blk.clarified) text = t('discBlockClarifiedText');
@@ -5384,16 +5704,39 @@ function buildMoveHistoryDisclosurePayload(view) {
   };
 }
 
-function showCustomInfo({ title, badge = '', rows = [], snippet = '' }, anchor, { pin = false, anchorMeta = null } = {}) {
+function illustratedNotes(notes) {
+  return `<div class="illustrated-notes">${notes.map(({ art, title, text }) =>
+    `<div class="illustrated-note"><img src="${escapeHtml(art)}" alt="">`
+    + `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(text)}</span></div>`
+  ).join('')}</div>`;
+}
+
+function buildMemoryGuide(view) {
+  const tips = {
+    continue: t('memoryKeep'), clear: t('memoryClear'), handoff: t('memoryHandoff'),
+    subagent: t('memorySubagent'), compact: t('memoryCompact'),
+  };
+  const notes = getPhaseBoundaryTree(currentLocale, view.policy)
+    .filter(step => step.id === 'continue' || view.actions.boundaries.some(action => action.id === step.id))
+    .map(({ id, cmd }) => ({
+      art: getCodexCardArtPath(id, view.shift.id),
+      title: id === 'continue' ? t('memoryContinue') : cmd,
+      text: tips[id],
+    }));
+  return { title: t('phaseTreeModalTitle', { k: view.resources.tokensLabel }), notes };
+}
+
+function showCustomInfo({ title, badge = '', rows = [], snippet = '', notes, fileArt }, anchor, { pin = false, anchorMeta = null } = {}) {
   if (!anchor || !ui.cardInfo) return;
-  const headHtml = `<div class="ci-head"><span class="ci-cmd">${escapeHtml(title)}</span>${badge ? `<span class="ci-ru">${escapeHtml(badge)}</span>` : ''}</div>`;
+  const thumb = fileArt && pin ? `<img class="ci-file-art" src="${escapeHtml(fileArt)}" alt="">` : '';
+  const headHtml = `<div class="ci-head">${thumb}<span class="ci-cmd">${escapeHtml(title)}</span>${badge ? `<span class="ci-ru">${escapeHtml(badge)}</span>` : ''}</div>`;
   const rowsHtml = (rows || [])
     .filter((row) => row && row.text)
     .map((row) => `<div class="ci-row">${row.label ? `<b>${escapeHtml(row.label)}</b> ` : ''}${escapeHtml(row.text)}</div>`)
     .join('');
   const showSnippet = Boolean(snippet) && (pin || !isDesktopAnchoredInspector());
   const snippetHtml = showSnippet ? `<pre class="ci-snippet">${escapeHtml(snippet)}</pre>` : '';
-  openCardInfoPopover(headHtml + rowsHtml + snippetHtml, anchor, { pin, actId: null, anchorMeta, filePreview: showSnippet });
+  openCardInfoPopover(headHtml + rowsHtml + (notes ? illustratedNotes(notes) : '') + snippetHtml, anchor, { pin, actId: null, anchorMeta, filePreview: showSnippet });
 }
 
 function toggleCustomInfo(payload, anchor, anchorMeta) {
@@ -5497,12 +5840,13 @@ const DISCLOSURE_RESOLVERS = {
   persona: (_meta, view) => resolveVisibleElDisclosure(ui.missionPersonaPill, buildPersonaDisclosurePayload, view),
   'check-shift': (_meta, view) => resolveVisibleElDisclosure(ui.missionCheckShiftPill, buildCheckShiftDisclosurePayload, view),
   'clean-run': () => resolveVisibleElDisclosure(ui.cleanRunPill, buildCleanRunDisclosurePayload),
+  brief: () => resolveVisibleElDisclosure(ui.missionDetails, () => ({
+    title: ui.missionTitle.textContent,
+    rows: [{ text: ui.missionText.textContent }],
+  })),
   scale: (_meta, view) => resolveVisibleElDisclosure(ui.missionScalePill, buildScaleDisclosurePayload, view),
   'hand-queue': (_meta, view) => resolveVisibleElDisclosure(ui.handQueuePill, buildHandQueueDisclosurePayload, view),
-  'phase-tree': () => resolveVisibleElDisclosure(ui.phaseTreeTrigger, () => ({
-    title: t('phaseTreeModalTitle'),
-    rows: [{ text: t('phaseTreeModalDesc') }],
-  })),
+  'phase-tree': (_meta, view) => resolveVisibleElDisclosure(ui.phaseTreeTrigger, buildMemoryGuide, view),
   stat: (meta, view) => {
     const escapedId = CSS.escape(meta.id);
     const mobileAnchor = ui.mobileStickyBar && !ui.mobileStickyBar.hidden
@@ -5621,7 +5965,7 @@ function showCardInfo(rawActId, anchor, { pin = false } = {}) {
   const metaSkill = SKILLS[actId];
   const cmd = metaSkill ? metaSkill.cmd : t(`act_${actId}_cmd`);
   let ru = t(`act_${actId}_ru`);
-  if (isWfPick && kernel.S) {
+  if ((isWfPick || actId === 'handoff' || actId === 'clear') && kernel.S) {
     const viewNow = getViewModel(kernel.S, currentLocale);
     const branchAct = (viewNow.actions.focused || []).find((a) => a.id === rawActId)
       || (viewNow.actions.all || []).find((a) => a.id === rawActId);
@@ -5864,6 +6208,7 @@ function showStackHoverPreview(actId) {
     ui.stackZonePreview.hidden = true;
     return;
   }
+  glance(preview.zone);
   const curK = preview.curK;
   const paintGhost = (dir, deltaK, nextK, zoneId) => {
     if (!ui.flaskGhost) return;
@@ -5960,6 +6305,7 @@ function attachHoverTip(el, actId) {
   el.addEventListener('pointerenter', (e) => {
     showStackHoverPreview(actId);
     if (!canUseHoverTooltip(e)) return;
+    if (!fastMode && !el.disabled && e.pointerType === 'mouse') soundEngine.playCue('paper');
     showCardInfo(actId, el, { pin: false });
   });
   el.addEventListener('pointerleave', () => {
@@ -6141,6 +6487,7 @@ function syncOutcomeRecords(view) {
 function recordCodexFromStep(S, actId = '') {
   if (staleSession || isResetGenerationStale()) return;
   if (!S || !actId) return;
+  recordMastery(S);
   const unlocked = collectCodexUnlocks(S, actId);
   if (unlocked.length > 0) markCodexSeen(unlocked);
 }
@@ -6229,6 +6576,14 @@ function completeAcceptedStep(payload, uiCtx = null) {
     if (!isMotionReduced() && (S.stage !== prevStage || S.shift !== uiCtx.prevShift || nowRetro !== uiCtx.prevRetro || actId === 'clear' || actId === 'handoff')) {
       pendingHandDeal = true;
     }
+    if (!fastMode && !view.boss?.active && view.status === 'playing') {
+      const stageDone = S.stage !== prevStage;
+      const filed = view.feedback.ok && !view.feedback.rolledBack && view.feedback.notice !== 'tacticalTornado'
+        && view.shelf.some(item => !item.id.startsWith('chip-') && !uiCtx.prevShelfMap.has(item.id)
+          && (item.status === 'done' || item.id === 'tickets'));
+      if (stageDone || filed) soundEngine.scheduleCue('seal', 270, { tag: 'turn' });
+      if (pendingHandDeal && !stageDone) soundEngine.scheduleCue('deal', 120, { tag: 'turn' });
+    }
   }
 
   persistActiveState();
@@ -6247,7 +6602,16 @@ function completeAcceptedStep(payload, uiCtx = null) {
     && !activeComic
     && (S.levelLog || []).some((e) => !e.ok),
   );
-  if (shouldOpenAutoDebrief) {
+  // Use the completed log after the final move (including a /retro choice).
+  // The next board is already saved, but its controls wait for the player.
+  const showStageResult = Boolean(
+    uiCtx && isMainCampaignState(S) && S.stage !== prevStage && view.status === 'playing'
+    && view.lastStageDebrief && !activeComic,
+  );
+  if (showStageResult) {
+    debriefModalSource = 'transition';
+    setModal('debrief', { skipSync: true });
+  } else if (shouldOpenAutoDebrief) {
     debriefModalSource = 'stage';
     renderDebriefInto(ui.debriefBody, S);
     ui.debriefTitle.textContent = (view.debrief && view.debrief.title) || t('debriefTitle', { n: S.mission.num });
@@ -6262,7 +6626,7 @@ function completeAcceptedStep(payload, uiCtx = null) {
     if (!uiCtx.prevRetro && nowRetroAfterSync && (actId === 'implement' || actId === 'implement-spec' || actId === 'review_fix') && !isMotionReduced() && ui.objects) {
       triggerOverlayAnim(ui.objects, 'is-retro-defer', 340);
     }
-    if (!(view.boss && view.boss.active) && !(view.run.active && view.run.phase === 'map')) {
+    if (!showStageResult && !(view.boss && view.boss.active) && !(view.run.active && view.run.phase === 'map')) {
       const postStackIds = new Set((S.stack || []).map((b) => b.id));
       const actuallyRemovedNoiseK = S.stage === prevStage
         ? uiCtx.prevStack
@@ -6283,21 +6647,27 @@ function completeAcceptedStep(payload, uiCtx = null) {
         prevHealth: uiCtx.prevHealth,
         prevContextK: uiCtx.prevContextK,
         prevStackIds: uiCtx.prevStackIds,
+        stackLayers: uiCtx.stackLayers,
         prevShelfMap: uiCtx.prevShelfMap,
+        prevTicketsDone: S.stage === prevStage ? uiCtx.prevTicketsDone : null,
+        prevZone: uiCtx.prevZone,
         prevRetroIds: uiCtx.prevRetroIds,
         view,
         S,
       });
     }
-    if (!view.run.active || view.run.phase === 'stage') {
+    if (!showStageResult && (!view.run.active || view.run.phase === 'stage')) {
       maybeShowMobileToast(view);
     }
 
     // Check if a milestone comic strip or secret boss twist strip should auto-open
     if (view.boss && view.boss.active && view.status === 'won' && !fastMode) {
       openComicStrip('strip_boss_matt_twist', { isRewatch: false, suppressCue: true });
-    } else if (!view.run.active && !(view.daily && view.daily.active) && !(view.boss && view.boss.active) && (S.stage !== prevStage || view.status === 'won')) {
+    } else if (!showStageResult && !view.run.active && !(view.daily && view.daily.active) && !(view.boss && view.boss.active) && (S.stage !== prevStage || view.status === 'won')) {
       maybeOpenStripForCurrentState();
+    }
+    if (showStageResult || (view.status === 'won' && !view.boss?.active && !activeComic)) {
+      playVictory(view, showStageResult);
     }
   }
 }
@@ -6307,6 +6677,9 @@ function stepAction(actIdOrObj, extra = null) {
   if (isResetGenerationStale()) return;
   const actId = typeof actIdOrObj === 'string' ? actIdOrObj : (actIdOrObj && actIdOrObj.id);
   if (!actId) return;
+  // Record the launch point before the drawer or touch confirmation dock closes.
+  const sourceActionEl = [...document.querySelectorAll(`[data-ga-action="${CSS.escape(actId)}"]`)].find(isElementRendered);
+  const sourcePt = sourceActionEl ? getElCenter(sourceActionEl) : null;
   armSuppressHover();
   hideCardInfo();
   clearStackHoverPreview();
@@ -6341,8 +6714,6 @@ function stepAction(actIdOrObj, extra = null) {
   const prevBossPhase = prevS.boss && prevS.boss.active ? prevS.boss.phase : 0;
   const prevBossSuper = prevS.boss && prevS.boss.active ? prevS.boss.superCharge : 0;
 
-  const sourceActionEl = document.querySelector(`[data-ga-action="${CSS.escape(actId)}"]`);
-  const sourcePt = getElCenter(sourceActionEl, getElCenter(ui.handCards || ui.objects));
   const heaviestNoise = (prevS.stack || [])
     .filter((b) => b.noise && !b.jargon && b.kind !== 'tornado' && !b.compacted)
     .sort((a, b) => (b.tokensK || 0) - (a.tokensK || 0))[0] || null;
@@ -6369,8 +6740,11 @@ function stepAction(actIdOrObj, extra = null) {
     prevContextK,
     prevStack,
     prevStackIds,
+    stackLayers: isMotionReduced() ? [] : sampleStack(ui.flaskTube),
     prevSubagentReviewed,
     prevShelfMap,
+    prevTicketsDone: prevS.shelf.ticketsDoneCount,
+    prevZone: prevS.zone.id,
     prevRetroIds,
     prevBossPhase,
     prevBossSuper,
@@ -6414,6 +6788,73 @@ function buildDebriefListItemHtml(e, { showStageBadge = false } = {}) {
     + consequenceHtml
     + `</div>`
   );
+}
+
+function playVictory(view, stageDone) {
+  if (isMotionReduced() || document.hidden) return;
+  const panel = stageDone ? ui.debriefModal : ui.end;
+  if (!isElementRendered(panel)) return;
+  const fullWeek = !stageDone && !view.campaign.practiceMode && GAME_RULES.resolveMode(kernel.S) === 'campaign';
+  triggerOverlayAnim(panel, 'is-celebrating', 1700);
+  celebrate(panel, fullWeek);
+  if (stageDone) {
+    const frame = panel.querySelector('.result-task .portrait-frame');
+    const perfect = !view.lastStageDebrief.hadEvents;
+    playPortrait(frame, 'bot', 0, { beat: perfect ? 'perfect' : 'built' });
+  }
+}
+
+// Keep real values and the primary button available throughout the reveal.
+function finishStrip(last) {
+  const resultKey = kernel.S.lastStageDebrief?.result?.key;
+  const pr = resultKey === 'stageResultPr';
+  const build = pr || resultKey === 'stageResultBranch';
+  const clean = !last.hadEvents && last.entries.every(e => e.ok && !e.rolledBack);
+  const firstPass = pr && !last.entries.some(e => e.notice === 'reviewDefectChoice' || e.action === 'review_fix' || e.action === 'review_push');
+  const badges = [pr ? 'finishPr' : 'finishDone'];
+  if (clean) badges.push(build ? 'finishCleanBuild' : 'finishClean');
+  else if (firstPass) badges.push('finishReview');
+  if (last.hoursLeft <= 1) badges.push('finishClose');
+  return `<div class="finish-strip${clean ? ' clean' : ''}">
+    <span class="finish-team" aria-hidden="true">
+      <img src="assets/characters/lena-happy.webp" alt=""><img src="assets/characters/denis-respect.webp" alt="">
+    </span>${badges.map(key => `<b>${escapeHtml(t(key))}</b>`).join('')}
+  </div>`;
+}
+
+function renderStageResult(view) {
+  const { lastStageDebrief: last, campaign, mission, resources } = view;
+  const { entries, stageNum, hoursLeft, hoursLimit } = last;
+  const mistakes = entries.filter((entry) => !entry.ok).length;
+  const stat = (key, value) => `<div><dt>${escapeHtml(t(key))}</dt><dd>${escapeHtml(String(value))}</dd></div>`;
+  const wheel = [3, 2, 1, 0].map(i =>
+    `<span data-value="${Math.max(0, hoursLeft - i)}"></span>`).join('');
+  const logOpen = ui.debriefBody.querySelector('details')?.open;
+  ui.debriefTitle.textContent = `✓ ${t('stamp_stage_transition', { n: stageNum })}`;
+  ui.debriefBody.innerHTML = `
+    <div class="result-progress" aria-hidden="true">
+      ${Array.from({ length: campaign.totalStages }, (_, i) => `<span class="${i < stageNum ? 'done' : ''}"></span>`).join('')}
+    </div>
+    <div class="result-task">
+      <div class="portrait-frame" aria-hidden="true"></div>
+      <div><h3>${escapeHtml(entries[0].stageTitle)}</h3><p>${escapeHtml(last.result)}</p></div>
+    </div>
+    ${finishStrip(last)}
+    <dl class="result-stats">
+      ${stat('stageResultMoves', last.count)}
+      ${stat('stageResultMistakes', mistakes)}
+      <div><dt>${escapeHtml(t('stageResultHours'))}</dt><dd><span class="hours-wheel"><span class="wheel-track" aria-hidden="true">${wheel}</span><span class="wheel-value">${hoursLeft}</span></span> / ${hoursLimit}</dd></div>
+    </dl>
+    <details class="result-history"${logOpen ? ' open' : ''}>
+      <summary>${escapeHtml(t('debriefStageAllToggle', { n: last.count }))}</summary>
+      <ul class="debrief-list">${entries.map((e) => `<li class="${e.ok ? 'db-ok' : 'db-bad'}">${buildDebriefListItemHtml(e)}</li>`).join('')}</ul>
+    </details>
+    <div class="result-next">
+      <strong>${escapeHtml(t('debriefStageBadge', { n: campaign.stageNum }))} · ${escapeHtml(resources.hoursLabel)}</strong>
+      <h3>${escapeHtml(mission.title)}</h3>
+    </div>`;
+  renderPortraitInto(ui.debriefBody.querySelector('.portrait-frame'), 'bot', 'smart');
+  ui.debriefClose.textContent = t('stageResultNext', { n: campaign.stageNum });
 }
 
 function renderDebriefInto(container, S, { useFullRunLog = false, source = 'stage', showAllMoves = false } = {}) {
@@ -6827,6 +7268,156 @@ function syncDialogFocusAndInert() {
   syncMobileSheetInert();
 }
 
+// Book pages share the existing modal focus trap. Only navigation state lives here.
+const book = createGuideCopy(t, escapeHtml);
+let standaloneCodex = false;
+let bookPage = 'catalog';
+let bookAxis = 0;
+let onlyViewed = false;
+const bookHistory = [];
+
+function bookPosition(trigger) {
+  const root = getActiveDialogEl();
+  const pane = {
+    guide: ui.panelRules, codex: ui.codexScroll, comics: ui.comicsList, debrief: ui.debriefBody,
+  }[activeModal] || ui.end;
+  const selector = trigger.dataset.book ? `[data-book="${CSS.escape(trigger.dataset.book)}"]` : null;
+  const links = selector ? [...root.querySelectorAll(selector)] : [];
+  return {
+    page: activeModal === 'codex' ? bookPage : activeModal || 'end',
+    pane, top: pane.scrollTop, axis: bookAxis, tab: activeGuideTab, onlyViewed,
+    query: ui.codexSearch.value, category: codexActiveCategory, showAll: ui.codexShowAll.checked,
+    trigger, selector, link: links.indexOf(trigger),
+    expanded: [...root.querySelectorAll('details')].map(el => el.open),
+  };
+}
+
+function showBookPage(page, state) {
+  bookPage = page;
+  bookAxis = state?.axis ?? 0;
+  onlyViewed = state?.onlyViewed ?? false;
+  if (state) {
+    ui.codexSearch.value = state.query;
+    codexActiveCategory = state.category;
+    ui.codexShowAll.checked = state.showAll;
+  } else if (page === 'catalog') ui.codexSearch.value = '';
+  const modal = ['guide', 'debrief', 'comics', 'end'].includes(page) ? page === 'end' ? null : page : 'codex';
+  if (activeModal !== modal) setModal(modal, { navigating: true });
+  else renderCodexModal();
+  if (modal === 'guide') setGuideTab(state?.tab);
+  const root = getActiveDialogEl();
+  if (!state) {
+    ui.codexScroll.scrollTop = 0;
+    (modal === 'guide' ? ui.guideTabQuick : ui.codexClose).focus({ preventScroll: true });
+    return;
+  }
+  root.querySelectorAll('details').forEach((el,i) => { el.open = Boolean(state.expanded[i]); });
+  state.pane.scrollTop = state.top;
+  const fallback = state.selector && root.querySelectorAll(state.selector)[state.link];
+  const target = state.trigger?.isConnected ? state.trigger : fallback;
+  if (target && target.offsetParent) {
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest' });
+  } else getFocusableIn(root)[0]?.focus();
+  if (modal === 'guide') updateGuideScrollHint();
+}
+
+function followBookLink(page, trigger) {
+  const previous = bookHistory.findIndex(state => state.page === page);
+  if (previous >= 0) {
+    showBookPage(page, bookHistory.splice(previous)[0]);
+    return;
+  }
+  bookHistory.push(bookPosition(trigger));
+  showBookPage(page);
+}
+
+function backInBook() {
+  const state = bookHistory.pop();
+  if (state) showBookPage(state.page, state);
+  else setModal(null);
+}
+
+function bookLinks(root) {
+  const cards = getCodex(currentLocale, getModePolicy(kernel.S)).cards;
+  const byCommand = new Map(cards.map(card => [card.cmd, card]));
+  for (const code of root.querySelectorAll('code')) {
+    if (code.querySelector('button')) continue;
+    const card = byCommand.get(code.textContent.trim());
+    if (card) code.innerHTML = book.cardLink(card);
+  }
+}
+
+function addStageReview(container, stage) {
+  const S = kernel.S;
+  if (!isMainCampaignState(S) || S.mission.pendingReviewChoice) return;
+  const record = lessonReview(S.runLog, stage);
+  if (record) {
+    const entry = getViewModel(S, currentLocale).debrief.runEntries[record.index];
+    const html = book.review(record, getCodex(currentLocale, getModePolicy(S)).cards, entry);
+    const next = container.querySelector('.result-next');
+    if (next) next.insertAdjacentHTML('beforebegin', html);
+    else container.insertAdjacentHTML('beforeend', html);
+  }
+}
+
+function renderBookPages(codex, standalone, policy) {
+  const catalog = bookPage === 'catalog';
+  const single = bookPage.startsWith('card/');
+  const shift = ui.stage.dataset.shift;
+  const S = kernel.S;
+  const page = $('#book-page');
+  const tools = $('#book-tools');
+  const reviewOpen = page.querySelector('.book-review')?.open;
+  ui.codexModal.classList.toggle('book-reading', !catalog);
+  ui.codexModal.classList.toggle('book-single', single);
+  ui.codexModal.querySelectorAll('.codex-toolbar,.codex-filters,.codex-legend').forEach(el => { el.hidden = !catalog; });
+  ui.codexGrid.hidden = !catalog && !single;
+  ui.codexClose.textContent = t(bookHistory.length ? 'bookBack' : 'closeBtn');
+  tools.hidden = !catalog;
+  tools.innerHTML = book.link('memory', t('bookCompare')) + book.link('collection', t('bookCollection'));
+  page.replaceChildren();
+  if (catalog) {
+    tools.insertAdjacentHTML('beforeend', book.galleryLink());
+    if (!standalone && !S.mission.pendingGlossaryChoice) {
+      addStageReview(page);
+      if (reviewOpen && page.firstChild) page.firstChild.open = true;
+    }
+  } else if (bookPage === 'gallery' || bookPage.startsWith('lesson/')) {
+    const ids = Object.keys(lessons).filter(id => id !== 'coupon' || standalone || couponAvailable(S));
+    const id = bookPage.split('/')[1];
+    if (!ids.includes(id)) {
+      page.innerHTML = book.gallery(codex.cards, shift, ids, viewedLessons, onlyViewed);
+    } else {
+      page.innerHTML = book.comic(id, codex.cards);
+      for (const prompt of page.querySelectorAll('.lesson-prompt')) {
+        appendPromptCopy(prompt, prompt.querySelector('p'), prompt.dataset.prompt === 'template');
+      }
+      markLessonViewed(id);
+    }
+  } else if (bookPage === 'collection') {
+    page.innerHTML = book.collection(codex.cards, shift, codexSeen, mastery);
+  } else if (groups[bookPage]) {
+    page.innerHTML = book.comparison(bookPage, codex.cards, shift, getHandoffCapK(standalone ? 'campaign' : S), bookAxis);
+  }
+  if (single) {
+    const id = bookPage.slice(5);
+    const group = Object.keys(groups).find(key => groups[key].includes(id));
+    const lesson = cardLesson(id);
+    const cmd = codex.cards.find(card => card.id === id).cmd;
+    page.innerHTML = `<div class="book-actions">${lesson ? book.lessonLink(lesson, cmd) : ''}
+      ${group ? book.link(group, t('bookCompare')) : ''}</div>`;
+    const view = !standalone && policy.declarativeForecast ? getViewModel(S, currentLocale) : null;
+    if (view && currentRoute(view, S) && view.actions.all.some(action => action.id === id)) {
+      const forecast = buildActionForecast(id);
+      if (forecast) {
+        page.insertAdjacentHTML('beforeend', `<p class="book-forecast"><b>${escapeHtml(t('bookNow'))}</b>
+          ${escapeHtml(forecast.text)}</p>`);
+      }
+    }
+  }
+}
+
 let activeGuideTab = 'quick';
 
 function setGuideTab(tabId, { focus = false } = {}) {
@@ -6852,12 +7443,28 @@ function setGuideTab(tabId, { focus = false } = {}) {
 
 function syncGuideCurrentRoute(view) {
   if (!ui.guideRoutesGrid) return;
+  const { contextK, smartMax, riskMax } = view.resources;
+  $('#guide-context').textContent = formatTokens(contextK);
+  $('#guide-smart').textContent = `0–${smartMax}k`;
+  $('#guide-risk').textContent = `${smartMax + 1}–${riskMax}k`;
+  $('#guide-danger').textContent = `> ${riskMax}k`;
+  const currentZone = contextK > riskMax ? 2 : contextK > smartMax ? 1 : 0;
+  ui.guide.querySelectorAll('.guide-zones > div').forEach((zone, i) => {
+    zone.setAttribute('aria-current', String(i === currentZone));
+  });
   const m = view && view.mission;
-  const routeId = !m
-    ? null
-    : (m.offRepo
-      ? 'off_repo'
-      : (m.bugOnly ? 'bug' : (m.epicScale ? 'epic' : (m.multiTicket ? 'multi' : 'single'))));
+  const needsSetup = m?.prepItems?.some((item) => item.id === 'setup' && !item.done);
+  $('#guide-setup').hidden = !needsSetup;
+  $('#guide-read-brief').hidden = Boolean(needsSetup);
+  const model = standaloneCodex ? null : currentRoute(view, kernel.S);
+  const routeId = model?.id;
+  const route = $('#book-route');
+  route.hidden = !model;
+  setHtmlIfChanged(route, model ? book.route(model, view) : '');
+  if (!model) $('#book-routes').open = true;
+  $('#book-routes summary').textContent = t(model ? 'guideOtherRoutes' : 'guideRoutesTitle');
+  bookLinks(ui.panelRules);
+  ui.guideHeaderClose.textContent = t(bookHistory.length ? 'bookBack' : 'closeBtn');
   ui.guideRoutesGrid.querySelectorAll('.guide-route-card').forEach((card) => {
     const match = Boolean(routeId && card.dataset.route === routeId);
     card.classList.toggle('is-current', match);
@@ -6871,9 +7478,25 @@ function setDisclosurePillText(el, text) {
   setHtmlIfChanged(el, `${escapeHtml(text)} <span class="disc-cue" aria-hidden="true">ⓘ</span>`);
 }
 
-function setModal(next, { skipSync = false } = {}) {
+function setModal(next, { skipSync = false, navigating = false } = {}) {
   const prev = activeModal;
   if (prev === next) return;
+  const leavingDebrief = bookHistory.some(state => state.page === 'debrief');
+  if (!navigating) {
+    standaloneCodex = false;
+    bookHistory.length = 0;
+    bookPage = 'catalog';
+    bookAxis = 0;
+  }
+  const startNextStage = (prev === 'debrief' || leavingDebrief) && debriefModalSource === 'transition' && next === null;
+  if (startNextStage) {
+    clearVfxTimers();
+    soundEngine.cancelScheduledCues('turn');
+    debriefModalSource = 'stage';
+    ui.debriefBody.replaceChildren();
+    ui.deskWorld.querySelector('.desk-content').scrollTop = 0;
+    if (isMobileM2Viewport() || isMobileLandscapeViewport()) ui.stage.scrollTop = 0;
+  }
   if (prev === 'pause') disarmResetAll();
   if (prev === 'modes' || next === 'modes') previewPersonaId = null;
   if (prev === 'confirm') pendingConfirm = null;
@@ -6889,12 +7512,21 @@ function setModal(next, { skipSync = false } = {}) {
     lastFocusedMeta = captureControlDescriptor(document.activeElement);
   }
   activeModal = next;
+  if (next === 'codex' && !navigating) {
+    ui.codexSearch.value = '';
+    ui.codexScroll.scrollTop = 0;
+  }
   if (next === 'trophies' && Array.isArray(meta.unseenTrophies) && meta.unseenTrophies.length > 0) {
     saveMeta({ unseenTrophies: [] });
   }
   if (!skipSync) syncDOM();
+  if (startNextStage) {
+    maybeOpenStripForCurrentState();
+    if (!activeComic) playTeamPose(ui.missionPortrait);
+  }
   if (activeModal === 'guide') {
     if (kernel.S) syncGuideForPolicy(getModePolicy(kernel.S));
+    if (!navigating) $('#book-routes').open = false;
     setGuideTab('quick');
     if (kernel.S) syncGuideCurrentRoute(getViewModel(kernel.S, currentLocale));
     updateGuideScrollHint();
@@ -7407,6 +8039,32 @@ function renderModesModal(view, { focusPersonaId = null } = {}) {
   }
 }
 
+// Stickers are alternate art for four existing accomplishments. The same
+// trophy IDs handle migration, cross-tab changes and reset.
+const TEAM_STICKERS = [
+  ['zen_master', 'bot-smart', 'stickerZen'],
+  ['run_winner', 'lena-happy', 'stickerLena'],
+  ['king_duct_tape', 'denis-respect', 'stickerDenis'],
+  ['survived_vibecode', 'bot-tornado', 'stickerBot'],
+];
+
+function renderStickerBook() {
+  const book = document.createElement('details');
+  book.className = 'sticker-book';
+  const n = TEAM_STICKERS.filter(([id]) => hasTrophy(id)).length;
+  const title = t('teamStickers', { n });
+  const items = TEAM_STICKERS.map(([id, face, key]) => {
+    const earned = hasTrophy(id);
+    const caption = t(earned ? 'teamStickerEarned' : 'teamStickerLocked', { name: t(`trophy_${id}_title`) });
+    return `<figure class="team-sticker${earned ? ' earned' : ''}">
+      <div><img src="assets/characters/${face}.webp" alt="" loading="lazy">
+      <b aria-hidden="true">${earned ? '★' : '?'}</b></div>
+      <strong>${escapeHtml(t(key))}</strong><figcaption>${escapeHtml(caption)}</figcaption></figure>`;
+  });
+  book.innerHTML = `<summary>${escapeHtml(title)}</summary><div class="sticker-row">${items.join('')}</div>`;
+  return book;
+}
+
 function renderTrophiesModal() {
   if (!ui.trophiesGrid) return;
   const unlockedCount = TROPHIES.filter((tr) => hasTrophy(tr.id)).length;
@@ -7452,7 +8110,9 @@ function renderTrophiesModal() {
     }
   }
 
-  ui.trophiesGrid.innerHTML = '';
+  const book = renderStickerBook();
+  book.open = Boolean(ui.trophiesGrid.querySelector('.sticker-book[open]'));
+  ui.trophiesGrid.replaceChildren(book);
   for (const tr of TROPHIES) {
     const done = hasTrophy(tr.id);
     const card = document.createElement('article');
@@ -7497,19 +8157,35 @@ function buildCopySkillButton({ cmd, promptExample, getPayload, copiesExample = 
       btn.textContent = t('copyFailedBtn');
     }
     setTimeout(() => {
-      btn.textContent = formatLabel(t('copyExampleBtn'), t('copyCmdBtn'));
+      btn.textContent = formatLabel(copyExampleLabel || t('copyExampleBtn'), copyCmdLabel || t('copyCmdBtn'));
     }, 2200);
   });
   return btn;
 }
 
+function appendPromptCopy(container, source, template) {
+  container.append(buildCopySkillButton({
+    promptExample: source.textContent,
+    copyExampleLabel: t(template ? 'lessonCopyTemplate' : 'copyExampleBtn'),
+    fallbackElFn: () => source,
+  }));
+}
+
+function cardLesson(id) {
+  // The bonus example only follows a direct visit from the unlocked comic.
+  if (id === 'grill' && bookPage === 'card/grill' && bookHistory.at(-1)?.page === 'lesson/coupon') return 'coupon';
+  return lessonForCard(id);
+}
+
 function renderCodexModal() {
-  const isStandaloneCodex = query.get('codex') === '1';
+  const isStandaloneCodex = standaloneCodex;
   const codexPolicy = isStandaloneCodex
     ? MODE_POLICIES.ship_week_v2
     : (kernel.S ? getModePolicy(kernel.S) : MODE_POLICIES.ship_week_v2);
   const codex = getCodex(currentLocale, codexPolicy);
   const showAll = ui.codexShowAll.checked;
+  ui.codexSearch.placeholder = t('codexSearch');
+  const search = ui.codexSearch.value.trim().toLowerCase();
   if (ui.codexModeFootnote) {
     const showFootnote = isStandaloneCodex || codexPolicy.id === 'ship_week_v2';
     ui.codexModeFootnote.hidden = !showFootnote;
@@ -7519,6 +8195,12 @@ function renderCodexModal() {
     ui.codexProgress.textContent = formatCodexProgress(codexSeen, currentLocale);
   }
 
+  renderBookPages(codex, isStandaloneCodex, codexPolicy);
+  const single = bookPage.startsWith('card/');
+  if (ui.codexGrid.hidden) {
+    ui.codexGrid.replaceChildren();
+    return;
+  }
   const tabs = [
     { id: 'all', label: codex.labels.tabAll },
     ...codex.categories,
@@ -7529,6 +8211,7 @@ function renderCodexModal() {
 
   const activateCodexTab = (tabId, { focus = false } = {}) => {
     codexActiveCategory = tabId;
+    ui.codexScroll.scrollTop = 0;
     renderCodexModal();
     if (focus) {
       const targetBtn = ui.codexTabs.querySelector(`.codex-tab-btn[data-codex-cat="${CSS.escape(tabId)}"]`);
@@ -7545,6 +8228,7 @@ function renderCodexModal() {
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-controls', 'codex-grid');
       btn.dataset.codexCat = tab.id;
+      btn.id = `codex-tab-${tab.id}`;
       btn.addEventListener('click', () => {
         soundEngine.playClick();
         activateCodexTab(tab.id, { focus: true });
@@ -7578,6 +8262,7 @@ function renderCodexModal() {
     const btn = tabBtns[idx];
     if (!btn) return;
     const selected = codexActiveCategory === tab.id;
+    if (selected) ui.codexGrid.setAttribute('aria-labelledby', btn.id);
     btn.setAttribute('aria-selected', String(selected));
     btn.tabIndex = selected ? 0 : -1;
     if (selected) btn.dataset.primary = '';
@@ -7585,16 +8270,37 @@ function renderCodexModal() {
     if (btn.textContent !== tab.label) btn.textContent = tab.label;
   });
 
-  const list = codex.cards.filter((item) => {
+  const matches = codex.cards.filter((item) => {
     if (codexActiveCategory !== 'all' && item.category !== codexActiveCategory) return false;
-    if (!showAll && !codexSeen.has(item.id)) return false;
-    return true;
+    if (!search) return true;
+    // A leading slash looks up the command, excluding mentions on unrelated cards.
+    if (search.startsWith('/')) return item.cmd.startsWith(search);
+    return [item.cmd, item.title, item.symptom, item.shelfEffect, item.avoidWhen]
+      .some((value) => value.toLowerCase().includes(search));
   });
+  const list = single ? codex.cards.filter(item => item.id === bookPage.slice(5))
+    : matches.filter((item) => showAll || codexSeen.has(item.id));
+  ui.codexCount.textContent = t('codexCount', { n: list.length });
 
+  const expanded = new Set([...ui.codexGrid.querySelectorAll('details[open]')]
+    .map((el) => el.closest('.codex-card').dataset.codexId));
   ui.codexGrid.innerHTML = '';
   if (!list.length) {
-    const emptyMsg = codexSeen.size === 0 ? codex.labels.emptyInitial : codex.labels.emptyCategory;
-    ui.codexGrid.innerHTML = `<div class="shelf-empty codex-empty">${escapeHtml(emptyMsg)}</div>`;
+    const noMatch = matches.length === 0;
+    const emptyMsg = noMatch ? t('codexTryAgain')
+      : (codexSeen.size === 0 ? codex.labels.emptyInitial : codex.labels.emptyCategory);
+    ui.codexGrid.innerHTML = `<div class="codex-empty">
+      <img src="assets/characters/${noMatch ? 'bot-strained' : 'bot-focus'}.webp" alt="">
+      <div><h3>${escapeHtml(t(noMatch ? 'codexNoMatch' : 'codexBrowse'))}</h3>
+      <p>${escapeHtml(emptyMsg)}</p>
+      <button class="ga-button" type="button" data-primary>${escapeHtml(noMatch ? t('codexReset') : codex.labels.showAll)}</button></div>
+    </div>`;
+    ui.codexGrid.querySelector('button').addEventListener('click', () => {
+      soundEngine.playClick();
+      ui.codexShowAll.checked = true;
+      if (noMatch) ui.codexSearch.value = '';
+      activateCodexTab('all', { focus: true });
+    });
     return;
   }
 
@@ -7604,15 +8310,19 @@ function renderCodexModal() {
     const card = document.createElement('article');
     card.className = `codex-card${seen ? '' : ' is-unseen'}`;
     card.dataset.codexId = item.id;
+    card.dataset.category = item.category;
+    const mark = book.status(item.id, seen, mastery);
     const badges = [
-      `<span class="codex-badge ${seen ? 'seen' : ''}">${escapeHtml(seen ? codex.labels.seenBadge : codex.labels.unseenBadge)}</span>`,
+      `<span class="codex-badge ${seen ? 'seen' : ''}">${escapeHtml(mark.label)}</span>`,
     ];
     if (item.cascadeOnly) badges.push(`<span class="codex-badge cascade">${escapeHtml(codex.labels.cascadeBadge)}</span>`);
     else if (item.modelInvoked) badges.push(`<span class="codex-badge model">${escapeHtml(codex.labels.modelInvokedBadge)}</span>`);
     if (item.requiresSetup) badges.push(`<span class="codex-badge setup">${escapeHtml(codex.labels.setupBadge)}</span>`);
 
     const artSrc = getCodexCardArtPath(item.id, activeShift);
-    const barePrompt = toBareAgentPrompt(item.promptExample);
+    const lesson = cardLesson(item.id);
+    const { example: barePrompt, template } = book.prompts(lesson, item);
+    const exampleTitle = lesson ? t('lessons.' + lesson + '.title') : item.flavor;
     const effectLabel = item.writesToShelf === false ? codex.labels.fieldResult : codex.labels.fieldShelf;
     card.innerHTML =
       `<div class="codex-card-head">`
@@ -7621,12 +8331,16 @@ function renderCodexModal() {
         : '')
       + `<div class="codex-head-copy"><div class="codex-cmd">${escapeHtml(item.cmd)}</div><div class="codex-title">${escapeHtml(item.title)}</div><div class="codex-badges">${badges.join('')}</div></div>`
       + `</div>`
+      + `<div class="codex-advice">`
+      + (single ? `<p class="book-why">${escapeHtml(mark.why)}</p>` : '')
       + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldSymptom)}</strong> ${escapeHtml(item.symptom)}</p>`
       + `<p class="codex-field"><strong>${escapeHtml(effectLabel)}</strong> ${escapeHtml(item.shelfEffect)}</p>`
       + `<p class="codex-field"><strong>${escapeHtml(codex.labels.fieldAvoid)}</strong> ${escapeHtml(item.avoidWhen)}</p>`
-      + (item.flavor ? `<p class="codex-flavor">${escapeHtml(item.flavor)}</p>` : '')
-      + `<p class="codex-field codex-prompt-label"><strong>${escapeHtml(codex.labels.fieldPrompt)}</strong></p>`
-      + `<pre class="codex-prompt">${escapeHtml(barePrompt)}</pre>`;
+      + `</div>`
+      + `<details class="codex-example"${expanded.has(item.id) ? ' open' : ''}>`
+      + `<summary class="codex-field codex-prompt-label"><strong>${escapeHtml(codex.labels.fieldPrompt)}</strong></summary>`
+      + (exampleTitle ? `<p class="codex-flavor">${escapeHtml(exampleTitle)}</p>` : '')
+      + `<pre class="codex-prompt">${escapeHtml(barePrompt)}</pre></details>`;
 
     const copyBtn = buildCopySkillButton({
       cmd: item.cmd,
@@ -7636,7 +8350,29 @@ function renderCodexModal() {
       copyCmdLabel: codex.labels.copyCmdBtn,
       copyExampleLabel: codex.labels.copyExampleBtn,
     });
-    card.appendChild(copyBtn);
+    const examples = card.querySelector('.codex-example');
+    examples.appendChild(copyBtn);
+    if (template) {
+      examples.insertAdjacentHTML('beforeend', `<p class="codex-flavor"><b>${escapeHtml(t('lessonTemplate'))}</b></p>
+        <pre class="codex-prompt codex-template">${escapeHtml(template)}</pre>`);
+      appendPromptCopy(examples, examples.querySelector('.codex-template'), true);
+    }
+    if (!single) {
+      const group = Object.keys(groups).find(key => groups[key].includes(item.id));
+      if (lesson || group) {
+        card.insertAdjacentHTML('beforeend', `<div class="book-actions">
+          ${lesson ? book.lessonLink(lesson, item.cmd) : ''}
+          ${group ? book.link(group, t('bookCompare')) : ''}</div>`);
+      }
+      const command = card.querySelector('.codex-cmd');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.dataset.book = 'card/' + item.id;
+      open.className = 'book-command';
+      open.textContent = item.cmd;
+      open.setAttribute('aria-label', t('bookOpen', { cmd: item.cmd }));
+      command.replaceChildren(open);
+    }
     ui.codexGrid.appendChild(card);
   }
 }
@@ -7689,8 +8425,9 @@ function renderTomorrowPlanInto(container, plan) {
     rc.className = 'tp-rec-card';
     const basePrompt = rec.transferPrompt || rec.promptExample;
     const initialPrompt = formatPromptWithTask(basePrompt, tomorrowTaskDraft, currentLocale);
+    const art = getCodexCardArtPath(rec.id);
     rc.innerHTML =
-      `<div class="tp-rec-cmd">${escapeHtml(rec.cmd)} — ${escapeHtml(rec.title)}</div>`
+      `<div class="tp-rec-cmd">${art ? `<img src="${escapeHtml(art)}" alt="">` : ''}${escapeHtml(rec.cmd)} — ${escapeHtml(rec.title)}</div>`
       + `<p class="tp-rec-reason">${escapeHtml(rec.reason)}</p>`
       + `<p class="codex-field codex-prompt-label"><strong>${escapeHtml(t('codexFieldPrompt'))}</strong></p>`
       + `<pre class="codex-prompt">${escapeHtml(initialPrompt)}</pre>`;
@@ -7778,7 +8515,8 @@ function renderTomorrowPlanInto(container, plan) {
   det.innerHTML =
     `<summary>${escapeHtml(t('boundaryTreeSummary'))}</summary>`
     + `<ol class="boundary-tree-list">`
-    + treeSteps.map((st) => `<li><b>${escapeHtml(st.cmd)}</b> (${escapeHtml(st.title)}) — ${escapeHtml(st.whenYes)}</li>`).join('')
+    + treeSteps.map((st) => `<li><img src="${getCodexCardArtPath(st.id)}" alt="">`
+      + `<div><b>${escapeHtml(st.cmd)}</b> (${escapeHtml(st.title)})<br>${escapeHtml(st.whenYes)}</div></li>`).join('')
     + `</ol>`;
   container.appendChild(det);
 
@@ -7886,6 +8624,15 @@ function renderBossArena(view) {
     ui.fighterPlayer.classList.remove('fx-lunge-right', 'fx-hurt');
     ui.fighterBoss.classList.remove('fx-lunge-left', 'fx-hurt');
     if (!reducedMotion.matches && !fastMode) {
+      if (ex.seq && b.bossHp > 0) {
+        const hit = ex.kind === 'hit' || ex.kind === 'trap';
+        reactToMove(ui.bossPlayerPortrait, hit ? 'strained' : view.bot.emotion, {
+          built: ex.kind === 'counter' || ex.kind === 'super',
+        });
+        playPortrait(ui.bossEnemyPortrait, 'dark', curPhase >= 2 ? 3 : 0, {
+          color: hit ? '#ff9189' : '#74e6ef',
+        });
+      }
       void ui.bossArena.offsetWidth;
       if (ex.kind === 'counter' || ex.kind === 'super' || ex.kind === 'ko') {
         ui.fighterPlayer.classList.add('fx-lunge-right');
@@ -8044,6 +8791,11 @@ function syncDOM(precomputedView = null) {
 
   // Stage theme attributes: Day/Night shift + Context Zone + Run Map mode
   ui.stage.dataset.shift = shift.id;
+  const friday = run.active ? run.day === 5 : !isDaily && campaign.stageNum >= 9;
+  ui.stage.dataset.friday = friday ? '1' : '0';
+  ui.stage.dataset.soot = (view.trail?.tornadoHits || 0) >= 2 ? '1' : '0';
+  ui.stage.style.setProperty('--sunset', String(1 - resources.hoursLeft / Math.max(1, resources.hoursLimit)));
+  ui.flaskTube.classList.toggle('is-warming', resources.contextK >= resources.smartMax * .8 && resources.zone.id !== 'dumb');
   ui.stage.dataset.zone = resources.zone.id;
   const isRunMapActive = Boolean(run.active && run.phase === 'map' && view.status === 'playing');
   ui.stage.classList.toggle('in-run-map', isRunMapActive);
@@ -8128,6 +8880,10 @@ function syncDOM(precomputedView = null) {
   const showRepoHealth = Boolean(modePolicy && modePolicy.hasRepoHealth);
   const hasRankAndScore = Boolean(modePolicy && modePolicy.hasRankAndScore);
   const isFocusedTablePolicy = Boolean(modePolicy && modePolicy.focusedTable);
+  const hasDesk = isMainCampaignState(S) && !activeDuelChallenge;
+  $('#menu-desk').hidden = !hasDesk;
+  $('#end-desk').hidden = !hasDesk || view.status !== 'won';
+  if (!hasDesk && weekDesk.open) weekDesk.close();
   ui.stage.dataset.focusedTable = isFocusedTablePolicy ? '1' : '0';
   ui.stage.dataset.modePolicy = modePolicy.id || 'ship_week_v2';
   if (lastGuidePolicyId !== modePolicy.id) {
@@ -8144,7 +8900,7 @@ function syncDOM(precomputedView = null) {
         : t('bossAskBotActive'))
     : !hintData
       ? t('askMattBtn')
-      : hintData.checkShiftBlocked
+      : hintData.deadline ? t('askMattActive') : hintData.checkShiftBlocked
         ? t('askMattCheckShiftLocked')
         : hintData.level === 1
           ? (mission.checkShift ? t('askMattCheckShiftActive') : t(hasRankAndScore ? 'askMattRevealBtn' : 'askMattRevealBtnV2'))
@@ -8194,10 +8950,17 @@ function syncDOM(precomputedView = null) {
       : `${resources.tokensLabel} > ${safeRiskMax}k`;
   const hoursDisplayVal = inRunMapNow ? t('hoursMapPlaceholder') : resources.hoursLabel;
 
+  const urgent = hoursLevel === 'danger';
+  const prop = hasDesk && isFocusedTablePolicy ? deskMiniature(S, friday, urgent) : null;
+  const deskLabel = escapeHtml(t('deskOpen'));
   ui.stats.hidden = isBoss;
   ui.stats.innerHTML =
-    `<button type="button" class="measure measure-hours info-disclosure-btn" data-stat-id="hours" data-ga-level="${hoursLevel}" aria-expanded="false" aria-controls="card-info">`
-    + `<div class="measure-head"><span class="measure-name">${escapeHtml(t('meterHours'))}</span><span class="measure-val">${escapeHtml(hoursDisplayVal)}</span></div>`
+    (prop
+      ? `<button type="button" class="desk-shortcut" aria-label="${deskLabel}" title="${deskLabel}" aria-haspopup="dialog" aria-controls="week-desk">${prop.svg}</button>`
+      : '')
+    + `<button type="button" class="measure measure-hours info-disclosure-btn" data-stat-id="hours" data-ga-level="${hoursLevel}" aria-expanded="false" aria-controls="card-info">`
+    + (!hasDesk && isFocusedTablePolicy ? deskProp(friday, urgent) : '')
+    + `<div class="measure-head"><span class="measure-name">${escapeHtml(t(isFocusedTablePolicy ? 'meterHoursStage' : 'meterHours'))}</span><span class="measure-val">${escapeHtml(hoursDisplayVal)}</span></div>`
     + `</button>`
     + (showRepoHealth
       ? `<button type="button" class="measure info-disclosure-btn" data-stat-id="health" data-ga-level="${healthLevel}" aria-expanded="false" aria-controls="card-info">`
@@ -8205,6 +8968,10 @@ function syncDOM(precomputedView = null) {
         + `<div class="measure-bar"><div class="measure-fill ${healthLevel === 'danger' ? 'danger' : healthLevel === 'warn' ? 'risk' : ''}" style="width:${safeHealth}%"></div></div>`
         + `</button>`
       : '');
+  if (prop) {
+    const shortcut = ui.stats.querySelector('.desk-shortcut');
+    shortcut.onclick = () => showWeekDesk(shortcut, prop.item);
+  }
   for (const statBtn of ui.stats.querySelectorAll('.measure[data-stat-id]')) {
     const statId = statBtn.dataset.statId;
     bindDisclosureTrigger(
@@ -8230,7 +8997,13 @@ function syncDOM(precomputedView = null) {
     ui.tickSmart.style.left = `${smartPct}%`;
   }
   if (ui.stackThresh) {
-    ui.stackThresh.textContent = `· ${t('stackThreshLabel', { k: safeSmartMax })}`;
+    ui.stackThresh.textContent = !isFocusedTablePolicy
+      ? `· ${t('stackThreshLabel', { k: safeSmartMax })}`
+      : resources.zone.id === 'smart'
+        ? t('stackRoom', { k: safeSmartMax - safeContextK })
+        : resources.zone.id === 'risk'
+          ? t('stackRiskRoom', { k: safeRiskMax - safeContextK })
+          : t('stackOverflow');
   }
   const smartRatio = (safeSmartMax / 172).toFixed(4);
   if (ui.flaskWrap) {
@@ -8370,7 +9143,15 @@ function syncDOM(precomputedView = null) {
     if (ui.retroHeaderActions) ui.retroHeaderActions.hidden = true;
     const rawIntro = mission.intro || { speaker: 'lena', emotion: 'pitch', text: '' };
     const intro = normalizeLegacyScenarioIntro(rawIntro, mission.scenarioId || (S.mission && S.mission.scenarioId));
-    renderPortraitInto(ui.missionPortrait, intro.speaker, intro.emotion);
+    const overload = feedback.notice === 'tacticalTornado' && !feedback.rolledBack;
+    const urgent = resources.hoursLeft <= 2;
+    let expression = intro.emotion;
+    if (intro.speaker === 'denis') {
+      if (overload) expression = 'panic';
+      else if (urgent && expression !== 'panic') expression = 'rush';
+    }
+    if (intro.speaker === 'lena' && (overload || urgent)) expression = 'urgent';
+    renderPortraitInto(ui.missionPortrait, intro.speaker, expression);
     ui.missionDay.textContent = isDaily
       ? t('core_mission_day_daily', { n: daily.dayNumber, cur: dailyStageNum, total: daily.totalStages })
       : run.active
@@ -8470,7 +9251,7 @@ function syncDOM(precomputedView = null) {
   if (ui.jitCueBanner) {
     const showJit = !isBoss && !inRunMapNow && view.status === 'playing' && activeJitCues.length > 0;
     const smartMax = view.resources.smartMax || 100;
-    const jitSig = showJit ? `${currentLocale}|${smartMax}|${activeJitCues.join(',')}` : '';
+    const jitSig = showJit ? `${hasRankAndScore}|${currentLocale}|${smartMax}|${activeJitCues.join(',')}` : '';
     ui.jitCueBanner.hidden = !showJit;
     if (ui.jitCueBanner.dataset.sig !== jitSig) {
       ui.jitCueBanner.dataset.sig = jitSig;
@@ -8483,7 +9264,7 @@ function syncDOM(precomputedView = null) {
           item.dataset.jitCue = cueId;
           item.innerHTML =
             `<span class="jit-cue-tag">💡 ${escapeHtml(t(`jit_${cueId}_tag`, jitParams))}</span>`
-            + `<span class="jit-cue-text">${escapeHtml(t(`jit_${cueId}`, jitParams))}</span>`;
+            + `<span class="jit-cue-text">${escapeHtml(t(!hasRankAndScore && cueId === 'first_risk_zone' ? 'riskCampaign' : `jit_${cueId}`, jitParams))}</span>`;
           const closeBtn = document.createElement('button');
           closeBtn.type = 'button';
           closeBtn.className = 'jit-cue-close';
@@ -8506,15 +9287,15 @@ function syncDOM(precomputedView = null) {
     ui.news.dataset.tone = 'hint';
     ui.news.dataset.rolledBack = 'false';
     renderPortraitInto(ui.newsPortrait, hintData.speaker, hintData.emotion);
-    const hintStamp = isBoss
+    const hintStamp = hintData.deadline ? t('deadlineBark') : isBoss
       ? t('bossHintStamp')
       : hintData.checkShiftBlocked
         ? t('mattHintCheckShiftStamp')
         : hintData.level === 1
           ? t('mattHintL1Stamp')
-          : t('mattHintL2Stamp');
+          : t(hasRankAndScore ? 'mattHintL2Stamp' : 'mattHintL2Campaign');
     ui.newsStamp.textContent = hintStamp;
-    ui.newsBark.textContent = hintData.bark;
+    ui.newsBark.textContent = hintData.deadline ? '' : hintData.bark;
     ui.newsConsequence.textContent = hintData.text;
     renderCascadeChips(ui.newsCascade, []);
   } else if (activeMattPokeIndex !== null && !isBoss) {
@@ -8551,6 +9332,10 @@ function syncDOM(precomputedView = null) {
             ? t('notice_run_overtime_start', { day: run.day })
             : t('notice_run_day_start', { day: run.day });
         }
+      } else if (mission.tutorial && isFocusedTablePolicy) {
+        ui.newsStamp.textContent = t('firstMoveStamp');
+        ui.newsBark.textContent = t('firstMoveBark');
+        ui.newsConsequence.textContent = t('firstMoveGoal');
       } else {
         ui.newsStamp.textContent = (shift && shift.id === 'night') ? t('shiftGuideNight') : t('shiftGuideDay');
         ui.newsBark.textContent = t('stageStartBark');
@@ -8630,7 +9415,8 @@ function syncDOM(precomputedView = null) {
   // 4. Context Stack (#stack-space)
   renderPortraitInto(ui.botPortrait, 'bot', bot.emotion);
   ui.botZonePill.textContent = resources.zone.label;
-  ui.stackTokens.textContent = resources.tokensLabel;
+  ui.stackTokens.textContent = isFocusedTablePolicy && !isMobileM2Viewport()
+    ? zoneHudValue : resources.tokensLabel;
   ui.stackZoneFill.style.width = `${contextPct}%`;
 
   ui.stackBlocks.innerHTML = '';
@@ -8712,6 +9498,14 @@ function syncDOM(precomputedView = null) {
       ui.stackBlocks.appendChild(btn);
     }
   }
+  // Teach the difference between working notes and files before the first reset.
+  const clearForecast = isFocusedTablePolicy && mission.tutorial && !mission.retroWindow
+    ? buildActionForecast('clear') : null;
+  ui.stackClearPreview.hidden = !clearForecast?.lossWarning;
+  if (!ui.stackClearPreview.hidden) {
+    ui.stackClearTitle.textContent = `/clear · ${clearForecast.text}`;
+    ui.stackClearDetail.textContent = clearForecast.lossWarning;
+  }
   syncFlaskProportions();
 
   // 5. Repo Shelf (#shelf-space) — stage prep progress + dynamic debtTaxK (+6k or +3k with deep_modules!)
@@ -8758,6 +9552,8 @@ function syncDOM(precomputedView = null) {
   if (ui.shelfTrack) {
     const isMilestonesTrack = Boolean(mission.stage10Milestones && Array.isArray(mission.stage10Milestones.steps));
     const track = isMilestonesTrack ? mission.stage10Milestones : mission.shelfTrack;
+    const prepTrack = Boolean(track && !isMilestonesTrack && isFocusedTablePolicy);
+    ui.shelfTrack.classList.toggle('is-prep-track', prepTrack);
     ui.shelfTrack.classList.toggle('is-stage10-milestones', isMilestonesTrack);
     if (track && Array.isArray(track.steps) && track.steps.length) {
       ui.shelfTrack.hidden = false;
@@ -8765,34 +9561,44 @@ function syncDOM(precomputedView = null) {
       ui.shelfTrack.innerHTML = '';
       const leadEl = document.createElement('span');
       leadEl.className = 'shelf-track-lead';
-      leadEl.textContent = track.lead || '';
-      ui.shelfTrack.appendChild(leadEl);
+      leadEl.textContent = prepTrack ? t('prepTogether') : (track.lead || '');
       const stepsWrap = document.createElement('div');
       stepsWrap.className = 'shelf-track-steps';
+      const prepGroup = prepTrack ? document.createElement('div') : null;
+      if (prepGroup) {
+        prepGroup.className = 'prep-pair';
+        prepGroup.appendChild(leadEl);
+        stepsWrap.appendChild(prepGroup);
+      } else {
+        ui.shelfTrack.appendChild(leadEl);
+      }
       track.steps.forEach((stp, idx) => {
+        const row = prepGroup && idx < 2 ? prepGroup : stepsWrap;
         if (idx > 0) {
           const sep = document.createElement('span');
           sep.className = 'shelf-track-sep';
           sep.setAttribute('aria-hidden', 'true');
-          sep.textContent = '→';
-          stepsWrap.appendChild(sep);
+          sep.textContent = prepTrack && idx === 1 ? '+' : '→';
+          row.appendChild(sep);
         }
         const glyph = stp.done ? '✓' : (stp.active ? '●' : '○');
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `shelf-track-step info-disclosure-btn ${stp.done ? 'is-done' : (stp.active ? 'is-active' : 'is-pending')}`;
         btn.dataset.trackId = stp.id;
-        btn.setAttribute('aria-label', `${stp.code} — ${stp.label}`);
+        const prepLabel = prepTrack && idx < 2 ? t(idx === 0 ? 'prepTracker' : 'prepRules') : '';
+        btn.setAttribute('aria-label', [prepLabel, stp.code, stp.label].filter(Boolean).join(' — '));
         btn.setAttribute('aria-expanded', 'false');
         const displayLabel = isMilestonesTrack ? `${stp.code}. ${stp.label}` : stp.code;
         btn.innerHTML = `<span class="shelf-track-dot" aria-hidden="true">${glyph}</span>`
+          + (prepLabel ? `<span class="prep-name">${escapeHtml(prepLabel)}</span>` : '')
           + `<span class="shelf-track-code">${escapeHtml(displayLabel)}</span>`;
         bindDisclosureTrigger(
           btn,
           () => buildShelfTrackDisclosurePayload(stp),
           { type: 'shelf-track', id: stp.id },
         );
-        stepsWrap.appendChild(btn);
+        row.appendChild(btn);
       });
       ui.shelfTrack.appendChild(stepsWrap);
     } else {
@@ -8816,9 +9622,11 @@ function syncDOM(precomputedView = null) {
     stage1FirstFileId = fileArtifacts[0].id;
   }
 
+  ui.shelfSub.hidden = !fileArtifacts.length;
+  ui.shelfSpace.classList.toggle('has-files', fileArtifacts.length > 0);
   ui.shelfItems.innerHTML = '';
   if (!fileArtifacts.length) {
-    const emptyKey = mission && mission.offRepo ? 'shelfEmptyOffRepo' : 'shelfEmpty';
+    const emptyKey = mission.offRepo ? 'shelfEmptyOffRepo' : mission.tutorial ? 'shelfStart' : 'shelfEmpty';
     ui.shelfItems.innerHTML = `<div class="shelf-empty">${escapeHtml(t(emptyKey))}</div>`;
   } else {
     const hasExplicitDebtCard = fileArtifacts.some((f) => f.id === 'arch-candidate' || (f.id === 'arch-clean' && f.status === 'pending'));
@@ -8858,7 +9666,11 @@ function syncDOM(precomputedView = null) {
           : (isDebtItem
             ? t('shelfTabDebt')
             : (item.scope === 'stage' ? t('shelfTabStage') : t('shelfTabRepo'))));
-      const statusGlyph = item.status === 'done' ? '✓' : item.status === 'pending' ? '…' : '▸';
+      const art = shelfArtwork(item);
+      const progress = item.id === 'tickets'
+        ? `<span class="shelf-progress" aria-hidden="true">${Array.from({ length: S.shelf.ticketsTotal }, (_, i) =>
+          `<i class="${i < S.shelf.ticketsDoneCount ? 'is-filled' : ''}"></i>`).join('')}</span>`
+        : '';
       let extraHtml = '';
       if (item.id === 'wayfinder-map' && Array.isArray(item.tickets)) {
         const destLabel = item.destination === 'inplace' ? t('wayfinderDestInplace') : t('wayfinderDestSpec');
@@ -8893,14 +9705,14 @@ function syncDOM(precomputedView = null) {
 
       card.innerHTML =
         `<span class="shelf-folder-tab">${escapeHtml(tabLabel)}</span>`
-        + `<div class="shelf-card-head">`
-        + `<span class="shelf-code">${escapeHtml(item.code)}</span>`
-        + `<span class="shelf-head-cues">`
-        + `<span class="shelf-preview-cue"><span aria-hidden="true">📄 </span>${escapeHtml(t('shelfPreviewCue'))}</span>`
-        + `<span class="shelf-status-dot" aria-hidden="true">${statusGlyph}</span>`
-        + `</span>`
-        + `</div>`
-        + `<div class="shelf-label">${escapeHtml(item.label)}</div>`
+        + `<div class="shelf-file">`
+        + `<span class="shelf-sticker" aria-hidden="true"><img src="${escapeHtml(art)}" alt="">`
+        + `<span class="shelf-status-dot">${shelfStatusGlyph(item)}</span></span>`
+        + `<div class="shelf-copy"><span class="shelf-code">${escapeHtml(item.code)}</span>`
+        + `<div class="shelf-label">${escapeHtml(item.label)}${progress}</div></div>`
+        + `<span class="shelf-preview-cue" aria-label="${escapeHtml(t('shelfPreviewCue'))}" role="img">`
+        + `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">`
+        + `<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></div>`
         + extraHtml;
       bindDisclosureTrigger(
         card,
@@ -8929,18 +9741,38 @@ function syncDOM(precomputedView = null) {
     ui.shelfChipsTitle.textContent = t('shelfChipsHeader', { cur: synList.length, max: maxSlots });
   }
   if (ui.mobileShelfToggle && ui.shelfCollapsible) {
-    const isMob = window.innerWidth <= 780;
+    const compactFiles = isCampaignRetro && window.innerWidth > 780 && fileArtifacts.length >= 5;
+    ui.shelfSpace.classList.toggle('compact-files', compactFiles);
+    const isMob = window.innerWidth <= 780 || compactFiles;
     ui.mobileShelfToggle.hidden = !isMob;
     if (isMob) {
-      const shortFiles = fileArtifacts.slice(0, 3).map((it) => `${it.code} ✓`).join(' · ');
+      const shortFiles = fileArtifacts.slice(0, 3).map(it =>
+        it.id === 'tickets' ? it.label : `${it.code} ${shelfStatusGlyph(it)}`
+      ).join(' · ');
       const extraFiles = fileArtifacts.length > 3 ? ` +${fileArtifacts.length - 3}` : '';
-      const summary = isCampaignRetro
+      const summary = compactFiles ? t('fileCount', { n: fileArtifacts.length }) : isCampaignRetro
         ? `${shortFiles || t('mobileShelfEmpty')}${extraFiles}`
         : `${shortFiles || t('mobileShelfEmpty')}${extraFiles} · ${t('mobileShelfChips', { cur: synList.length, max: maxSlots })}`;
       const effectiveExpanded = mobileShelfExpanded;
-      ui.mobileShelfToggle.textContent = t('mobileShelfToggleLabel', { summary, arrow: effectiveExpanded ? '▴' : '▾' });
+      const arrow = effectiveExpanded ? '▴' : '▾';
+      const toggleLabel = t('mobileShelfToggleLabel', { summary, arrow });
+      ui.mobileShelfToggle.setAttribute('aria-label', toggleLabel);
+      if (fileArtifacts.length && isCampaignRetro) {
+        const featured = fileArtifacts.find(it => it.id === 'tickets') || fileArtifacts.at(-1);
+        const detail = featured.id === 'tickets' ? featured.label : featured.code;
+        const thumbs = fileArtifacts.slice(-3).map(it =>
+          `<img src="${escapeHtml(shelfArtwork(it))}" alt="">`
+        ).join('');
+        ui.mobileShelfToggle.innerHTML =
+          `<span class="shelf-stack">${thumbs}</span>`
+          + `<span>${escapeHtml(t('fileCount', { n: fileArtifacts.length }))}</span>`
+          + (compactFiles ? '' : `<span class="shelf-latest">${escapeHtml(detail)}</span>`)
+          + `<span aria-hidden="true">${arrow}</span>`;
+      } else {
+        ui.mobileShelfToggle.textContent = toggleLabel;
+      }
       ui.mobileShelfToggle.setAttribute('aria-expanded', String(effectiveExpanded));
-      ui.shelfCollapsible.classList.toggle('is-collapsed', !effectiveExpanded);
+      ui.shelfCollapsible.classList.toggle('is-collapsed', !effectiveExpanded && !compactFiles);
       ui.shelfSpace?.classList.toggle('is-mobile-collapsed', !effectiveExpanded);
     } else {
       ui.shelfCollapsible.classList.remove('is-collapsed');
@@ -9051,6 +9883,13 @@ function syncDOM(precomputedView = null) {
   ui.modesModal.hidden = activeModal !== 'modes';
   ui.codexModal.hidden = activeModal !== 'codex';
   if (ui.trophiesModal) ui.trophiesModal.hidden = activeModal !== 'trophies';
+  if (activeModal === 'pause') {
+    const retry = $('#retry-deadline');
+    retry.hidden = !isCampaignRetro || !buildDeadline(S)?.fatal;
+    retry.textContent = t('retryStageBtn', { n: S.mission.num });
+  } else {
+    $('#diagnostic-result').textContent = '';
+  }
   ui.debriefModal.hidden = activeModal !== 'debrief';
   ui.confirmModal.hidden = activeModal !== 'confirm';
   if (ui.sideModeBridgeModal) ui.sideModeBridgeModal.hidden = activeModal !== 'side-mode-bridge';
@@ -9068,8 +9907,13 @@ function syncDOM(precomputedView = null) {
       ui.migrationNoticeText.textContent = t('migrationNoticeText');
     }
   }
+  const isStageResult = activeModal === 'debrief' && debriefModalSource === 'transition' && Boolean(view.lastStageDebrief);
+  ui.debriefModal.classList.toggle('is-stage-result', isStageResult);
+  $('#result-desk').hidden = !hasDesk || activeModal !== 'debrief';
   if (activeModal === 'debrief') {
-    if (debriefModalSource === 'full-week') {
+    if (isStageResult) {
+      renderStageResult(view);
+    } else if (debriefModalSource === 'full-week') {
       ui.debriefTitle.textContent = t('debriefFullTitle');
       if (ui.debriefClose) ui.debriefClose.textContent = t('closeBtn');
       renderDebriefInto(ui.debriefBody, S, { source: 'full-week' });
@@ -9087,6 +9931,9 @@ function syncDOM(precomputedView = null) {
         showAllMoves: isCampaignRetro,
       });
     }
+    const stage = debriefModalSource === 'full-week' ? undefined
+      : isStageResult || debriefModalSource === 'last-stage' ? view.lastStageDebrief?.stageNum : S.mission.num;
+    addStageReview(ui.debriefBody, stage);
   }
   syncResetAllBtn();
 
@@ -9097,6 +9944,10 @@ function syncDOM(precomputedView = null) {
 
   // 8. End Modal, Backdrop & Dialog Focus/Inert (F7)
   renderEndModal(view);
+  if (!ui.end.hidden && isMainCampaignState(S)) {
+    ui.endDebrief.querySelector('.book-review')?.remove();
+    addStageReview(ui.endDebrief);
+  }
   const anyModalVisible = activeModal !== null
     || !ui.end.hidden
     || !ui.reviewChoiceModal.hidden
@@ -9108,6 +9959,7 @@ function syncDOM(precomputedView = null) {
   syncAudioMood();
   syncDialogFocusAndInert();
   syncArtStageSnapshot();
+  resetIdle();
 }
 
 const RUN_MAP_ART_TYPES = new Set(['prod_bug', 'debt_audit', 'wayfinder_epic', 'product_feature', 'friday_boss']);
@@ -9573,6 +10425,8 @@ function renderOvertimeModal(view) {
   ui.overtimeEnterBtn.textContent = t('overtimeEnterBtn', { n: run.day + 1 });
 }
 
+const INTRO_EFFECTS = { grill: 'cardIntro_grill', setup: 'cardIntro_setup', 'to-spec': 'cardIntro_to-spec' };
+
 function renderDeck(view) {
   const { resources, campaign, mission, actions, status } = view;
   const isPlaying = status === 'playing';
@@ -9616,7 +10470,7 @@ function renderDeck(view) {
 
   if (ui.handSkillIntro) {
     const goodMoves = kernel.S ? (Number(kernel.S.goodMoves) || 0) : 0;
-    const showSkillIntro = Boolean(mission.tutorial && !mission.retroWindow && isPlaying && goodMoves < 2);
+    const showSkillIntro = Boolean(mission.tutorial && !mission.retroWindow && isPlaying && goodMoves < (view.policy.focusedTable ? 1 : 2));
     ui.handSkillIntro.hidden = !showSkillIntro;
     if (showSkillIntro) {
       ui.handSkillIntro.textContent = t('handSkillIntro');
@@ -9671,6 +10525,7 @@ function renderDeck(view) {
     if (isBoundaryCard) btn.dataset.boundary = act.id;
     btn.dataset.cardTag = cardTagLabel;
     btn.dataset.cardIdx = String(idx);
+    if (['implement-spec', 'wayfinder', 'wizard', 'handoff'].includes(baseActId) || mission.retroWindow) btn.classList.add('is-foil');
 
     // Subtle fan arc across non-overlapping desktop row
     const midIdx = (handList.length - 1) / 2;
@@ -9681,10 +10536,11 @@ function renderDeck(view) {
     btn.style.setProperty('--arc-y', `${arcY}px`);
     if (shouldDealAnimate) {
       btn.style.setProperty('--deal-idx', String(idx));
+      btn.style.setProperty('--fan', String(distFromCenter));
     }
 
     const isUnaffordable = Boolean(act.unaffordable);
-    const mobileInspectable = isUnaffordable && isMobileM2Viewport();
+    const mobileInspectable = isUnaffordable && usesCardConfirmation();
     btn.disabled = !isPlaying || (isUnaffordable && !mobileInspectable);
     if (isUnaffordable) {
       btn.classList.add('is-unaffordable');
@@ -9748,7 +10604,7 @@ function renderDeck(view) {
     let ruText = isFocusedTable ? (act.focusLabel || act.label || t(`act_${baseActId}_ru`)) : (act.label || t(`act_${baseActId}_ru`));
     let retroEffectHtml = '';
     const shiftSuffix = (view.shift && view.shift.id === 'night') ? 'night' : 'day';
-    let artSrc = isBoundaryCard
+    let artSrc = cm.isBoundary || isBoundaryCard
       ? `assets/boundaries/${act.id}-${shiftSuffix}.webp`
       : `assets/cards/${cm.art || 'retro.webp'}`;
 
@@ -9821,7 +10677,7 @@ function renderDeck(view) {
           ? 'c-pill c-forecast is-risk'
           : 'c-pill c-forecast is-smart';
       badges.push(
-        `<span class="${forecastCls}" data-forecast-k="${afterK}" data-forecast-zone="${afterZoneId}">${escapeHtml(t(forecastKey, { k: afterK }))}</span>`,
+        `<span class="${forecastCls}" data-forecast-k="${afterK}" data-forecast-zone="${afterZoneId}">${escapeHtml(t(isFocusedTable && afterZoneId === 'smart' ? 'stackAfter' : forecastKey, { k: afterK }))}</span>`,
       );
     }
     if (!willTornado && act.reviewRisk > 0) {
@@ -9840,9 +10696,13 @@ function renderDeck(view) {
     const bKeyPill = isBoundaryCard && BOUNDARY_HOTKEY[act.id]
       ? `<span class="hk-pill is-boundary-hk">${BOUNDARY_HOTKEY[act.id]}</span>`
       : '';
+    const effectKey = INTRO_EFFECTS[baseActId];
+    const introEffect = mission.tutorial && effectKey && mission.prepProgress?.done === 0
+      ? `<div class="c-intro-effect">${escapeHtml(t(effectKey))}</div>` : '';
     const cardBodyHtml = isFocusedTable
       ? (badges.length ? `<div class="c-badges">${badges.join('')}</div>` : '')
         + `<div class="c-ru is-focus-verb">${escapeHtml(ruText)}</div>`
+        + introEffect
         + `<div class="c-cmd-row"><div class="c-cmd">${escapeHtml(cmdText)}</div><span class="c-suit-dot" aria-hidden="true"></span></div>`
         + retroEffectHtml
       : (badges.length ? `<div class="c-badges">${badges.join('')}</div>` : '')
@@ -9865,7 +10725,7 @@ function renderDeck(view) {
       + `</div>`;
 
     btn.addEventListener('click', () => {
-      if (isMobileM2Viewport()) {
+      if (usesCardConfirmation()) {
         focusMobileAction(mission.retroWindow ? 'retro' : (isBoundaryCard ? 'boundary' : 'card'), act.id);
         return;
       }
@@ -9924,6 +10784,7 @@ function renderDeck(view) {
           if (!items.length) return;
           const groupEl = document.createElement('div');
           groupEl.className = `more-group${isBoundaryGroup ? ' is-boundary-group' : ' is-skill-group'}`;
+          groupEl.style.setProperty('--columns', Math.min(items.length, isBoundaryGroup ? 1 : 3));
           groupEl.dataset.moreGroup = isBoundaryGroup ? 'boundaries' : 'skills';
           const headEl = document.createElement('div');
           headEl.className = 'more-group-head';
@@ -9937,7 +10798,7 @@ function renderDeck(view) {
             itemBtn.className = `more-item-btn${isBoundaryGroup ? ' is-boundary-item' : ''}${item.unaffordable ? ' is-unaffordable' : ''}`;
             itemBtn.dataset.gaAction = item.id;
             if (isBoundaryGroup) itemBtn.dataset.boundary = item.id;
-            const mobileInspectable = Boolean(item.unaffordable && isMobileM2Viewport());
+            const mobileInspectable = Boolean(item.unaffordable && usesCardConfirmation());
             itemBtn.disabled = !isPlaying || (Boolean(item.unaffordable) && !mobileInspectable);
             const itemPreview = (!item.unaffordable && kernel.S) ? predictActionContextPreview(kernel.S, item.id) : null;
             const hrText = formatUnit(currentLocale, 'hour', item.hourCost);
@@ -9948,14 +10809,14 @@ function renderDeck(view) {
               ? `<span class="hk-pill is-boundary-hk">${BOUNDARY_HOTKEY[item.id]}</span>`
               : '';
             const verbLabel = item.focusLabel || item.label || item.cmd;
+            const art = getCodexCardArtPath(item.baseId || item.id, view.shift.id);
             itemBtn.innerHTML =
-              `<span class="more-item-top">`
-              + `<span class="more-item-cmd">${escapeHtml(item.cmd)}${hkBadge}</span>`
-              + `<span class="more-item-cost">${escapeHtml(hrText)} · ${escapeHtml(tokText)}</span>`
-              + `</span>`
-              + `<span class="more-item-verb">${escapeHtml(verbLabel)}</span>`;
+              `<img class="more-item-art" src="${escapeHtml(art)}" alt="">`
+              + `<span class="more-item-top"><span class="more-item-cost">${escapeHtml(hrText)} <b>${escapeHtml(tokText)}</b></span>${hkBadge}</span>`
+              + `<span class="more-item-verb">${escapeHtml(verbLabel)}</span>`
+              + `<span class="more-item-cmd">${escapeHtml(item.cmd)}</span>`;
             itemBtn.addEventListener('click', () => {
-              if (isMobileM2Viewport()) {
+              if (usesCardConfirmation()) {
                 focusMobileAction(isBoundaryGroup ? 'boundary' : 'card', item.id);
                 return;
               }
@@ -9976,6 +10837,11 @@ function renderDeck(view) {
         ui.moreDrawer.innerHTML = '';
       }
     }
+  }
+
+  if (!moreDrawerOpen && deskScrollBeforeDrawer !== null) {
+    ui.deskWorld.querySelector('.desk-content').scrollTop = deskScrollBeforeDrawer;
+    deskScrollBeforeDrawer = null;
   }
 
   if (focusedHandAction && !activeMobileSheet && !getActiveDialogEl()) {
@@ -10222,12 +11088,20 @@ function renderDeck(view) {
   }
   ui.boundaryControls.innerHTML = '';
   if (ui.inspRestKeys) {
-    const bKeys = (actions.boundaries || []).map((b) => BOUNDARY_HOTKEY[b.id]).filter(Boolean);
     if (isFocusedTable) {
-      ui.inspRestKeys.textContent = bKeys.length
-        ? `1–${Math.max(2, handList.length)} · E · ${bKeys.join('/')} · Esc`
-        : `1–${Math.max(2, handList.length)} · E · Esc`;
+      const boundaryKeys = (actions.boundaries || []).filter(({ id }) => BOUNDARY_HOTKEY[id])
+        .map(({ id, cmd }) => id === 'clear' ? t('deckClear') : `${BOUNDARY_HOTKEY[id]} ${cmd}`);
+      ui.inspRestKeys.innerHTML = [
+        t('deckPlay', { n: handList.length }),
+        !ui.moreActionsWrap.hidden && t('deckMore'),
+        ...boundaryKeys,
+        t(moreDrawerOpen ? 'deckClose' : 'deckMenu'),
+      ].filter(Boolean).map(label => {
+        const [key, ...action] = label.split(' ');
+        return `<span><kbd>${escapeHtml(key)}</kbd> ${escapeHtml(action.join(' '))}</span>`;
+      }).join(' · ');
     } else {
+      const bKeys = (actions.boundaries || []).map((b) => BOUNDARY_HOTKEY[b.id]).filter(Boolean);
       ui.inspRestKeys.textContent = bKeys.length
         ? `1–5 · ${bKeys.join('/')} · Esc`
         : '1–5 · Esc';
@@ -10383,6 +11257,12 @@ function renderEndModal(view) {
   const overtimeStopped = Boolean(isRun && !won && (run.overtimeStopped || run.victoryLocked));
   const effectiveWin = won || overtimeStopped;
   const isShipWeekEnd = !isBoss && !isDaily && !isRun;
+  const fold = $('#plan-fold');
+  fold.hidden = isBoss;
+  fold.classList.toggle('can-fold', isShipWeekEnd && !won);
+  if (!endWasVisible || effectiveWin) fold.open = !(isShipWeekEnd && !won);
+  $('#next-modes').hidden = true;
+  ui.endDailyBtn.removeAttribute('data-primary');
   ui.end.classList.toggle('lost', !effectiveWin);
   ui.end.classList.toggle('is-boss-win', Boolean(isBoss && won));
   ui.end.classList.toggle('is-boss-defeat', Boolean(isBoss && !won));
@@ -10535,7 +11415,7 @@ function renderEndModal(view) {
       endWasVisible = true;
       if (ui.endBodyScroll) ui.endBodyScroll.scrollTop = 0;
       ui.end.scrollTop = 0;
-      const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+      const primary = ui.end.querySelector('button[data-primary]:not([hidden])') || ui.end.querySelector('button:not([hidden])');
       if (primary) primary.focus({ preventScroll: true });
     }
     requestAnimationFrame(updateEndScrollHint);
@@ -10623,7 +11503,7 @@ function renderEndModal(view) {
       endWasVisible = true;
       if (ui.endBodyScroll) ui.endBodyScroll.scrollTop = 0;
       ui.end.scrollTop = 0;
-      const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+      const primary = ui.end.querySelector('button[data-primary]:not([hidden])') || ui.end.querySelector('button:not([hidden])');
       if (primary) primary.focus({ preventScroll: true });
     }
     requestAnimationFrame(updateEndScrollHint);
@@ -10712,7 +11592,7 @@ function renderEndModal(view) {
       endWasVisible = true;
       if (ui.endBodyScroll) ui.endBodyScroll.scrollTop = 0;
       ui.end.scrollTop = 0;
-      const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+      const primary = ui.end.querySelector('button[data-primary]:not([hidden])') || ui.end.querySelector('button:not([hidden])');
       if (primary) primary.focus({ preventScroll: true });
     }
     requestAnimationFrame(updateEndScrollHint);
@@ -10790,7 +11670,19 @@ function renderEndModal(view) {
       const hygieneFact = t(GAME_RULES.getEndHygieneFactKey(S));
 
       ui.endFacts.hidden = false;
-      ui.endFacts.innerHTML = [contextFact, guardrailFact, hygieneFact]
+      const saving = trail?.bestSaving;
+      const highlight = saving?.origin
+        ? t('bestSaving', { ...saving, file: CAMPAIGN_RETRO_FILE_BY_ID[saving.chipId] })
+        : S.runLog?.some(e => e.action === 'glossary_precise' && e.ok) && S.runLog.some(e => e.consequence?.key === 'notice_glossary_proof_clean_v2')
+          ? t('bestGlossary') : guardrailFact;
+      const { title, desc } = getDailyInfo(getTodayDateStr(), currentLocale).modifier;
+      $('#next-modes').hidden = false;
+      $('#next-modes').innerHTML = illustratedNotes([
+        { art: getCodexCardArtPath('grill'), title: t('nextDaily', { title }), text: desc },
+        { art: 'assets/run-map/wayfinder_epic.webp', title: t('nextFree'), text: t('nextFreeDesc') },
+        { art: 'assets/run-map/product_feature.webp', title: t('nextReplay'), text: t('nextReplayDesc') },
+      ]);
+      ui.endFacts.innerHTML = [highlight, contextFact, hygieneFact]
         .map((f) => `<li>${escapeHtml(f)}</li>`)
         .join('');
 
@@ -10800,7 +11692,9 @@ function renderEndModal(view) {
         ui.endTeamFates.innerHTML =
           `<div class="fates-title">${escapeHtml(t('epilogueTeamFatesTitle'))}</div>`
           + `<div class="fates-grid">`
-          + epilogueTeamFates.map((f) => `<div class="fate-item"><strong>${escapeHtml(t(`speaker_${f.speaker}`))}:</strong> ${escapeHtml(f.text)}</div>`).join('')
+          + epilogueTeamFates.map((f) => `<div class="fate-item">`
+            + `<img src="assets/characters/${f.speaker}-${PORTRAIT_FALLBACK_EMOTIONS[f.speaker][0]}.webp" alt="">`
+            + `<div><strong>${escapeHtml(t(`speaker_${f.speaker}`))}:</strong> ${escapeHtml(f.text)}</div></div>`).join('')
           + `</div>`
           + `<div class="eval-glitch-line">${escapeHtml(t('epilogueEvalGlitchLine'))}</div>`
           + `<button type="button" class="end-inline-link" id="end-epilogue-comic-btn">${escapeHtml(t('watchEpilogueBtn'))}</button>`;
@@ -10836,6 +11730,12 @@ function renderEndModal(view) {
       repoHealth: t('causeRepoHealth'),
     };
     ui.endCause.textContent = causeMap[feedback.cause] || t('causeDeadline', { n: campaign.stageNum });
+    const errors = (view.debrief?.entries || []).filter(e => e.hoursLost && !e.rolledBack);
+    const decision = errors.find(e => ['specUnneeded', 'ticketsRepeated', 'needSpecFirst'].includes(e.notice)) || errors[0];
+    if (decision) {
+      const reason = decision.notice === 'needSpecFirst' ? t('earlySlices') : decision.consequence;
+      ui.endCause.textContent += ' ' + t('retryDecision', { cmd: decision.actionCmd, hours: decision.hoursLost, reason });
+    }
   }
 
   // Factual header stamp + 2 non-duplicating head metrics + 4 compact #tally tiles (no Rank/Score/Repo Health)
@@ -10905,7 +11805,7 @@ function renderEndModal(view) {
   }
 
   // Footer .end-actions (zero inner scroll):
-  // - Campaign Victory: 4 buttons (Dark Matt [data-primary], Free Run, Daily Grill, New week)
+  // - Campaign Victory: 4 buttons (Dark Matt, Free Run, Daily Grill [data-primary], New week)
   // - Campaign Defeat: 2 buttons (Retry stage N [data-primary], Restart week (Stage 1) with confirm at stageNum > 1)
   // - Practice: Next stage (N+1) [data-primary if N < 10] / Back to Ship Week / Retry stage N
   const saved = loadSavedCampaign();
@@ -10942,7 +11842,7 @@ function renderEndModal(view) {
   ui.endResumeCampaignBtn.removeAttribute('data-primary');
   ui.restartBtn.removeAttribute('data-primary');
   if (showSecretBoss) {
-    ui.endBossBtn.setAttribute('data-primary', '');
+    ui.endDailyBtn.setAttribute('data-primary', '');
   } else if (isPractice) {
     if (won && !ui.nextLevelBtn.hidden) {
       ui.nextLevelBtn.setAttribute('data-primary', '');
@@ -10961,7 +11861,7 @@ function renderEndModal(view) {
     endWasVisible = true;
     if (ui.endBodyScroll) ui.endBodyScroll.scrollTop = 0;
     ui.end.scrollTop = 0;
-    const primary = ui.end.querySelector('button[data-primary]:not([hidden]), button:not([hidden])');
+    const primary = ui.end.querySelector('button[data-primary]:not([hidden])') || ui.end.querySelector('button:not([hidden])');
     if (primary) primary.focus({ preventScroll: true });
   }
   requestAnimationFrame(updateEndScrollHint);
@@ -11033,7 +11933,7 @@ function toggleAskMatt() {
   } else if (hintData.level === 1 && !hintData.checkShiftBlocked) {
     const nextHint = requestHint(kernel.S, currentLocale, { level: 2, record: !directHintCountedThisTurn });
     hintData = nextHint;
-    if (nextHint.level === 2 && !nextHint.checkShiftBlocked) {
+    if (nextHint.actionId && nextHint.level === 2 && !nextHint.checkShiftBlocked) {
       directHintCountedThisTurn = true;
       persistCampaign();
       soundEngine.playCue('good');
@@ -11045,6 +11945,7 @@ function toggleAskMatt() {
     soundEngine.playClick();
   }
   syncDOM();
+  if (hintData) triggerOverlayAnim(ui.newsStamp, 'is-reviewed', 660);
 }
 
 function updateGuideScrollHint() {
@@ -11136,6 +12037,7 @@ for (const [el, type] of [
   [ui.missionCheckShiftPill, 'check-shift'],
   [ui.cleanRunPill, 'clean-run'],
   [ui.missionScalePill, 'scale'],
+  [ui.missionDetails, 'brief'],
   [ui.handQueuePill, 'hand-queue'],
   [ui.phaseTreeTrigger, 'phase-tree'],
 ]) {
@@ -11152,12 +12054,58 @@ for (const [el, type] of [
 }
 
 ui.modesClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
-ui.codexClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+for (const root of [ui.guide, ui.codexModal, ui.comicsModal, ui.debriefBody, ui.endDebrief]) {
+  root.addEventListener('click', ev => {
+    const button = ev.target.closest('button[data-book], button[data-compare], button[data-axis], button[data-viewed]');
+    if (!button) return;
+    soundEngine.playClick();
+    const { book: destination, compare, axis } = button.dataset;
+    if (destination) followBookLink(destination, button);
+    else if (button.dataset.viewed) {
+      onlyViewed = button.dataset.viewed === 'read';
+      renderCodexModal();
+      $('#book-page [data-viewed][aria-pressed=true]').focus();
+    } else if (compare) {
+      bookPage = compare;
+      renderCodexModal();
+      $('#book-page').querySelector('[data-compare][aria-pressed="true"]').focus();
+    } else {
+      bookAxis = Number(axis);
+      $('#book-page .book-matrix').dataset.criterion = axis;
+      $('#book-page').querySelectorAll('[data-axis]').forEach(el => el.setAttribute('aria-pressed', String(el === button)));
+    }
+  });
+}
+ui.codexClose.addEventListener('click', () => { soundEngine.playClick(); backInBook(); });
 ui.codexDoneBtn.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 if (ui.sideModeBridgeClose) ui.sideModeBridgeClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 if (ui.sideModeBridgeGo) ui.sideModeBridgeGo.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 ui.codexComicsBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('comics'); });
-ui.codexShowAll.addEventListener('change', () => { soundEngine.playClick(); renderCodexModal(); });
+$('#codex-guide-btn').addEventListener('click', ev => { soundEngine.playClick(); followBookLink('guide', ev.currentTarget); });
+ui.codexShowAll.addEventListener('change', () => {
+  soundEngine.playClick();
+  ui.codexScroll.scrollTop = 0;
+  renderCodexModal();
+});
+ui.codexSearch.addEventListener('input', () => {
+  if (ui.codexSearch.value.trim() && codexSeen.size === 0) ui.codexShowAll.checked = true;
+  ui.codexScroll.scrollTop = 0;
+  renderCodexModal();
+});
+ui.codexSearch.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && ui.codexSearch.value) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    ui.codexSearch.value = '';
+    ui.codexSearch.dispatchEvent(new Event('input'));
+  }
+});
+ui.codexGrid.addEventListener('toggle', (ev) => {
+  const example = ev.target;
+  if (example.open && example.classList.contains('codex-example') && !ui.codexModal.hidden) {
+    example.scrollIntoView({ block: example.offsetHeight > ui.codexScroll.clientHeight ? 'start' : 'nearest' });
+  }
+}, true);
 
 ui.dailyShareCopyBtn.addEventListener('click', async () => {
   soundEngine.playClick();
@@ -11290,12 +12238,26 @@ if (ui.mobileConfirmCancel) {
     if (kernel.S) renderMobileConfirmDock(getViewModel(kernel.S, currentLocale));
   });
 }
+function toggleMoreDrawer() {
+  moreDrawerOpen = !moreDrawerOpen;
+  syncDOM();
+  if (!moreDrawerOpen) return;
+  const desk = ui.deskWorld.querySelector('.desk-content');
+  const first = ui.moreDrawer.querySelector('.more-item-btn');
+  if (!first || !desk.clientHeight) return;
+  // On short desktops the inspector can leave only the drawer heading visible.
+  const overflow = first.getBoundingClientRect().bottom + 10 - desk.getBoundingClientRect().bottom;
+  if (overflow > first.offsetHeight / 2 + 10) {
+    deskScrollBeforeDrawer = desk.scrollTop;
+    desk.scrollTop += overflow;
+  }
+}
+
 if (ui.moreToggleBtn) {
   ui.moreToggleBtn.addEventListener('click', () => {
     if (!kernel.S) return;
     soundEngine.playClick();
-    moreDrawerOpen = !moreDrawerOpen;
-    syncDOM();
+    toggleMoreDrawer();
   });
 }
 if (ui.news) {
@@ -11440,6 +12402,8 @@ function resetAllProgress() {
     TOUR_SEEN_KEY,
     RUN_RECORD_KEY,
     DAILY_HISTORY_KEY,
+    LESSONS_KEY,
+    MASTERY_KEY,
     CODEX_SEEN_KEY,
   ];
   const nextGen = Math.max(localResetGeneration, readResetGeneration()) + 1;
@@ -11469,6 +12433,9 @@ function resetAllProgress() {
   seenStrips.clear();
   unlockedStrips.clear();
   unlockedStrips.add('strip_act1_open');
+  viewedLessons.clear();
+  mastery = mergeMastery(localResetGeneration);
+  bookHistory.length = 0;
   codexSeen.clear();
   codexActiveCategory = 'all';
   if (ui.codexShowAll) ui.codexShowAll.checked = false;
@@ -11622,10 +12589,10 @@ ui.startCampaignBtn.addEventListener('click', () => {
   guardIsolatedLeave(() => { requestFreshCampaign((kernel.S ? kernel.S.seed : initialSeed) + 1); });
 });
 
-ui.guideCodexBtn.addEventListener('click', () => { soundEngine.playClick(); setModal('codex'); });
+ui.guideCodexBtn.addEventListener('click', () => { soundEngine.playClick(); followBookLink('catalog', ui.guideCodexBtn); });
 ui.guideClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 if (ui.guideHeaderClose) {
-  ui.guideHeaderClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
+  ui.guideHeaderClose.addEventListener('click', () => { soundEngine.playClick(); backInBook(); });
 }
 ui.guideTourBtn.addEventListener('click', () => { soundEngine.playClick(); startSpotlightTour(); });
 if (ui.guideTabQuick && ui.guideTabRef) {
@@ -11670,7 +12637,7 @@ window.addEventListener('resize', () => {
   const nowMobile = window.innerWidth <= 780;
   if (nowMobile !== lastWasMobileViewport) {
     lastWasMobileViewport = nowMobile;
-    mobileFocusedAction = null;
+    if (!usesCardConfirmation()) mobileFocusedAction = null;
     mobileCommitInFlight = false;
     pendingRetroReplaceChoice = null;
     closeMobileSheet({ clearRetro: true, restoreFocus: false });
@@ -11693,6 +12660,18 @@ window.addEventListener('resize', () => {
 window.addEventListener('scroll', () => {
   if (activeTour) positionTourElements();
 }, true);
+
+const weekDesk = $('#week-desk');
+const openWeekDesk = createDesk(weekDesk, t, escapeHtml, () => soundEngine.playClick());
+function showWeekDesk(button, item) {
+  const S = kernel.S;
+  if (!isMainCampaignState(S) || activeDuelChallenge) return;
+  hideCardInfo();
+  openWeekDesk(S, formatUnit(currentLocale, 'hour', S.hoursLeft), button, item);
+}
+for (const button of document.querySelectorAll('.desk-open')) {
+  button.addEventListener('click', () => showWeekDesk(button));
+}
 
 ui.debriefClose.addEventListener('click', () => { soundEngine.playClick(); setModal(null); });
 if (ui.retroDebriefBtn) {
@@ -11771,7 +12750,26 @@ if (ui.migrationNoticeClose) {
     if (ui.migrationNoticeBar) ui.migrationNoticeBar.hidden = true;
   });
 }
-ui.retryLevelBtn.addEventListener('click', () => {
+$('#skip-cards').addEventListener('click', () => {
+  $('#hand-cards .playing-card:not(:disabled)')?.focus();
+});
+
+const BUILD_ID = '0.3.0-rc.20261215.7';
+$('#copy-diagnostics').addEventListener('click', async () => {
+  const S = kernel.S;
+  const report = JSON.stringify({
+    version: BUILD_ID, mode: GAME_RULES.resolveMode(S), stage: S.mission.num,
+    seed: Number(S.seed), language: currentLocale, viewport: [innerWidth, innerHeight],
+  });
+  $('#diagnostic-result').textContent = await copyToClipboard(report) ? t('diagnosticDone') : report;
+});
+
+$('#retry-deadline').addEventListener('click', () => {
+  setModal(null);
+  retryCurrentStage();
+});
+ui.retryLevelBtn.addEventListener('click', retryCurrentStage);
+function retryCurrentStage() {
   soundEngine.playClick();
   const prevState = kernel.S;
   resetRunUIState();
@@ -11785,7 +12783,7 @@ ui.retryLevelBtn.addEventListener('click', () => {
   } else {
     jumpToStage(prevState.stage, prevState.seed + 1);
   }
-});
+}
 ui.endResumeCampaignBtn.addEventListener('click', () => {
   soundEngine.playClick();
   if (!resumeSavedCampaign()) startFreshCampaign(initialSeed);
@@ -11857,6 +12855,7 @@ if (ui.botZonePill) {
 }
 ui.mobileToast.addEventListener('click', hideMobileToast);
 ui.modalBackdrop.addEventListener('click', () => {
+  if (activeModal === 'debrief' && debriefModalSource === 'transition') return;
   if (activeModal) {
     if (activeModal === 'confirm') pendingConfirm = null;
     soundEngine.playClick();
@@ -11918,6 +12917,8 @@ if (ui.cardInfo) {
 }
 
 window.addEventListener('keydown', (e) => {
+  // The native desk dialog owns Tab and Escape. Keep the global mute shortcut.
+  if (weekDesk.open && !['m', 'M', 'ь', 'Ь'].includes(e.key)) return;
   if (ui.objects && ui.objects.classList.contains('is-retro-defer')) {
     ui.objects.classList.remove('is-retro-defer');
   }
@@ -12029,6 +13030,16 @@ window.addEventListener('keydown', (e) => {
   const blockingModal = hasBlockingModalOpen();
 
   if (e.key === 'Escape') {
+    if ((activeModal === 'codex' || activeModal === 'guide') && bookHistory.length) {
+      e.preventDefault();
+      backInBook();
+      return;
+    }
+    if (activeModal === 'debrief' && debriefModalSource === 'transition') {
+      e.preventDefault();
+      setModal(null);
+      return;
+    }
     if (blockingModal) return;
     if (infoPinned && !ui.cardInfo.hidden) { hideCardInfo({ restoreFocus: true }); return; }
     if (moreDrawerOpen) {
@@ -12176,8 +13187,7 @@ window.addEventListener('keydown', (e) => {
     && ((view.actions.moreSkills || []).length + (view.actions.moreBoundaries || []).length) > 0
   ) {
     e.preventDefault();
-    moreDrawerOpen = !moreDrawerOpen;
-    syncDOM();
+    toggleMoreDrawer();
     return;
   } else if (e.key >= '1' && e.key <= '5') {
     const isFocused = Boolean(view.policy && view.policy.focusedTable && Array.isArray(view.actions.focused));
@@ -12212,6 +13222,8 @@ window.addEventListener('keydown', (e) => {
 
 kernel.on((ev, payload) => {
   if (ev === 'reset' || ev === 'restore') {
+    bookHistory.length = 0;
+    bookPage = 'catalog';
     clearPendingAudioCues();
     clearVfxTimers();
     vfxEngine.clearAll();
@@ -12419,12 +13431,16 @@ async function boot() {
     activeTour = null;
     ui.comicOverlay.hidden = true;
     ui.tourOverlay.hidden = true;
+    standaloneCodex = true;
     activeModal = 'codex';
   }
 
   await syncLocaleFromTelegram();
   syncReducedMotionAttr();
   syncDOM();
+  if (standaloneCodex && query.get('gallery') === '1') {
+    followBookLink('gallery', $('#book-tools [data-book="gallery"]'));
+  }
   if (pendingBootNotice) {
     showNoticeToast(pendingBootNotice.stamp, pendingBootNotice.text, { tone: 'tradeoff', durationMs: 6000 });
   }

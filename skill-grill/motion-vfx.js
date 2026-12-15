@@ -309,7 +309,9 @@ export class MotionVfxEngine {
 
   spawnComicStamp(x, y, text, bg = '#ffe174', fg = '#241f3a', durationMs = 640) {
     if (this.isReduced() || !this.ctx || !text) return;
-    const cx = Math.max(88, Math.min(Math.max(88, this.width - 88), x));
+    // Short seals can stay in the narrow phone flask without covering the feedback strip.
+    const margin = String(text).length <= 2 ? 32 : 88;
+    const cx = Math.max(margin, Math.min(Math.max(margin, this.width - margin), x));
     const cy = Math.max(42, Math.min(Math.max(42, this.height - 42), y));
     this.stamps.push({
       x: cx,
