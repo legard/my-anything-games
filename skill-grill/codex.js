@@ -1,7 +1,7 @@
 // «Кодекс скиллов» (Field Guide), дерево 5 границ фазы и персональный «План на завтра».
 // Pure ES module (no DOM). Synchronized with design/knowledge.json (K1–K16) and research/03-upstream-skills-drift.md.
 
-import { DEFAULT_LOCALE, ensureLocale, onLocaleRegistered, t } from './i18n/index.js';
+import { DEFAULT_LOCALE, ensureLocale, getLocaleEntry, onLocaleRegistered, t } from './i18n/index.js';
 
 const CODEX_CATEGORY_IDS = ['flow', 'build', 'diag', 'boundary'];
 
@@ -173,16 +173,24 @@ export function getCodexCategories(locale = DEFAULT_LOCALE) {
   }));
 }
 
-export function getPhaseBoundaryTree(locale = DEFAULT_LOCALE) {
+function resolvePolicyCodexText(loc, baseKey, isRoguelite, params = {}) {
+  const suffixKey = isRoguelite ? `${baseKey}Roguelite` : `${baseKey}V2`;
+  const override = getLocaleEntry(loc, suffixKey);
+  if (typeof override === 'string') return t(loc, suffixKey, params);
+  return t(loc, baseKey, params);
+}
+
+export function getPhaseBoundaryTree(locale = DEFAULT_LOCALE, policy = null) {
   const loc = ensureLocale(locale);
+  const isRoguelite = Boolean(policy && (policy.id === 'roguelite_v1' || policy.hasRepoHealth));
   return PHASE_BOUNDARY_META.map((step) => ({
     order: step.order,
     id: step.id,
     cmd: step.cmd,
     title: t(loc, `codex_boundaries.${step.id}.title`),
     question: t(loc, `codex_boundaries.${step.id}.question`),
-    whenYes: t(loc, `codex_boundaries.${step.id}.whenYes`),
-    tradeoff: t(loc, `codex_boundaries.${step.id}.tradeoff`),
+    whenYes: resolvePolicyCodexText(loc, `codex_boundaries.${step.id}.whenYes`, isRoguelite),
+    tradeoff: resolvePolicyCodexText(loc, `codex_boundaries.${step.id}.tradeoff`, isRoguelite),
   }));
 }
 
@@ -194,8 +202,9 @@ export function getSkillFlavor(skillId, locale = DEFAULT_LOCALE) {
   return t(loc, `codex_cards.${canonicalId}.flavor`);
 }
 
-export function getCodex(locale = DEFAULT_LOCALE) {
+export function getCodex(locale = DEFAULT_LOCALE, policy = null) {
   const loc = ensureLocale(locale);
+  const isRoguelite = Boolean(policy && (policy.id === 'roguelite_v1' || policy.hasRepoHealth));
   const categories = getCodexCategories(loc);
   const catLabelById = Object.fromEntries(categories.map((c) => [c.id, c.label]));
 
@@ -211,11 +220,11 @@ export function getCodex(locale = DEFAULT_LOCALE) {
     writesToShelf: !NON_SHELF_CODEX_IDS.has(meta.id),
     copiesExample: true,
     knowledgeIds: meta.knowledgeIds.slice(),
-    symptom: t(loc, `codex_cards.${meta.id}.symptom`),
-    shelfEffect: t(loc, `codex_cards.${meta.id}.shelfEffect`),
+    symptom: resolvePolicyCodexText(loc, `codex_cards.${meta.id}.symptom`, isRoguelite),
+    shelfEffect: resolvePolicyCodexText(loc, `codex_cards.${meta.id}.shelfEffect`, isRoguelite),
     promptExample: t(loc, `codex_cards.${meta.id}.promptExample`),
     transferPrompt: t(loc, `codex_cards.${meta.id}.transferPrompt`, { task: '{task}' }),
-    avoidWhen: t(loc, `codex_cards.${meta.id}.avoidWhen`),
+    avoidWhen: resolvePolicyCodexText(loc, `codex_cards.${meta.id}.avoidWhen`, isRoguelite),
     flavor: t(loc, `codex_cards.${meta.id}.flavor`),
     artPathDay: getCodexCardArtPath(meta.id, 'day'),
     artPathNight: getCodexCardArtPath(meta.id, 'night'),
@@ -224,7 +233,7 @@ export function getCodex(locale = DEFAULT_LOCALE) {
   const flavors = Object.fromEntries(cards.map((c) => [c.id, c.flavor]));
   flavors['diagnosing-bugs'] = flavors.diagnose || '';
 
-  const boundaryTree = getPhaseBoundaryTree(loc);
+  const boundaryTree = getPhaseBoundaryTree(loc, policy);
   const labels = {
     modalTitle: t(loc, 'codexModalTitle'),
     showAll: t(loc, 'codexShowAll'),
@@ -232,6 +241,7 @@ export function getCodex(locale = DEFAULT_LOCALE) {
     emptyInitial: t(loc, 'codex_empty_initial'),
     emptyCategory: t(loc, 'codex_empty_category'),
     modelInvokedNote: t(loc, 'codexModelInvokedNote'),
+    sideModeFootnote: t(loc, 'codexSideModeFootnote'),
     doneBtn: t(loc, 'codexDoneBtn'),
     seenBadge: t(loc, 'codexSeenBadge'),
     unseenBadge: t(loc, 'codexUnseenBadge'),
@@ -252,6 +262,7 @@ export function getCodex(locale = DEFAULT_LOCALE) {
 
   return {
     locale: loc,
+    policyId: isRoguelite ? 'roguelite_v1' : 'ship_week_v2',
     categories,
     cards,
     boundaryTree,
@@ -364,31 +375,138 @@ const PATTERN_PICKS = {
   clean: ['grill', 'retro'],
 };
 
+const ACTION_TO_PATTERN = {
+  clear: 'clear_hygiene',
+  compact: 'clear_hygiene',
+  grill: 'grill_docs',
+  'grill-me': 'off_repo_grill_me',
+  setup: 'setup_tracker',
+  wayfinder: 'wayfinder_map',
+  handoff: 'handoff_proto',
+  prototype: 'handoff_proto',
+  diagnose: 'diagnose_cycle',
+  'wait-what': 'jargon_clarify',
+  research: 'research_api',
+  'to-spec': 'spec_tickets',
+  'to-tickets': 'spec_tickets',
+  triage: 'triage_scope',
+  implement: 'spec_tickets',
+  'implement-spec': 'triage_scope',
+  wizard: 'human_blockers',
+  questionnaire: 'human_blockers',
+  arch: 'debt_trail',
+  subagent: 'review_quality',
+  review_fix: 'review_quality',
+  retro: 'general_habits',
+};
+
+function normalizeActionToCodexId(actionId) {
+  if (!actionId || typeof actionId !== 'string') return '';
+  if (actionId.startsWith('wayfinder_pick_')) return 'wayfinder';
+  if (actionId === 'review_fix') return 'code-review';
+  return actionId;
+}
+
+function actionToPattern(actionId) {
+  const norm = normalizeActionToCodexId(actionId);
+  return ACTION_TO_PATTERN[norm] || ACTION_TO_PATTERN[actionId] || 'general_habits';
+}
+
+function isDefeatStateForPlan(S) {
+  if (!S || typeof S !== 'object') return false;
+  if (S.status === 'lost') return true;
+  if (S.lastCause && S.lastCause !== 'won') return true;
+  if (
+    typeof S.hoursLeft === 'number'
+    && S.hoursLeft <= 0
+    && typeof S.stagesCleared === 'number'
+    && typeof S.totalStages === 'number'
+    && S.stagesCleared < S.totalStages
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function inferPlanPolicy(S, explicitPolicy = null) {
+  if (explicitPolicy && typeof explicitPolicy === 'object') return explicitPolicy;
+  if (!S || typeof S !== 'object') return null;
+  if (S.policy && typeof S.policy === 'object') return S.policy;
+  if (S.modePolicy && typeof S.modePolicy === 'object') return S.modePolicy;
+  if (S.mode === 'run' || S.mode === 'daily' || S.mode === 'boss') {
+    return { id: 'roguelite_v1', hasRepoHealth: true };
+  }
+  if ((S.run && S.run.active) || (S.daily && S.daily.active) || (S.boss && S.boss.active)) {
+    return { id: 'roguelite_v1', hasRepoHealth: true };
+  }
+  return null;
+}
+
 /**
  * Build personalized «План на завтра» / Tomorrow's Plan based on real run mistake history
- * (`S.runLog` / `S.levelLog` / `S.trail`) or a raw mistake log array.
+ * (`S.runLog` / `S.levelLog` / `S.trail` / `S.failedAttemptPatterns` / `L2` hints) or a raw mistake log array.
  */
-export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE) {
+export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE, policy = null) {
   const loc = ensureLocale(locale);
   const isLogArray = Array.isArray(input);
   const S = isLogArray ? null : input;
-  const fullLog = isLogArray
-    ? input
-    : (Array.isArray(S && S.runLog) && S.runLog.length > 0
-      ? S.runLog
-      : (Array.isArray(S && S.levelLog) ? S.levelLog : []));
+  const resolvedPolicy = inferPlanPolicy(S, policy);
+  const isDefeat = !isLogArray && isDefeatStateForPlan(S);
+  let source = 'runLog';
+  let fullLog = [];
+  if (isLogArray) {
+    fullLog = input;
+    source = 'array';
+  } else if (isDefeat && Array.isArray(S && S.levelLog) && S.levelLog.length > 0) {
+    fullLog = S.levelLog;
+    source = 'levelLog';
+  } else if (Array.isArray(S && S.runLog) && S.runLog.length > 0) {
+    fullLog = S.runLog;
+    source = 'runLog';
+  } else if (Array.isArray(S && S.levelLog)) {
+    fullLog = S.levelLog;
+    source = 'levelLog';
+  }
+
   const mistakes = fullLog.filter((e) => e && e.ok === false);
+  const directHintEntries = fullLog.filter((e) => e && e.usedDirectHint === true);
   const trail = (S && S.trail) || {};
 
   const counts = {};
+  const addScore = (pat, weight) => {
+    if (!pat || !weight) return;
+    counts[pat] = (counts[pat] || 0) + weight;
+  };
+
+  // Weight 2: real mistakes & Tactical Tornado
   for (const m of mistakes) {
-    const pat = NOTICE_TO_PATTERN[m.notice] || 'general_habits';
-    counts[pat] = (counts[pat] || 0) + 1;
+    addScore(NOTICE_TO_PATTERN[m.notice] || 'general_habits', 2);
   }
-  if ((trail.tornadoHits || 0) > 0) counts.tornado = (counts.tornado || 0) + trail.tornadoHits * 2;
-  if ((trail.unresolvedDebt || 0) > 0) counts.debt_trail = (counts.debt_trail || 0) + trail.unresolvedDebt;
+  const tornadoCount = isDefeat && S && S.mission && typeof S.mission.stageTornadoHits === 'number'
+    ? S.mission.stageTornadoHits
+    : (trail.tornadoHits || 0);
+  if (tornadoCount > 0) {
+    addScore('tornado', tornadoCount * 2);
+  }
+
+  // Weight 1: unresolved Ball of Mud, skipped GLOSSARY.md, L2-assisted moves, failedAttemptPatterns
+  if ((trail.unresolvedDebt || 0) > 0) {
+    addScore('debt_trail', trail.unresolvedDebt);
+  }
   if (trail.skippedGlossary && !(S && S.shelf && S.shelf.glossary)) {
-    counts.grill_docs = (counts.grill_docs || 0) + 1;
+    addScore('grill_docs', 1);
+  }
+  const l2SkillCounts = {};
+  for (const entry of directHintEntries) {
+    addScore(actionToPattern(entry.action), 1);
+    const cid = normalizeActionToCodexId(entry.action);
+    if (cid) l2SkillCounts[cid] = (l2SkillCounts[cid] || 0) + 1;
+  }
+  const failedPatterns = Array.isArray(S && S.failedAttemptPatterns) ? S.failedAttemptPatterns : [];
+  for (const raw of failedPatterns) {
+    if (typeof raw !== 'string' || !raw) continue;
+    const pat = PATTERN_PICKS[raw] ? raw : (NOTICE_TO_PATTERN[raw] || actionToPattern(raw));
+    addScore(pat, 1);
   }
 
   let topPattern = 'clean';
@@ -397,6 +515,23 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE) {
     if (score > topScore) {
       topScore = score;
       topPattern = pat;
+    }
+  }
+
+  const codex = getCodex(loc, resolvedPolicy);
+  const cardsById = Object.fromEntries(codex.cards.map((c) => [c.id, c]));
+
+  const directHintCount = Math.max(
+    directHintEntries.length,
+    Number((S && S.directHintsUsed) || 0),
+  );
+  const isL2Focus = mistakes.length === 0 && tornadoCount === 0 && directHintCount > 0;
+  let topL2SkillId = '';
+  let topL2SkillCount = 0;
+  for (const [cid, cnt] of Object.entries(l2SkillCounts)) {
+    if (cnt > topL2SkillCount && cardsById[cid]) {
+      topL2SkillCount = cnt;
+      topL2SkillId = cid;
     }
   }
 
@@ -411,19 +546,34 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE) {
       pickIds[pickIds.length - 1] = 'grill-me';
     }
   }
-  const codex = getCodex(loc);
-  const cardsById = Object.fromEntries(codex.cards.map((c) => [c.id, c]));
+  if (isL2Focus && topL2SkillId && cardsById[topL2SkillId]) {
+    const existingIdx = pickIds.indexOf(topL2SkillId);
+    if (existingIdx > 0) {
+      pickIds.splice(existingIdx, 1);
+      pickIds.unshift(topL2SkillId);
+    } else if (existingIdx === -1) {
+      pickIds.unshift(topL2SkillId);
+      if (pickIds.length > 2) pickIds.length = 2;
+    }
+  }
 
   const recommendations = pickIds.map((pickId) => {
     const card = cardsById[pickId] || codex.cards[0];
     const reasonPatternKey = (pickId === 'grill-me' && patternKey !== 'off_repo_grill_me')
       ? 'off_repo_grill_me'
       : patternKey;
+    const reasonKey = `plan_patterns.${reasonPatternKey}.reasons.${pickId}`;
+    const hasReason = typeof getLocaleEntry(loc, reasonKey) === 'string';
+    const reason = hasReason
+      ? t(loc, reasonKey)
+      : (isL2Focus && pickId === topL2SkillId
+        ? t(loc, 'tpL2ReasonFallback', { cmd: card.cmd })
+        : card.symptom);
     return {
       id: card.id,
       cmd: card.cmd,
       title: card.title,
-      reason: t(loc, `plan_patterns.${reasonPatternKey}.reasons.${pickId}`),
+      reason,
       symptom: card.symptom,
       shelfEffect: card.shelfEffect,
       promptExample: card.promptExample,
@@ -432,12 +582,20 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE) {
     };
   });
 
+  const primaryCmd = (recommendations[0] && recommendations[0].cmd) || '/grill-with-docs';
+  const summary = isL2Focus
+    ? t(loc, 'tpSummaryCleanWithL2', { cmd: primaryCmd })
+    : t(loc, `plan_patterns.${patternKey}.summary`);
+
   return {
     locale: loc,
+    source,
     topPattern,
+    isL2Focus,
     mistakeCount: mistakes.length,
+    directHintCount,
     tornadoCount: trail.tornadoHits || 0,
-    summary: t(loc, `plan_patterns.${patternKey}.summary`),
+    summary,
     recommendations,
     boundaryTree: codex.boundaryTree,
   };
@@ -501,12 +659,46 @@ export function buildAgentsMdSnippet(planOrState, stateOrLocale = {}, localeArg)
   return rules.join('\n');
 }
 
-export function predictActionContextPreview(rulesApi, S, actId) {
+const D4_FACTOR_KEY_BY_ID = Object.freeze({
+  noisy_spec: 'forecastD4FactorNoisySpec',
+  spec_compacted: 'forecastD4FactorSpecCompacted',
+  no_glossary_or_oral: 'forecastD4FactorNoGlossaryOrOral',
+  debt_tax: 'forecastD4FactorDebtTax',
+});
+
+function formatGuardrailPreviewEntry(entry, loc) {
+  if (!entry || typeof entry !== 'object') return null;
+  const file = entry.file || entry.id;
+  let text = '';
+  if (entry.id === 'tdd_seams') {
+    text = entry.kind === 'dumb'
+      ? t(loc, 'forecastGuardrailTddDumb', { file })
+      : t(loc, 'forecastGuardrailTddBuild', { file });
+  } else if (entry.id === 'double_review') {
+    text = t(loc, 'forecastGuardrailDoubleReview', {
+      file,
+      before: entry.beforeRisk,
+      after: entry.afterRisk,
+    });
+  } else if (entry.id === 'smart_compact') {
+    text = entry.kind === 'compact_action'
+      ? t(loc, 'forecastGuardrailSmartCompactAction', { file })
+      : t(loc, 'forecastGuardrailSmartCompactWindow', { file });
+  } else if (entry.id === 'spec_fanout') {
+    text = entry.kind === 'd4_cut'
+      ? t(loc, 'forecastGuardrailSpecFanoutD4', { file })
+      : t(loc, 'forecastGuardrailSpecFanoutNoisy', { file });
+  }
+  return { ...entry, text };
+}
+
+export function predictActionContextPreview(rulesApi, S, actId, locale = DEFAULT_LOCALE) {
   if (!rulesApi || !S || !actId || CASCADE_ONLY_SKILL_IDS.has(actId)) return null;
   if (S.mission && S.mission.retroWindow) return null;
   const curStatus = typeof rulesApi.status === 'function' ? rulesApi.status(S) : (S.status || 'playing');
   if (curStatus !== 'playing') return null;
 
+  const loc = ensureLocale(locale);
   const curK = S.contextK || 0;
   const smartMax = typeof rulesApi.getEffectiveSmartMax === 'function'
     ? rulesApi.getEffectiveSmartMax(S)
@@ -514,13 +706,155 @@ export function predictActionContextPreview(rulesApi, S, actId) {
   const riskMax = (rulesApi.config && rulesApi.config.zoneThresholds && rulesApi.config.zoneThresholds.RISK_MAX) || 145;
   const zoneFor = (k, limit = smartMax) => (k > riskMax ? 'dumb' : (k > limit ? 'risk' : 'smart'));
   const hours = typeof rulesApi.hourCost === 'function' ? rulesApi.hourCost(S, actId) : 0;
+  const policy = typeof rulesApi.getModePolicy === 'function' ? rulesApi.getModePolicy(S) : null;
+  const isDeclarative = Boolean(policy && policy.declarativeForecast);
+
+  // Clean R14 declarative forecast (ship_week_v2): NEVER runs rulesApi.apply(clone),
+  // NEVER leaks Tutorial Shield rollback, ok:false, or glossary mismatch verdicts!
+  if (isDeclarative) {
+    const d4Factors = actId === 'implement-spec' && typeof rulesApi.getD4CompromiseFactors === 'function'
+      ? rulesApi.getD4CompromiseFactors(S)
+      : [];
+    const d4FactorLabels = d4Factors.map((f) => (D4_FACTOR_KEY_BY_ID[f] ? t(loc, D4_FACTOR_KEY_BY_ID[f]) : f));
+    const rawGuardrails = typeof rulesApi.getDeclarativeGuardrailPreviews === 'function'
+      ? rulesApi.getDeclarativeGuardrailPreviews(S, actId)
+      : [];
+    const guardrailPreviews = rawGuardrails.map((g) => formatGuardrailPreviewEntry(g, loc)).filter(Boolean);
+    const reviewRisk = (actId === 'implement' || actId === 'implement-spec' || actId === 'diagnose')
+      && typeof rulesApi.getReviewRisk === 'function'
+      ? rulesApi.getReviewRisk(S, actId, { ignoreGlossaryMismatch: true })
+      : 0;
+    const baseFields = {
+      locale: loc,
+      curK,
+      smartMax,
+      riskMax,
+      stageChanged: false,
+      sameBoard: true,
+      nextStatus: 'playing',
+      nextRunPhase: null,
+      rolledBack: false,
+      ok: true,
+      lastNotice: '',
+      simulated: false,
+      declarative: true,
+      hourCost: hours,
+      reviewRisk,
+      glossaryMismatchPending: false,
+      d4Factors,
+      d4FactorLabels,
+      guardrailPreviews,
+      riskZoneHpLoss: 0,
+      compactedCloseHpLoss: 0,
+      debtHpLoss: 0,
+      immediateHpLoss: 0,
+      guaranteedHpLoss: 0,
+      clearStatus: null,
+      clearHpLoss: 0,
+    };
+
+    if (actId === 'clear') {
+      const cp = typeof rulesApi.getClearPreview === 'function'
+        ? rulesApi.getClearPreview(S, loc)
+        : { nextK: 0, removedIds: (S.stack || []).map((b) => b.id), removedAll: (S.stack || []).length > 0, unsavedWorkingBlocks: [] };
+      return {
+        ...baseFields,
+        nextK: 0,
+        deltaK: -curK,
+        zone: 'neutral',
+        removedIds: cp.removedIds,
+        removedAll: cp.removedAll,
+        unsavedWorkingBlocks: cp.unsavedWorkingBlocks,
+        unchanged: curK === 0 && cp.removedIds.length === 0,
+      };
+    }
+
+    if (actId === 'compact') {
+      const nextK = typeof rulesApi.getCompactAfterK === 'function'
+        ? rulesApi.getCompactAfterK(S)
+        : Math.max(8, Math.round(curK * 0.45));
+      const stack = Array.isArray(S.stack) ? S.stack : [];
+      return {
+        ...baseFields,
+        nextK,
+        deltaK: nextK - curK,
+        zone: zoneFor(nextK, smartMax),
+        removedIds: stack.map((b) => b.id),
+        removedAll: stack.length > 0,
+        unchanged: nextK === curK && stack.length === 0,
+        isCompact: true,
+      };
+    }
+
+    if (actId === 'handoff') {
+      const hp = typeof rulesApi.getHandoffPreview === 'function'
+        ? rulesApi.getHandoffPreview(S)
+        : { nextK: curK, cap: 32, removedAll: false, removedIds: [], dir: 'none' };
+      return {
+        ...baseFields,
+        nextK: hp.nextK,
+        deltaK: hp.nextK - curK,
+        zone: zoneFor(hp.nextK, smartMax),
+        removedIds: hp.removedIds,
+        removedAll: hp.removedAll,
+        unchanged: hp.nextK === curK && hp.removedIds.length === 0,
+        handoffCap: hp.cap,
+        handoffDir: hp.dir,
+      };
+    }
+
+    if (actId === 'subagent') {
+      const sp = typeof rulesApi.getSubagentPreview === 'function'
+        ? rulesApi.getSubagentPreview(S, loc)
+        : {
+          nextK: typeof rulesApi.getSubagentNetAfterK === 'function' ? rulesApi.getSubagentNetAfterK(S) : curK + 4,
+          willTornado: false,
+          removedIds: [],
+          removedBlockLabel: '',
+        };
+      const nextStatus = (sp.willTornado && (S.hoursLeft - hours) <= 0) ? 'lost' : 'playing';
+      return {
+        ...baseFields,
+        nextK: sp.nextK,
+        deltaK: sp.nextK - curK,
+        zone: zoneFor(sp.nextK, smartMax),
+        nextStatus,
+        removedIds: sp.removedIds,
+        removedAll: false,
+        removedBlockLabel: sp.removedBlockLabel || '',
+        unchanged: sp.nextK === curK && sp.removedIds.length === 0,
+      };
+    }
+
+    if (typeof rulesApi.tokenCost !== 'function') return null;
+    const addK = rulesApi.tokenCost(S, actId);
+    if (!Number.isFinite(addK)) return null;
+    const rawNextK = Math.max(0, curK + addK);
+    const willTornado = rawNextK > riskMax;
+    const nextK = willTornado ? 172 : rawNextK;
+    const nextStatus = (willTornado && (S.hoursLeft - hours) <= 0) ? 'lost' : 'playing';
+    return {
+      ...baseFields,
+      nextK,
+      rawNextK,
+      nominalAddK: addK,
+      deltaK: nextK - curK,
+      zone: zoneFor(nextK, smartMax),
+      nextStatus,
+      removedIds: [],
+      removedAll: false,
+      unchanged: nextK === curK,
+    };
+  }
+
   const reviewRisk = (actId === 'implement' || actId === 'implement-spec') && typeof rulesApi.getReviewRisk === 'function'
     ? rulesApi.getReviewRisk(S, actId)
     : 0;
   const glossaryMismatchPending = (actId === 'implement' || actId === 'implement-spec')
     && typeof rulesApi.isGlossaryMismatchBouncePending === 'function'
     && rulesApi.isGlossaryMismatchBouncePending(S, actId);
-  const guaranteed = typeof rulesApi.getGuaranteedActionHpLoss === 'function'
+  const hasRepoHealth = policy ? Boolean(policy.hasRepoHealth) : true;
+  const guaranteed = hasRepoHealth && typeof rulesApi.getGuaranteedActionHpLoss === 'function'
     ? rulesApi.getGuaranteedActionHpLoss(S, actId)
     : { riskZoneHpLoss: 0, compactedCloseHpLoss: 0, debtHpLoss: 0, immediateHpLoss: 0, total: 0 };
 
@@ -554,7 +888,7 @@ export function predictActionContextPreview(rulesApi, S, actId) {
     const nextSmartMax = clone.smartZoneLimit || smartMax;
     const nextK = Math.max(0, clone.contextK || 0);
     const clearStatus = classifyClearStatus(clone);
-    const simHpLoss = Math.max(0, (S.repoHealth || 0) - (clone.repoHealth || 0));
+    const simHpLoss = hasRepoHealth ? Math.max(0, (S.repoHealth || 0) - (clone.repoHealth || 0)) : 0;
     const isDeterministicPenaltyAction = actId === 'clear' || actId === 'compact' || actId === 'handoff';
     const guaranteedHpLoss = guaranteed.total > 0
       ? guaranteed.total

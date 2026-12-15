@@ -1207,7 +1207,7 @@ export class SoundEngine {
       outputTrim.connect(ac.destination);
 
       const limiter = ac.createDynamicsCompressor();
-      limiter.threshold.value = -2.0;
+      limiter.threshold.value = -3.0;
       limiter.knee.value = 0;
       limiter.ratio.value = 20;
       limiter.attack.value = 0.001;

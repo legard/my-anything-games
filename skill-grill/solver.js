@@ -12,6 +12,21 @@ export const CURSED_RETRO_SET = new Set([
 
 const RISK_MAX = 145;
 
+function getObsPolicy(O) {
+  if (O && O.policy && typeof O.policy === 'object') return O.policy;
+  const isRoguelite = Boolean(O && (O.mode === 'run' || O.mode === 'daily' || O.mode === 'boss' || O.runActive || O.dailyActive || O.boss));
+  return {
+    id: isRoguelite ? 'roguelite_v1' : 'ship_week_v2',
+    hasRepoHealth: isRoguelite,
+    hasRankAndScore: isRoguelite,
+    hasLenaCaprices: isRoguelite,
+    hasDenisShortcuts: isRoguelite,
+    hasStageIncidents: isRoguelite,
+    allowReviewPush: isRoguelite,
+    retroMode: isRoguelite ? 'roguelite_slots' : 'campaign_interceptors',
+  };
+}
+
 function normalizeLegal(legal) {
   if (!Array.isArray(legal)) return [];
   return legal.map((a) => (typeof a === 'string' ? a : a?.id)).filter(Boolean);
@@ -62,7 +77,7 @@ function estimateRemainingHours(O) {
   if (!O.configured && (O.multiTicket || O.backlogChaos || O.epicScale)) h += 1;
   if (O.jargonFog && !O.jargonCleared) h += 1;
   if (O.backlogChaos && !O.triaged) h += 1;
-  if (O.bugActive && !O.bugFixed) h += 2;
+  if (O.bugActive && !O.bugFixed) h += O.twoStepDiagnose ? (O.diagnoseRedTestReady ? 1 : 2) : 2;
   if (O.externalUnknown && !O.researched) h += hasChip(O, 'async_senior') ? 0 : 1;
   if (O.stakeholderBlocked && !O.questionnaireDone) h += 1;
   if (O.epicScale && !O.wayfound) {
@@ -78,7 +93,8 @@ function estimateRemainingHours(O) {
   if (O.humanWall && !O.wizardDone) h += hasChip(O, 'auto_wizard') ? 0 : 1;
   if (!O.bugOnly && !O.offRepo) {
     if (O.multiTicket) {
-      h += (O.dailyModifierId === 'single_implement' ? 3 : 1);
+      const fanUnlocked = !(O.policy && O.policy.id === 'ship_week_v2' && (O.levelNum || 1) < 9);
+      h += (O.dailyModifierId === 'single_implement' || !fanUnlocked ? 3 : 1);
     } else {
       h += 1;
     }
@@ -163,6 +179,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
   const legalIds = normalizeLegal(legal);
   if (!legalIds.length) return null;
 
+  const policy = getObsPolicy(O);
   const mode = opts.mode || 'optimal'; // 'optimal' | 'cautious' | 'risky' | 'realistic'
   const allowHack = mode === 'risky';
   const d1Force = opts.d1Force || null; // 'grill' | 'grill-me'
@@ -225,6 +242,9 @@ export function chooseOptimalAction(O, legal, opts = {}) {
 
   // Mid-stage /code-review tactical choice
   if (O.pendingReviewChoice) {
+    if (!policy.allowReviewPush || !has(legalIds, 'review_push')) {
+      return pick('review_fix');
+    }
     const needH = O.reviewFixHours ?? 1;
     const fixFatal = Boolean(O.reviewFixFatal);
     const pushDmg = O.reviewPushDamage || 0;
@@ -255,11 +275,18 @@ export function chooseOptimalAction(O, legal, opts = {}) {
 
   // Retro window
   if (O.retroWindow) {
+    if (policy.retroMode === 'campaign_interceptors') {
+      if (opts.skipRetro && has(legalIds, 'retro_skip')) return 'retro_skip';
+      if (O.retroCleared) return pick(has(legalIds, 'retro-log') ? 'retro-log' : 'retro_skip');
+      if (has(legalIds, 'retro-a')) return 'retro-a';
+      if (has(legalIds, 'retro-b')) return 'retro-b';
+      return pick(has(legalIds, 'retro_skip') ? 'retro_skip' : 'clear');
+    }
     if (O.retroCleared) return pick(has(legalIds, 'retro-log') ? 'retro-log' : 'clear');
-    const hp = O.repoHealth ?? O.stability ?? 100;
+    const hp = policy.hasRepoHealth ? (O.repoHealth ?? O.stability ?? 100) : 100;
     const maxSlots = O.personaId === 'lena' ? 5 : 4;
     if ((O.retroCount || 0) >= maxSlots) {
-      if (hp <= 80 && has(legalIds, 'retro-salvage-heal')) return 'retro-salvage-heal';
+      if (policy.hasRepoHealth && hp <= 80 && has(legalIds, 'retro-salvage-heal')) return 'retro-salvage-heal';
       if (has(legalIds, 'retro-salvage-hours')) return 'retro-salvage-hours';
     }
     if (mode === 'realistic') {
@@ -399,7 +426,8 @@ export function chooseOptimalAction(O, legal, opts = {}) {
         || O.strictReview
         || (O.overtimeDay || 0) > 0
         || O.dailyModifierId === 'friday_95k'
-        || mode === 'cautious';
+        || mode === 'cautious'
+        || (policy.id === 'ship_week_v2' && !canSubOffload);
       if (
         preferCompact
         && !capriceNoCompact
@@ -416,7 +444,8 @@ export function chooseOptimalAction(O, legal, opts = {}) {
     }
 
     // 3. Cautious policy stays in Smart Zone on ALL non-build moves when hours allow
-    if (mode === 'cautious' && nextK > smartMax) {
+    //    (in ship_week_v2, /wayfinder immediately precedes /clear with zero Risk Zone penalties, so don't waste 1h on /compact right before /wayfinder)
+    if (mode === 'cautious' && nextK > smartMax && !(policy.id === 'ship_week_v2' && (id === 'wayfinder' || id.startsWith('wayfinder_pick_')))) {
       if (canSubOffload && subAfterK + cK <= smartMax && hrsLeft >= subH + estRemH) return 'subagent';
       if (hasOpenWork(O) && contextK >= compactMinK && has(legalIds, 'compact') && hrsLeft >= compactH + estRemH) return 'compact';
     }
@@ -454,8 +483,9 @@ export function chooseOptimalAction(O, legal, opts = {}) {
 
   // Proactive Subagent offload for bugOnly / noisy starts before diagnose or when no_compact
   if (O.bugOnly && O.bugActive && !O.bugFixed) {
-    const diagAfter = contextK + costK('diagnose');
-    if (diagAfter > smartMax && canSubOffload && subAfterK + costK('diagnose') <= smartMax && hrsLeft >= subH + costH('diagnose') && !realisticLax) {
+    const diagStepsLeft = (O.twoStepDiagnose && !O.diagnoseRedTestReady) ? 2 : 1;
+    const diagAfter = contextK + costK('diagnose') * diagStepsLeft;
+    if (diagAfter > smartMax && canSubOffload && subAfterK + costK('diagnose') * diagStepsLeft <= smartMax && hrsLeft >= subH + costH('diagnose') * diagStepsLeft && !realisticLax) {
       return 'subagent';
     }
   }
@@ -480,11 +510,16 @@ export function chooseOptimalAction(O, legal, opts = {}) {
   if (O.bugActive && !O.bugFixed && has(legalIds, 'diagnose')) return safeExec('diagnose');
   if (O.externalUnknown && !O.researched && has(legalIds, 'research')) return safeExec('research');
   if (O.stakeholderBlocked && !O.questionnaireDone && has(legalIds, 'questionnaire')) return safeExec('questionnaire');
-  if (O.epicScale && !O.wayfound && O.humanWall && !O.wizardDone && contextK + costK('wizard') + costK('wayfinder') <= RISK_MAX && has(legalIds, 'wizard')) return 'wizard';
+  const wizardBeforeWayfinderLimit = (mode === 'cautious' || policy.id === 'ship_week_v2') ? smartMax : RISK_MAX;
+  if (O.epicScale && !O.wayfound && O.humanWall && !O.wizardDone && contextK + costK('wizard') + costK('wayfinder') <= wizardBeforeWayfinderLimit && has(legalIds, 'wizard')) return 'wizard';
   if (!(O.epicScale && !O.wayfound) && O.uiFog && !O.prototyped && !O.handoffReady && O.humanWall && !O.wizardDone && contextK + costK('wizard') <= RISK_MAX && has(legalIds, 'wizard')) {
     return 'wizard';
   }
-  if (O.epicScale && !O.wayfound && has(legalIds, 'wayfinder')) return safeExec('wayfinder');
+  if (O.epicScale && !O.wayfound) {
+    const directPickIds = legalIds.filter((id) => id.startsWith('wayfinder_pick_')).sort();
+    if (directPickIds.length > 0) return safeExec(directPickIds[0]);
+    if (has(legalIds, 'wayfinder')) return safeExec('wayfinder');
+  }
 
   // Dilemma 3: /improve-codebase-architecture — compare against FULL remaining work hours + safety buffer
   if (O.mudDebt && !O.archRefactored && !O.archSurveyed && has(legalIds, 'arch')) {
@@ -550,7 +585,12 @@ export function chooseOptimalAction(O, legal, opts = {}) {
   // Planning flow
   if (O.multiTicket && !O.specDone && has(legalIds, 'to-spec')) return safeExec('to-spec');
   if (O.multiTicket && !O.ticketsDone && has(legalIds, 'to-tickets')) return safeExec('to-tickets');
-  if (O.humanWall && !O.wizardDone && has(legalIds, 'wizard')) return safeExec('wizard');
+  if (O.humanWall && !O.wizardDone && has(legalIds, 'wizard')) {
+    if (policy.id === 'ship_week_v2' && O.multiTicket && O.ticketsDone && contextK + costK('wizard') > smartMax && has(legalIds, 'clear') && hrsLeft >= clearH + costH('wizard') + 1) {
+      return 'clear';
+    }
+    return safeExec('wizard');
+  }
 
   // Night shift build (Dilemma 4 & Dilemma 2)
   if (O.multiTicket) {
@@ -566,6 +606,9 @@ export function chooseOptimalAction(O, legal, opts = {}) {
       remTickets >= 2
       || (mode !== 'realistic' && O.implementDirtyInWindow && hrsLeft < clearH + impH && hrsLeft >= fanH)
     );
+    const isV2 = policy.id === 'ship_week_v2';
+    const d4Factors = Array.isArray(O.d4CompromiseFactors) ? O.d4CompromiseFactors : [];
+    const d4CleanV2 = isV2 && d4Factors.length === 0;
     let pickFan = false;
     if (canFan) {
       if (d4Force === 'implement-spec') {
@@ -573,16 +616,19 @@ export function chooseOptimalAction(O, legal, opts = {}) {
       } else if (d4Force === 'implement') {
         pickFan = false;
       } else if (mode === 'cautious') {
-        pickFan = hrsLeft < needSerialWithInitClear;
+        pickFan = isV2 ? (d4CleanV2 && hrsLeft < needSerialWithInitClear) : (hrsLeft < needSerialWithInitClear);
       } else if (mode === 'realistic') {
         pickFan = hrsLeft <= needSerialH
           ? true
           : ((O.hoursLimit || 9) <= 8 && hrsLeft <= needSerialH + 1) ? (realisticRoll < 35) : (realisticRoll < 22);
+      } else if (isV2) {
+        // Honest Ship Week v2 D4: clean SPEC -> fan-out (1h, 0% risk even in parent Risk Zone); compromised -> serial (4h) strictly beats conflict (5h)
+        pickFan = d4CleanV2 || hrsLeft < needSerialWithInitClear;
       } else {
         const fanRiskNow = riskOf('implement-spec');
         const impRiskNow = riskOf('implement');
         const fanCleanable = contextK + fanK > smartMax && has(legalIds, 'clear') && hrsLeft >= clearH + Math.max(1, fanH);
-        const fanHealthy = (O.repoHealth ?? 100) >= 60 && O.glossary && !O.specCompacted && !O.noisySpec;
+        const fanHealthy = (!policy.hasRepoHealth || (O.repoHealth ?? 100) >= 60) && O.glossary && !O.specCompacted && !O.noisySpec;
         if (hrsLeft <= needSerialWithInitClear) {
           pickFan = true;
         } else if (hasChip(O, 'tdd_seams') && !hasChip(O, 'spec_fanout') && hrsLeft >= needSerialWithInitClear + 1 && fanRiskNow > impRiskNow) {
@@ -595,16 +641,17 @@ export function chooseOptimalAction(O, legal, opts = {}) {
 
     if (pickFan) {
       // Clear before fan-out if we'd enter Risk/Dumb Zone or have windowCompacted — NEVER drop hoursLeft to 0!
+      // In ship_week_v2 (K7), parent Risk Zone (100-145k) does NOT penalize clean /implement-spec, so only clear when > RISK_MAX!
       const afterFanK = contextK + fanK;
       const minAfterClear = Math.max(1, fanH);
-      if ((afterFanK > smartMax || O.windowCompacted) && has(legalIds, 'clear') && hrsLeft >= clearH + minAfterClear && !realisticLax) {
+      if (!isV2 && (afterFanK > smartMax || O.windowCompacted) && has(legalIds, 'clear') && hrsLeft >= clearH + minAfterClear && !realisticLax) {
         return 'clear';
       }
       if (afterFanK > RISK_MAX) {
         if (has(legalIds, 'clear') && hrsLeft >= clearH + minAfterClear) return 'clear';
         if (has(legalIds, 'compact') && hrsLeft >= compactH + minAfterClear) return 'compact';
       }
-      if (riskOf('implement-spec') >= 25 && !O.subagentReviewed && has(legalIds, 'subagent') && hrsLeft >= subH + minAfterClear + 1 && !realisticLax) {
+      if (!isV2 && riskOf('implement-spec') >= 25 && !O.subagentReviewed && has(legalIds, 'subagent') && hrsLeft >= subH + minAfterClear + 1 && !realisticLax) {
         return 'subagent';
       }
       return 'implement-spec';
@@ -616,7 +663,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
     if ((contextK + impK > smartMax || O.windowCompacted) && has(legalIds, 'clear') && hrsLeft >= Math.max(needSerialH, 1) + clearH && !realisticLax) {
       return 'clear';
     }
-    if (riskOf('implement') >= 25 && !O.subagentReviewed && has(legalIds, 'subagent') && hrsLeft >= Math.max(needSerialH, 1) + subH + 1 && !realisticLax) {
+    if (!isV2 && riskOf('implement') >= 25 && !O.subagentReviewed && has(legalIds, 'subagent') && hrsLeft >= Math.max(needSerialH, 1) + subH + 1 && !realisticLax) {
       return 'subagent';
     }
     if (has(legalIds, 'implement')) return safeExec('implement');

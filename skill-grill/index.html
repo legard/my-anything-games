@@ -16,6 +16,10 @@
     <div class="app-shell">
       <div id="mobile-sticky-bar" class="mobile-sticky-bar" hidden aria-live="polite"></div>
       <div id="duel-challenge-banner" class="duel-challenge-banner" hidden aria-live="polite"></div>
+      <div id="migration-notice-bar" class="migration-notice-bar" hidden role="status" aria-live="polite">
+        <span id="migration-notice-text" class="migration-notice-text"></span>
+        <button type="button" class="migration-notice-close" id="migration-notice-close" data-i18n-aria="closeBtn" aria-label="Close">×</button>
+      </div>
 
       <aside id="bot-world" class="bot-world" data-i18n-aria="botWorldAria" aria-label="Bot session panel">
         <div class="bot-zone-overlay" aria-hidden="true"></div>
@@ -93,6 +97,8 @@
           <div class="stack-fx" id="stack-fx" aria-hidden="true"></div>
         </article>
 
+        <button type="button" class="phase-tree-trigger info-disclosure-btn" id="phase-tree-trigger" hidden aria-expanded="false" aria-controls="card-info" data-i18n="phaseTreeTriggerBtn" data-i18n-aria="phaseTreeTriggerAria">5-step phase boundary tree ⓘ</button>
+
         <div class="phase-tray" id="phase-tray">
           <div class="mobile-sheet-grabber phase-sheet-grabber" aria-hidden="true"></div>
           <div class="tray-head">
@@ -148,6 +154,9 @@
             </div>
             <h2 class="mission-title" id="mission-title"></h2>
             <p class="mission-text" id="mission-text"></p>
+            <div class="retro-header-actions" id="retro-header-actions" hidden>
+              <button type="button" class="ga-button tab-btn retro-debrief-btn" id="retro-debrief-btn"></button>
+            </div>
             <div class="mission-edge-chips">
               <div class="jit-cue-banner" id="jit-cue-banner" hidden role="status" aria-live="polite"></div>
               <div class="daily-mod-banner" id="daily-mod-banner" hidden></div>
@@ -168,6 +177,7 @@
             <p class="news-consequence" id="news-consequence"></p>
             <div class="news-footer-row">
               <div class="news-cascade" id="news-cascade" hidden></div>
+              <button type="button" class="ga-button tab-btn transition-debrief-btn" id="transition-debrief-btn" hidden></button>
               <details class="move-history-details" id="move-history-details" hidden>
                 <summary id="move-history-summary"></summary>
                 <ol class="move-history-list" id="move-history-list"></ol>
@@ -326,6 +336,14 @@
           <div class="hand-cards" id="hand-cards"></div>
           <div id="denis-hack-pocket" class="denis-hack-pocket" hidden></div>
         </div>
+        <div class="more-actions-wrap" id="more-actions-wrap" hidden>
+          <button type="button" class="more-toggle-btn" id="more-toggle-btn" aria-expanded="false" aria-controls="more-drawer">
+            <span class="more-toggle-label" id="more-toggle-label">More actions</span>
+            <span class="more-toggle-meta"><span class="hk-pill">E</span><span class="more-toggle-caret" id="more-toggle-caret" aria-hidden="true">▾</span></span>
+          </button>
+          <div class="more-drawer" id="more-drawer" hidden role="region" data-i18n-aria="moreDrawerAria" aria-label="Other unlocked actions"></div>
+        </div>
+        <div id="retro-skip-bar" class="retro-skip-bar" hidden></div>
       </section>
       </div>
     </div>
@@ -340,6 +358,7 @@
         <p class="mcd-desc" id="mcd-desc"></p>
         <div class="mcd-actions">
           <button type="button" class="ga-button mcd-play-btn" id="mobile-confirm-play" data-primary></button>
+          <button type="button" class="mcd-cancel-btn" id="mobile-confirm-cancel" hidden data-i18n="mobileConfirmCancel">Cancel</button>
           <button type="button" class="mcd-info-btn info-disclosure-btn" id="mobile-confirm-info" aria-expanded="false" aria-controls="card-info" data-i18n="mobileConfirmInfo">Info ⓘ</button>
         </div>
       </div>
@@ -411,7 +430,7 @@
       <div class="review-choice-actions" id="review-choice-actions"></div>
       <details class="choice-modal-help" id="review-choice-help">
         <summary data-i18n="choiceModalHelpSummary">ⓘ How does this choice work?</summary>
-        <p data-i18n="reviewChoiceHelpBody">At most 1 /code-review bounce per stage. “Fix” spends the listed hours (2h in a compacted window or on fan-out; 1h normally) with no review hit, though Risk Zone (−5%/−10%) and compacted-close (−4%) costs still apply. “Push” saves hours at the cost of Repo Health (shielded by /tdd Seams).</p>
+        <p id="review-choice-help-body" data-i18n="reviewChoiceHelpBody">At most 1 /code-review bounce per stage. “Fix” spends the listed hours (2h in a compacted window or on fan-out; 1h normally) with no review hit, though Risk Zone (−5%/−10%) and compacted-close (−4%) costs still apply. “Push” saves hours at the cost of Repo Health (shielded by /tdd Seams).</p>
       </details>
     </section>
 
@@ -429,7 +448,7 @@
       <div class="review-choice-actions" id="glossary-choice-actions"></div>
       <details class="choice-modal-help" id="glossary-choice-help">
         <summary data-i18n="choiceModalHelpSummary">ⓘ How does this choice work?</summary>
-        <p data-i18n="glossaryChoiceHelpBody">Saving a term to GLOSSARY.md is free (0h, 0k), and the wording is tested after your next /clear: precise wording earns +10 score on build, while vague wording triggers a review mismatch.</p>
+        <p id="glossary-choice-help-body" data-i18n="glossaryChoiceHelpBody">Saving a term to GLOSSARY.md is free (0h, 0k), and the wording is tested after your next /clear: precise wording earns +10 score on build, while vague wording triggers a review mismatch.</p>
       </details>
     </section>
 
@@ -589,9 +608,9 @@
         <label class="setting-toggle menu-clean-toggle" for="toggle-hide-badges">
           <input type="checkbox" id="toggle-hide-badges">
           <span class="setting-copy">
-            <strong data-i18n="hideBadgesLabel">No symptom badges from Act 1</strong>
-            <small data-i18n="hideBadgesHint">Hides red symptom tags from Monday, hides NEW card badges, and makes Dark Matt Phase 2 harder (hides attack badges). Clean Run credit requires enabling before starting the run.</small>
-            <small class="setting-mode-note" id="toggle-hide-badges-mode-note" data-i18n="hideBadgesAlwaysOnModeNote">Symptom badges are always hidden in Free Run and Daily Grill; this toggle applies to Ship Week and Dark Matt.</small>
+            <strong data-i18n="hideBadgesLabel">Clean Run (Dark Matt)</strong>
+            <small data-i18n="hideBadgesHint">Dark Matt · The Rulemaker boss modifier: hides attack badges, adds +6 boss damage, triggers earlier Phase 2, and locks up to 3 moves. Enable before starting the boss fight to qualify.</small>
+            <small class="setting-mode-note" id="toggle-hide-badges-mode-note" data-i18n="hideBadgesAlwaysOnModeNote">Applies only to Dark Matt · The Rulemaker; Ship Week, Free Run, and Daily Grill do not use this toggle.</small>
           </span>
         </label>
       </div>
@@ -636,6 +655,7 @@
         </label>
       </div>
       <p class="codex-model-note">💡 <span data-i18n="codexModelInvokedNote">Auto-Invoked (model-invoked) — the agent triggers these automatically in real work; playable cards are clicked by you in-game.</span></p>
+      <p class="codex-mode-footnote" id="codex-mode-footnote" hidden></p>
       <div class="codex-scroll" id="codex-scroll">
         <div class="codex-grid" id="codex-grid" role="tabpanel"></div>
       </div>
@@ -682,6 +702,22 @@
       <div class="menu-actions">
         <button type="button" class="ga-button" data-primary id="confirm-no" data-i18n="confirmNo">Stay in campaign</button>
         <button type="button" class="ga-button" id="confirm-yes" data-i18n="confirmYes">Start over</button>
+      </div>
+    </section>
+
+    <!-- One-time Side-Mode Bridge Modal (Free Run / Daily Grill / Dark Matt) -->
+    <section id="side-mode-bridge-modal" class="ga-menu modal-card side-mode-bridge-modal" hidden role="dialog" aria-modal="true" aria-labelledby="side-mode-bridge-title">
+      <div class="guide-header">
+        <div class="side-mode-bridge-head">
+          <span class="side-mode-bridge-badge" id="side-mode-bridge-badge" data-i18n="sideModeBridgeBadge">Side Mode · Roguelite</span>
+          <h2 id="side-mode-bridge-title"></h2>
+        </div>
+        <button type="button" class="ga-button tab-btn" id="side-mode-bridge-close" data-i18n="closeBtn">Close</button>
+      </div>
+      <p class="side-mode-bridge-lead" id="side-mode-bridge-lead"></p>
+      <ul class="side-mode-bridge-list" id="side-mode-bridge-list"></ul>
+      <div class="menu-actions">
+        <button type="button" class="ga-button" data-primary id="side-mode-bridge-go" data-i18n="sideModeBridgeGo">Got it · Play</button>
       </div>
     </section>
 
@@ -765,7 +801,7 @@
                 <li data-i18n-html="guideRulesS2Li2"><b>Risk Zone (above Smart Zone up to 145k tokens):</b> building here always costs <code>−5%</code> Repo Health (<code>−10%</code> with YOLO Deploy), and <code>/code-review</code> bounce risk rises from exceeding Smart Zone, <code>/compact</code>, missing <code>GLOSSARY.md</code>, Debt Tax, and <code>Repo Health &lt; 60%</code> (on fan-out) — gamble to save hours, or clear/compact the Stack.</li>
                 <li data-i18n-html="guideRulesS2Li3"><b>Dumb Zone (&gt;145k tokens):</b> Tactical Tornado — the work fails, the hour is spent, Tornado noise stays in Stack, and <b>Repo Health</b> takes a hit while Repo Files survive (only Stage 1 Tutorial Shield rolls back a mistake).</li>
                 <li data-i18n-html="guideRulesS2Li4"><b>Hours to Ship:</b> time budget <b>for the current stage</b> (resets each stage). Hitting <code>0</code> with open work misses the deadline.</li>
-                <li data-i18n-html="guideRulesS2Li5"><b>Repo Health (0–100%):</b> codebase integrity across the whole run. Drops on Tactical Tornado, pushed PR defects, and wrong moves; at <code>0%</code> the release fails.</li>
+                <li id="guide-res-health-li" data-i18n-html="guideRulesS2Li5"><b>Repo Health (0–100%):</b> codebase integrity across the whole run. Drops on Tactical Tornado, pushed PR defects, and wrong moves; at <code>0%</code> the release fails.</li>
                 <li data-i18n-html="guideQuickGlossaryDiscount"><b><code>GLOSSARY.md</code> discount:</b> writing domain terms via <code>/grill-with-docs</code> cuts later skill token costs by <code>−25%</code>.</li>
               </ul>
             </div>
@@ -838,7 +874,7 @@
             </div>
           </details>
 
-          <details class="guide-ref-section">
+          <details class="guide-ref-section" id="guide-ref-score-section">
             <summary data-i18n="guideRef4Title">4. Score, Ranks S/A/B/C, Damage Scaling &amp; Retry</summary>
             <div class="guide-ref-body">
               <ul>

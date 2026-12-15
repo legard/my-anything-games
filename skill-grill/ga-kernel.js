@@ -32,7 +32,7 @@
 
     function resetState(seed, setup, descriptor) {
       seed = (seed >>> 0) || 1;
-      S = { _rng: Math.imul(seed, 2654435761) >>> 0, seed, turn: 0, log: [] };
+      S = { _rng: Math.imul(seed, 2654435761) >>> 0, seed, turn: 0, stepSeq: 0, log: [] };
       Object.assign(S, def.init(seed, tools));
       if (setup) setup(S);
       emit('reset', descriptor);
@@ -54,7 +54,10 @@
         payload = { ...act, replaceSlot: a.replaceSlot };
       }
       def.apply(S, payload, tools);
-      S.turn += 1;
+      S.stepSeq = (Number(S.stepSeq) || 0) + 1;
+      if (!S.rolledBack) {
+        S.turn += 1;
+      }
       emit('step', payload);
       return true;
     }

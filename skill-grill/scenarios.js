@@ -138,7 +138,7 @@ export const EPILOGUE_ARCHETYPES = {
     badge: 'Глубокие модули',
     speaker: 'matt',
     emotion: 'approve',
-    summary: 'GLOSSARY.md в Файлах репо, техдолг вычищен, а Бот всю неделю держал ясную голову.',
+    summary: 'GLOSSARY.md в Файлах репо, Ком грязи вычищен, а все сборки проведены в Умной зоне без возвратов и переигровок.',
     bark: 'Чистое репо, ясная голова — класс!',
   },
   night_sprinter: {
@@ -379,42 +379,42 @@ export const TROPHIES = [
     id: 'clean_boundary',
     icon: '🧭',
     title: 'Чистая граница',
-    desc: 'Победить с серией из 3 этапов подряд в Умной зоне — без ошибок границ фазы, Торнадо, Хаков Дениса и Шумной спеки.',
+    desc: 'Победить в «Неделе до прода» или «Свободном забеге» с серией из 3\u00a0этапов подряд в Умной зоне — без ошибок границ фазы, Торнадо и Шумной спеки (в «Свободном забеге» также без Хаков Дениса).',
     reward: 'Титул «Мастер чистой границы» на Доске трофеев',
   },
   {
     id: 's_rank',
     icon: '🏆',
     title: 'S-класс релиза',
-    desc: 'Получить итоговый ранг S в «Неделе до прода», Свободном забеге или «Гриле дня» (без L2-подсказок и Хаков Дениса).',
+    desc: 'Получить итоговый Ранг S в «Свободном забеге» или «Гриле дня» (без L2-подсказок и Хаков Дениса).',
     reward: 'Титул «S-класс релиза» на Доске трофеев',
   },
   {
     id: 'king_duct_tape',
     icon: '🩹',
     title: 'Король костылей',
-    desc: 'Пройти «Неделю до прода», применив ≥ 2 Хака Дениса.',
+    desc: 'Закрыть все 5\u00a0дней «Свободного забега», применив ≥ 2\u00a0Хака Дениса.',
     reward: 'Титул «Король костылей» на Доске трофеев',
   },
   {
     id: 'overtime_8',
     icon: '🌙',
     title: 'Понедельник №2',
-    desc: 'Пройти 8+ дней (День 8 / Овертайм 3+) в Свободном забеге — фиксируется сразу после этапа.',
+    desc: 'Пройти 8+\u00a0дней (День 8 / Овертайм 3+) в Свободном забеге — фиксируется сразу после этапа.',
     reward: 'Титул «Ветеран петли времени» на Доске трофеев',
   },
   {
     id: 'no_badges_clear',
     icon: '🕶️',
     title: 'Чистый прогон',
-    desc: 'Пройти «Неделю до прода» или Тёмного Мэтта с опцией «Без ярлыков с Акта 1» (на боссе: +6 урона, ранняя Фаза 2 и до 3 блокировок ходов).',
+    desc: 'Победить Тёмного Мэтта с модификатором «Чистый прогон (Тёмный Мэтт)»: +6\u00a0урона, ранняя Фаза 2 и до 3\u00a0блокировок ходов.',
     reward: 'Титул «Чистый прогон» на Доске трофеев',
   },
   {
     id: 'architect_pure',
     icon: '🏛️',
     title: 'Глубокие модули',
-    desc: 'Открыть финал «Архитектор чистого репо» в «Неделе до прода» (GLOSSARY.md, 0 долга, 0 Хаков, 0 продавливаний ревью, Здоровье репо ≥ 85%).',
+    desc: 'Открыть финал «Архитектор чистого репо» в «Неделе до прода» (GLOSSARY.md, 0 долга, 0 сборок в Зоне риска, 0 Торнадо, 0 возвратов ревью и 0 переигровок).',
     reward: 'Титул «Архитектор чистого репо» на Доске трофеев',
   },
   {
@@ -2835,44 +2835,35 @@ export function buildCampaignQueue(tierCfg, random, {
   recentScenarios = [],
 } = {}) {
   const usedInRun = new Set();
-  return STAGE_SLOTS.slice(0, tierCfg.totalStages).map((slot, idx) => {
-    const scenario = pickScenarioForSlot(slot, random, {
+  return CAMPAIGN_STAGE_SLOTS.slice(0, tierCfg.totalStages).map((slot) => {
+    const scenario = pickCampaignScenarioForSlot(slot, random, {
       campaignRunCount,
       variedEnv: false,
       recentScenarios,
       usedInRun,
     });
     usedInRun.add(scenario.id);
-    const jitter = idx === 0
-      ? 0
-      : Math.floor(random() * ((tierCfg.tokenJitter || 0) + 1)) - Math.floor((tierCfg.tokenJitter || 0) / 3);
-    return buildScenarioStage(slot, scenario, tierCfg, random, {
+    return buildCampaignStage(slot, scenario, tierCfg, random, {
       campaignRunCount,
       variedEnv: false,
-      jitter: campaignRunCount === 0 ? Math.max(0, jitter) : jitter,
     });
   });
 }
 
 export function buildVariedEnvQueue(tierCfg, random, { recentScenarios = [] } = {}) {
   const usedInRun = new Set();
-  return STAGE_SLOTS.slice(0, tierCfg.totalStages).map((slot, idx) => {
-    const scenario = pickScenarioForSlot(slot, random, {
+  return CAMPAIGN_STAGE_SLOTS.slice(0, tierCfg.totalStages).map((slot) => {
+    const scenario = pickCampaignScenarioForSlot(slot, random, {
       campaignRunCount: 1,
       variedEnv: true,
       recentScenarios,
       usedInRun,
     });
     usedInRun.add(scenario.id);
-    const wideJitter = idx === 0 ? 0 : Math.floor(random() * 29) - 10;
-    const m = buildScenarioStage(slot, scenario, tierCfg, random, {
+    return buildCampaignStage(slot, scenario, tierCfg, random, {
       campaignRunCount: 1,
       variedEnv: true,
-      jitter: wideJitter,
     });
-    m.hoursBudget += 1;
-    m.turnBudget = m.hoursBudget;
-    return m;
   });
 }
 
@@ -2895,8 +2886,30 @@ function toEpilogueDescriptor(base, { noTornado = false } = {}) {
  * IDs: 'architect' | 'night_sprinter' | 'adrenaline_firefighter' | 'king_of_duct_tape'.
  */
 export function computeEpilogueArchetype(S) {
-  const trail = S.trail || {};
-  const shelf = S.shelf || {};
+  const trail = (S && S.trail) || {};
+  const shelf = (S && S.shelf) || {};
+  const isShipWeekV2 = Boolean(S && (S.mode === 'campaign' || S.mode === 'practice'));
+
+  if (isShipWeekV2) {
+    const stageRetries = Number((S && S.stageRetries) || 0);
+    if ((trail.tornadoHits || 0) >= 1 || (trail.reviewBounces || 0) >= 2 || stageRetries >= 2) {
+      return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.adrenaline_firefighter, {
+        noTornado: (trail.tornadoHits || 0) === 0,
+      });
+    }
+    if (
+      Boolean(shelf.glossary)
+      && (trail.unresolvedDebt || 0) === 0
+      && (trail.riskBuilds || 0) === 0
+      && (trail.tornadoHits || 0) === 0
+      && (trail.reviewBounces || 0) === 0
+      && stageRetries === 0
+    ) {
+      return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.architect);
+    }
+    return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.night_sprinter);
+  }
+
   const health = S.repoHealth ?? S.stability ?? 0;
 
   if ((trail.denisHacksUsed || 0) >= 2) {
@@ -2932,6 +2945,510 @@ export function computeEpilogueArchetype(S) {
   return toEpilogueDescriptor(EPILOGUE_ARCHETYPES.architect);
 }
 
+// =========================================================================
+// Ship Week v2 (ADR 0010): Isolated Campaign Stage Slots & Builder
+// Existing STAGE_SLOTS, SCENARIO_POOL, COMPLICATIONS, and buildScenarioStage
+// remain untouched for roguelite_v1 (Free Run, Overtime, Daily Grill, Duels v2).
+// =========================================================================
+
+export const CAMPAIGN_STAGE_SLOTS = [
+  {
+    num: 1,
+    id: 'act1_monday_setup',
+    legacyId: 'lvl-01-setup',
+    archetype: 'core_feature_opening',
+    curatedScenarioId: 'pay-checkout-setup',
+    act: 1,
+    day: 'Понедельник, утро',
+    beat: 'opening',
+    difficulty: 1,
+    tutorial: true,
+    multiTicket: true,
+    needsGrill: true,
+    publishPr: true,
+    startTokens: 24,
+    hoursBudget: 12,
+    stripBefore: 'strip_act1_open',
+    dilemmas: [],
+    flags: {},
+    startBlocks: [
+      { kind: 'task', tokensK: 24, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['grill', 'setup', 'to-spec'],
+      planning: ['to-spec', 'to-tickets', 'clear'],
+      night: ['implement', 'clear', 'to-spec'],
+    },
+  },
+  {
+    num: 2,
+    id: 'act1_monday_triage',
+    legacyId: 'lvl-02-triage',
+    archetype: 'triage_onramp',
+    curatedScenarioId: 'wh-storm-triage',
+    act: 1,
+    day: 'Понедельник, вечер',
+    beat: 'onramps',
+    difficulty: 2,
+    tutorial: false,
+    multiTicket: true,
+    preloadedOwnTicket: true,
+    denisDecoy: 'triage-own-tickets',
+    needsGrill: false,
+    publishPr: false,
+    startTokens: 26,
+    hoursBudget: 7,
+    stripBefore: null,
+    dilemmas: [],
+    flags: { backlogChaos: true },
+    startBlocks: [
+      { kind: 'logs', tokensK: 16, noise: true, jargon: false },
+      { kind: 'task', tokensK: 10, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['triage', 'implement', 'clear'],
+      night: ['implement', 'clear', 'triage'],
+    },
+  },
+  {
+    num: 3,
+    id: 'act1_tuesday_bug',
+    legacyId: 'lvl-03-bug',
+    archetype: 'bug_full_cycle',
+    curatedScenarioId: 'wh-flaky-bug',
+    act: 1,
+    day: 'Вторник',
+    beat: 'onramps',
+    difficulty: 2,
+    tutorial: false,
+    multiTicket: false,
+    needsGrill: false,
+    bugOnly: true,
+    twoStepDiagnose: true,
+    diagnoseStepTokens: 18,
+    publishPr: false,
+    startTokens: 86,
+    hoursBudget: 6,
+    stripBefore: null,
+    dilemmas: [],
+    flags: { bugActive: true },
+    startBlocks: [
+      { kind: 'logs', tokensK: 56, noise: true, jargon: false },
+      { kind: 'task', tokensK: 30, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['subagent', 'diagnose', 'clear'],
+      step2: ['diagnose', 'clear', 'implement'],
+    },
+  },
+  {
+    num: 4,
+    id: 'act2_wednesday_prototype',
+    legacyId: 'lvl-04-ui-fog',
+    archetype: 'prototype_and_risk_zone',
+    curatedScenarioId: 'cart-oneclick-ui',
+    act: 2,
+    day: 'Среда, утро',
+    beat: 'detours',
+    difficulty: 3,
+    tutorial: false,
+    multiTicket: true,
+    needsGrill: true,
+    publishPr: true,
+    startTokens: 96,
+    hoursBudget: 13,
+    stripBefore: 'strip_act2_shift',
+    newSymptom: 'uiFog',
+    dilemmas: ['D2'],
+    flags: { uiFog: true },
+    startBlocks: [
+      { kind: 'logs', tokensK: 48, noise: true, jargon: false },
+      { kind: 'logs', tokensK: 24, noise: true, jargon: false },
+      { kind: 'task', tokensK: 24, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['handoff', 'prototype', 'grill'],
+      planning: ['grill', 'to-spec', 'to-tickets'],
+      night: ['implement', 'clear', 'to-spec'],
+    },
+  },
+  {
+    num: 5,
+    id: 'act2_wednesday_research',
+    legacyId: 'lvl-05-research',
+    archetype: 'research_and_jargon',
+    curatedScenarioId: 'lena-pitch-offrepo',
+    fixedScenarioId: 'lena-pitch-offrepo',
+    act: 2,
+    day: 'Среда, вечер',
+    beat: 'detours',
+    difficulty: 3,
+    tutorial: false,
+    offRepo: true,
+    multiTicket: false,
+    needsGrill: true,
+    publishPr: false,
+    startTokens: 80,
+    hoursBudget: 5,
+    stripBefore: null,
+    newSymptom: 'jargonFog',
+    dilemmas: ['D1'],
+    flags: { offRepo: true, jargonFog: true },
+    startBlocks: [
+      { kind: 'logs', tokensK: 30, noise: true, jargon: false },
+      { kind: 'jargon', tokensK: 28, noise: true, jargon: true },
+      { kind: 'task', tokensK: 22, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['wait-what', 'grill-me', 'grill'],
+    },
+  },
+  {
+    num: 6,
+    id: 'act2_thursday_debt',
+    legacyId: 'lvl-06-mud',
+    archetype: 'arch_debt_dilemma',
+    curatedScenarioId: 'auth-middleware-debt',
+    act: 2,
+    day: 'Четверг, утро',
+    beat: 'debt',
+    difficulty: 3,
+    tutorial: false,
+    multiTicket: false,
+    needsGrill: false,
+    publishPr: false,
+    startTokens: 76,
+    hoursBudget: 9,
+    stripBefore: null,
+    newSymptom: 'externalUnknown',
+    dilemmas: ['D3'],
+    flags: { mudDebt: true, externalUnknown: true },
+    startBlocks: [
+      { kind: 'task', tokensK: 42, noise: false, jargon: false },
+      { kind: 'task', tokensK: 34, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['research', 'arch', 'implement'],
+      planning: ['grill', 'compact', 'clear'],
+      night: ['implement', 'clear', 'arch'],
+    },
+  },
+  {
+    num: 7,
+    id: 'act3_thursday_wayfinder',
+    legacyId: 'lvl-07-wayfinder',
+    archetype: 'wayfinder_epic',
+    curatedScenarioId: 'db-zero-downtime-map',
+    act: 3,
+    day: 'Четверг, день',
+    beat: 'climax',
+    difficulty: 4,
+    tutorial: false,
+    multiTicket: false,
+    needsGrill: false,
+    publishPr: true,
+    wayfinderDestination: 'inplace',
+    startTokens: 76,
+    hoursBudget: 8,
+    stripBefore: 'strip_act3_wayfinder',
+    dilemmas: ['D2'],
+    flags: { epicScale: true },
+    startBlocks: [
+      { kind: 'logs', tokensK: 42, noise: true, jargon: false },
+      { kind: 'task', tokensK: 34, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['wayfinder', 'to-spec', 'subagent'],
+      night: ['implement', 'to-spec', 'clear'],
+    },
+  },
+  {
+    num: 8,
+    id: 'act3_thursday_human_wall',
+    legacyId: 'lvl-08-human-wall',
+    archetype: 'human_blockers',
+    curatedScenarioId: 'ana-oauth-wall',
+    act: 3,
+    day: 'Четверг, вечер',
+    beat: 'combinations',
+    difficulty: 4,
+    tutorial: false,
+    multiTicket: false,
+    needsGrill: true,
+    publishPr: true,
+    startTokens: 78,
+    hoursBudget: 8,
+    stripBefore: null,
+    focusCap: 4,
+    dilemmas: ['D1', 'D2'],
+    flags: { stakeholderBlocked: true, humanWall: true, handoffExternal: true },
+    startBlocks: [
+      { kind: 'logs', tokensK: 48, noise: true, jargon: false },
+      { kind: 'task', tokensK: 30, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['questionnaire', 'wizard', 'handoff', 'wayfinder'],
+      planning: ['grill', 'grill-me', 'handoff'],
+      night: ['implement', 'clear', 'wizard'],
+    },
+  },
+  {
+    num: 9,
+    id: 'act3_friday_nightshift',
+    legacyId: 'lvl-09-nightshift',
+    archetype: 'night_shift_choice',
+    curatedScenarioId: 'pay-nightshift-pack',
+    act: 3,
+    day: 'Пятница, день',
+    beat: 'combinations',
+    difficulty: 4,
+    tutorial: false,
+    checkShift: true,
+    multiTicket: true,
+    needsGrill: true,
+    publishPr: false,
+    startTokens: 98,
+    hoursBudget: 12,
+    stripBefore: null,
+    dilemmas: ['D2', 'D4'],
+    flags: { jargonFog: true },
+    startBlocks: [
+      { kind: 'logs', tokensK: 64, noise: true, jargon: false },
+      { kind: 'jargon', tokensK: 18, noise: true, jargon: true },
+      { kind: 'task', tokensK: 16, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      opening: ['wait-what', 'subagent', 'compact'],
+      planning: ['grill', 'to-spec', 'to-tickets'],
+      night: ['implement-spec', 'implement', 'clear'],
+    },
+  },
+  {
+    num: 10,
+    id: 'act3_friday_boss',
+    legacyId: 'lvl-10-boss',
+    archetype: 'friday_boss_climax',
+    curatedScenarioId: 'pay-friday-boss',
+    act: 3,
+    day: 'Пятница, вечер · Релиз',
+    beat: 'climax',
+    difficulty: 5,
+    tutorial: false,
+    multiTicket: true,
+    needsGrill: false,
+    publishPr: true,
+    wayfinderDestination: 'spec',
+    startTokens: 96,
+    hoursBudget: 19,
+    stripBefore: 'strip_friday_boss',
+    focusCap: 4,
+    milestones: ['gather_inputs', 'resolve_branches_and_prototype', 'ship_pr_to_prod'],
+    dilemmas: ['D1', 'D2', 'D3', 'D4'],
+    flags: {
+      jargonFog: true,
+      externalUnknown: true,
+      stakeholderBlocked: true,
+      epicScale: true,
+      uiFog: true,
+      humanWall: true,
+    },
+    startBlocks: [
+      { kind: 'logs', tokensK: 44, noise: true, jargon: false },
+      { kind: 'jargon', tokensK: 28, noise: true, jargon: true },
+      { kind: 'task', tokensK: 24, noise: false, jargon: false },
+    ],
+    focusPhases: {
+      milestone_1: ['wait-what', 'research', 'questionnaire', 'subagent'],
+      milestone_2: ['wayfinder', 'handoff', 'prototype', 'clear'],
+      milestone_3: ['to-spec', 'to-tickets', 'wizard', 'implement-spec'],
+      night: ['implement-spec', 'implement', 'clear'],
+    },
+  },
+];
+
+// Compact per-scenario text overrides ONLY where rotated scenarios need localized
+// labels for slot-normalized blocks not matched 1:1 in SCENARIO_POOL.
+export const CAMPAIGN_SCENARIO_TEXT_OVERRIDES = {
+  'lena-pitch-offrepo': {
+    missionKey: 'sc_lena-pitch-offrepo_v2_mission',
+    barkKey: 'sc_lena-pitch-offrepo_v2_bark',
+  },
+  'pay-split-proto': {
+    blocks: {
+      0: { msgKey: 'sc_pay-split-proto_v2_b1' },
+      1: { msgKey: 'sc_pay-split-proto_v2_b2' },
+      2: { msgKey: 'sc_pay-split-proto_v2_b3' },
+    },
+  },
+};
+
+function buildCampaignStartStack(slot, scenario, random, { variedEnv = false } = {}) {
+  const sourceBlocks = Array.isArray(scenario.stackBlocks) ? scenario.stackBlocks : [];
+  const usedSourceIdx = new Set();
+  const overrides = (CAMPAIGN_SCENARIO_TEXT_OVERRIDES[scenario.id] && CAMPAIGN_SCENARIO_TEXT_OVERRIDES[scenario.id].blocks) || null;
+
+  const findMatchingBlockIdx = (spec) => {
+    const matcher = (b) => Boolean(b.jargon) === Boolean(spec.jargon) && Boolean(b.noise) === Boolean(spec.noise);
+    for (let i = 0; i < sourceBlocks.length; i += 1) {
+      if (!usedSourceIdx.has(i) && matcher(sourceBlocks[i])) return i;
+    }
+    for (let i = 0; i < sourceBlocks.length; i += 1) {
+      if (!usedSourceIdx.has(i)) return i;
+    }
+    return -1;
+  };
+
+  const blocks = (slot.startBlocks || []).map((spec, idx) => {
+    const srcIdx = findMatchingBlockIdx(spec);
+    if (srcIdx >= 0) usedSourceIdx.add(srcIdx);
+    const override = overrides && overrides[idx];
+    const msgKey = override && override.msgKey
+      ? override.msgKey
+      : (srcIdx >= 0 ? `sc_${scenario.id}_b${srcIdx + 1}` : null);
+    return {
+      id: `s${slot.num}-b${idx + 1}`,
+      kind: spec.kind || 'task',
+      ...(msgKey ? { msgKey } : { label: `Block ${idx + 1}` }),
+      tokensK: Math.max(4, Math.round(spec.tokensK)),
+      noise: Boolean(spec.noise),
+      jargon: Boolean(spec.jargon),
+      ephemeral: true,
+      compacted: false,
+      clarified: false,
+    };
+  });
+
+  // Token jitter is strictly 0k in Ship Week & Practice Mode; bounded safe jitter applies ONLY in headless VariedEnv.
+  if (variedEnv && blocks.length > 0 && typeof random === 'function') {
+    if (slot.num === 6) {
+      const delta = Math.floor(random() * 5) - 2; // [-2k, +2k] -> 74..78k
+      blocks[0].tokensK = Math.max(4, blocks[0].tokensK + delta);
+    } else {
+      const target = blocks.find((b) => b.noise && !b.jargon);
+      if (target) {
+        const delta = -Math.floor(random() * 5); // [-4k, 0k]
+        target.tokensK = Math.max(4, target.tokensK + delta);
+      }
+    }
+  }
+  return blocks;
+}
+
+export function pickCampaignScenarioForSlot(slot, random, opts = {}) {
+  if (slot && slot.fixedScenarioId) {
+    return SCENARIO_POOL.find((sc) => sc.id === slot.fixedScenarioId) || SCENARIO_POOL[0];
+  }
+  return pickScenarioForSlot(slot, random, opts);
+}
+
+/**
+ * Build a ship_week_v2 campaign/practice/env mission from CAMPAIGN_STAGE_SLOTS + SCENARIO_POOL.
+ * Applies slot mechanical invariants uniformly to any rotated scenario with 0 COMPLICATIONS
+ * and 0k jitter in campaign/practice (bounded safe jitter in variedEnv only).
+ */
+export function buildCampaignStage(slot, scenario, tierCfg, random, {
+  campaignRunCount = 0,
+  variedEnv = false,
+} = {}) {
+  const effectiveScenario = slot.fixedScenarioId
+    ? (SCENARIO_POOL.find((sc) => sc.id === slot.fixedScenarioId) || scenario)
+    : scenario;
+
+  const base = buildScenarioStage(slot, effectiveScenario, tierCfg || { extraHours: 0 }, random || (() => 0.5), {
+    campaignRunCount: 0,
+    variedEnv: false,
+    jitter: 0,
+    maxComplications: 0,
+  });
+
+  const isOffRepo = Boolean(slot.offRepo);
+  const f = { ...(slot.flags || {}) };
+  if (isOffRepo) {
+    f.backlogChaos = false;
+    f.mudDebt = false;
+    f.bugActive = false;
+    f.externalUnknown = false;
+    f.stakeholderBlocked = false;
+    f.epicScale = false;
+    f.uiFog = false;
+    f.humanWall = false;
+    f.handoffExternal = false;
+  }
+
+  const startStack = buildCampaignStartStack(slot, effectiveScenario, random, { variedEnv });
+  const startTokens = startStack.reduce((sum, b) => sum + b.tokensK, 0);
+  const resolvedHours = slot.hoursBudget + ((tierCfg && (tierCfg.extraHours ?? tierCfg.extraTurns)) || 0);
+  const isMultiTicket = isOffRepo ? false : Boolean(slot.multiTicket);
+  const ticketsTotal = isMultiTicket ? 2 : 1;
+
+  base.tutorial = Boolean(slot.tutorial && campaignRunCount === 0 && !variedEnv);
+  base.offRepo = isOffRepo;
+  base.multiTicket = isMultiTicket;
+  base.needsGrill = isOffRepo ? true : Boolean(slot.needsGrill);
+  base.bugOnly = isOffRepo ? false : Boolean(slot.bugOnly);
+  base.publishPr = isOffRepo ? false : Boolean(slot.publishPr);
+  base.preloadedOwnTicket = Boolean(slot.preloadedOwnTicket);
+  base.twoStepDiagnose = Boolean(slot.twoStepDiagnose);
+  base.diagnoseStepTokens = Number.isFinite(slot.diagnoseStepTokens) ? slot.diagnoseStepTokens : null;
+  base.diagnoseRedTestReady = false;
+  base.nightSubagentChecked = false;
+  base.glossaryFixTurnShift = 0;
+  base.noisySpec = false;
+  base.newSymptom = slot.newSymptom || null;
+  base.focusCap = Number.isFinite(slot.focusCap) ? slot.focusCap : 3;
+  base.focusPhases = slot.focusPhases ? clone(slot.focusPhases) : null;
+  base.milestones = Array.isArray(slot.milestones) ? slot.milestones.slice() : null;
+  base.denisDecoy = slot.denisDecoy || effectiveScenario.denisDecoy || null;
+
+  base.hoursBudget = resolvedHours;
+  base.turnBudget = resolvedHours;
+  base.startStack = startStack;
+  base.startTokens = startTokens;
+  base.complications = [];
+
+  base.jargonFog = Boolean(f.jargonFog);
+  base.backlogChaos = Boolean(f.backlogChaos);
+  base.mudDebt = Boolean(f.mudDebt);
+  base.bugActive = Boolean(f.bugActive);
+  base.externalUnknown = Boolean(f.externalUnknown);
+  base.stakeholderBlocked = Boolean(f.stakeholderBlocked);
+  base.epicScale = Boolean(f.epicScale);
+  base.uiFog = Boolean(f.uiFog);
+  base.humanWall = Boolean(f.humanWall);
+  base.handoffExternal = Boolean(f.handoffExternal);
+
+  base.jargonCleared = !base.jargonFog;
+  base.triaged = !base.backlogChaos;
+  base.archRefactored = !base.mudDebt;
+  base.archCleaned = !base.mudDebt;
+  base.handoffExternalDone = !base.handoffExternal;
+  base.bugFixed = !base.bugActive;
+  base.redLoopBuilt = !base.bugActive;
+  base.researched = !base.externalUnknown;
+  base.questionnaireDone = !base.stakeholderBlocked;
+  base.wayfound = !base.epicScale;
+  base.grilled = !base.needsGrill;
+  base.grillSource = !base.needsGrill ? 'none' : null;
+  base.prototyped = !base.uiFog;
+  base.prototypeReturned = !base.uiFog;
+  base.specDone = base.preloadedOwnTicket ? true : !isMultiTicket;
+  base.ticketsDone = base.preloadedOwnTicket ? true : !isMultiTicket;
+  base.ticketsTotal = ticketsTotal;
+  base.ticketsRemaining = ticketsTotal;
+  base.wizardDone = !base.humanWall;
+
+  if (base.wayfinderConfig && slot.wayfinderDestination) {
+    base.wayfinderConfig.destination = slot.wayfinderDestination;
+  }
+  const textOverride = CAMPAIGN_SCENARIO_TEXT_OVERRIDES[effectiveScenario.id];
+  if (textOverride && base.intro) {
+    if (textOverride.missionKey) base.intro.textKey = textOverride.missionKey;
+    if (textOverride.barkKey) base.intro.barkKey = textOverride.barkKey;
+  }
+
+  return base;
+}
+
 export default {
   DOMAINS,
   CAST_EMOTIONS,
@@ -2944,6 +3461,8 @@ export default {
   LENA_CAPRICES,
   TROPHIES,
   STAGE_SLOTS,
+  CAMPAIGN_STAGE_SLOTS,
+  CAMPAIGN_SCENARIO_TEXT_OVERRIDES,
   SCENARIO_POOL,
   COMPLICATIONS,
   RUN_NODE_TYPES,
@@ -2960,7 +3479,9 @@ export default {
   getDailyInfo,
   buildDailyQueue,
   pickScenarioForSlot,
+  pickCampaignScenarioForSlot,
   buildScenarioStage,
+  buildCampaignStage,
   buildCampaignQueue,
   buildVariedEnvQueue,
   buildRunDayFork,
