@@ -38,7 +38,15 @@ export function appendMaterial(S, mission, item) {
 
 export function enterProject(S) {
   const m = S.mission;
-  S.project ??= { materials:[], scenes:[], seen:[] };
+  if (!S.project) {
+    S.project = { materials:[], scenes:[], seen:[] };
+    // A campaign starting after the board meeting needs its decision, but
+    // no invented player moves, scores or proof of earlier implementations.
+    if (S.campaignStart > 5) {
+      const approval = appendMaterial(S,m,{name:'PILOT', author:'lena', status:'agreed', detailKey:'pitchApproved'});
+      S.project.pilot = {id:approval.id,board:'limited'};
+    }
+  }
   if (m.num === 6 && S.project.pilot?.board === 'pending') {
     S.project.pilot.board = 'limited';
     appendMaterial(S,m,{name:'PILOT',author:'lena',status:'agreed',source:S.project.pilot.id,detailKey:'pitchApproved'});

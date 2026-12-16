@@ -69,8 +69,19 @@ export function normalizeSkillId(rawId) {
   return rawId === 'diagnosing-bugs' ? 'diagnose' : rawId;
 }
 
+// Several choices and follow-up actions share a skill. Looking up a page
+// does not discover the skill or record a played action.
+export function codexEntryForAction(rawId) {
+  const parent = rawId === 'await-reply' ? 'questionnaire'
+    : rawId === 'deliver-plan' ? 'grill-me'
+    : rawId === 'begin-demo' ? 'pr'
+    : normalizeActionToCodexId(rawId);
+  const id = normalizeCodexActionId(parent);
+  return SKILL_CODEX_META.find(card => card.id === id);
+}
+
 export function getCodexCardArtPath(rawId, shift = 'day') {
-  const id = rawId === 'await-reply' ? 'questionnaire' : rawId === 'deliver-plan' ? 'grill-me' : normalizeSkillId(rawId);
+  const id = codexEntryForAction(rawId)?.id;
   if (!id || !CODEX_VALID_ID_SET.has(id)) return '';
   if (id === 'continue') return 'assets/boundaries/continue.webp';
   if (CODEX_BOUNDARY_ID_SET.has(id)) {

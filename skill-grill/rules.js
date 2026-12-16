@@ -144,17 +144,16 @@ export const MODE_POLICIES = Object.freeze({
 
 export function resolveMode(S) {
   if (typeof S === 'string') {
-    if (S === 'campaign' || S === 'practice' || S === 'run' || S === 'daily' || S === 'boss') return S;
+    if (S === 'campaign' || S === 'run' || S === 'daily' || S === 'boss') return S;
     return 'campaign';
   }
   if (!S || typeof S !== 'object') return 'campaign';
   if (S.boss && S.boss.active) return 'boss';
   if (S.run && S.run.active) return 'run';
   if (S.daily && S.daily.active) return 'daily';
-  if (S.mode === 'campaign' || S.mode === 'practice' || S.mode === 'run' || S.mode === 'daily' || S.mode === 'boss') {
+  if (S.mode === 'campaign' || S.mode === 'run' || S.mode === 'daily' || S.mode === 'boss') {
     return S.mode;
   }
-  if (S.practiceMode) return 'practice';
   return 'campaign';
 }
 
@@ -1697,12 +1696,28 @@ function localizeWayfinderBranchType(type, loc) {
   return i18nT(loc, key);
 }
 
+// The incoming ticket is separate from any generated implementation graph.
+function hasAccessTicket(S) {
+  return Boolean(S.mission?.auth?.task);
+}
+
 export function getShelfItems(S, locale = DEFAULT_LOCALE) {
   const loc = ensureLocale(locale);
   const sh = S.shelf || {};
   const items = [];
   if (sh.docsAgents) items.push({ id: 'docs-agents', code: 'docs/agents', label: i18nT(loc, 'shelf_docs_agents'), scope: 'repo', status: 'done', ...buildShelfItemMeta(S, loc, 'docs-agents') });
   if (sh.glossary) items.push({ id: 'glossary', code: 'GLOSSARY.md', label: i18nT(loc, 'shelf_glossary', { n: sh.adrCount }), scope: 'repo', status: 'done', ...buildShelfItemMeta(S, loc, 'glossary') });
+  if (hasAccessTicket(S)) {
+    const m = S.mission;
+    const delivered = m.retroWindow || m.prMerged;
+    const ticket = S.project?.materials.find(item => item.id === m.auth?.task);
+    items.push({
+      id:'auth-ticket', code:ticket?.name || 'AUTH-42', scope:'tracker', status:delivered?'done':'active',
+      label:i18nT(loc, delivered ? 'authDelivered' : m.archPlanned ? 'authAgreed' : 'authTicketLabel'),
+      role:i18nT(loc,'authTicketOwner'),
+      preview:i18nT(loc,ticket?.detailKey || 'authCriteria'),
+    });
+  }
   if (sh.archDebtCleared) {
     const localMud = Boolean(S.mission && S.mission.mudDebt && !S.mission.archRefactored);
     items.push({
@@ -2029,7 +2044,7 @@ export function shouldOpenCampaignRetro(S) {
   const stageNum = Number(m.num || (S.stage + 1) || 1);
   if (stageNum === 1) return false;
   if (m.offRepo || stageNum === 5) return false;
-  if (stageNum >= 10 || (!S.practiceMode && (S.stagesCleared + 1 >= S.totalStages))) return false;
+  if (stageNum >= 10 || S.stagesCleared + 1 >= S.totalStages) return false;
   const eligible = getEligibleCampaignRetroUpgrades(S);
   if (eligible.length === 0) return false;
   if (stageNum === 3) return true;
@@ -2202,9 +2217,8 @@ function capriceGrantsRetroBonus(S) {
   if (personaChoices >= 3) return false;
   if (S.run && S.run.active && (S.run.day === 5 || m.runNodeType === 'friday_boss')) return false;
   if (S.run && S.run.active && S.run.day > 5 && getCollectedRetroChipSet(S).size >= RETRO_UPGRADES.length) return false;
-  const isFinalNonRun = !(S.run && S.run.active) && !S.practiceMode && (S.stagesCleared + 1 >= S.totalStages);
-  const isBossPractice = !(S.run && S.run.active) && S.practiceMode && m.num >= STAGE_SLOTS.length;
-  if (isFinalNonRun || isBossPractice) return false;
+  const isFinalNonRun = !(S.run && S.run.active) && (S.stagesCleared + 1 >= S.totalStages);
+  if (isFinalNonRun) return false;
   if (getEligibleRetroUpgrades(S).length <= personaChoices) return false;
   return true;
 }
@@ -3506,11 +3520,13 @@ export function getClearPreview(S, locale = DEFAULT_LOCALE) {
   const loc = ensureLocale(locale);
   const m = S && S.mission;
   const stack = Array.isArray(S && S.stack) ? S.stack : [];
-  const files = S && S.shelf ? getShelfItems(S, loc).filter((item) => !item.id.startsWith('chip-')) : [];
+  const files = S && S.shelf ? getShelfItems(S, loc).filter((item) => item.scope !== 'tracker' && !item.id.startsWith('chip-')) : [];
   const saved = new Set(files.map((item) => item.id));
   const unsavedWorkingBlocks = [];
   for (const b of stack) {
     if (!b || b.noise || saved.has(STACK_FILE_IDS[b.msgKey])) continue;
+    // The tracker and saved documents keep their own copies of these inputs.
+    if (m?.auth && b.materialId && [m.auth.task, m.auth.research, m.auth.adr].includes(b.materialId)) continue;
     let label = resolveStackBlockLabel(b, loc, m?.scenarioId);
     if (b.msgKey === 'stack_grill_docs' && saved.has('glossary')) {
       if (!m?.multiTicket || !m.needsGrill || saved.has('spec')) continue;
@@ -5273,7 +5289,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
   S.planningContextLost = false;
   S.levelLog = [];
   S.handSalt = (S.handSalt || 0) + 1;
-  S.activeStrip = (!S.practiceMode && !(S.run && S.run.active) && !(S.daily && S.daily.active) && nextMission.stripBefore && COMIC_STRIPS[nextMission.stripBefore])
+  S.activeStrip = (!(S.run && S.run.active) && !(S.daily && S.daily.active) && nextMission.stripBefore && COMIC_STRIPS[nextMission.stripBefore])
     ? stripComicForState(COMIC_STRIPS[nextMission.stripBefore])
     : null;
   S._wasAboveSmart = false;
@@ -5496,12 +5512,12 @@ function advanceStage(S, tookRetro, { onTheEdge = false } = {}) {
   if (S.stagesCleared >= S.totalStages) {
     S.mission.retroWindow = false;
     S.epilogue = computeEpilogueArchetype(S);
-    S.activeStrip = (S.practiceMode || (S.daily && S.daily.active)) ? null : stripComicForState(COMIC_STRIPS.strip_victory_epilogue);
+    S.activeStrip = (S.daily?.active || S.campaignStart > 1) ? null : stripComicForState(COMIC_STRIPS.strip_victory_epilogue);
     S.lastStamp = withOnTheEdgeStamp(
       S,
       S.daily && S.daily.active
         ? msg('stamp_daily_won', { n: S.daily.dayNumber })
-        : (S.practiceMode ? msg('stamp_practice_won', { n: S.mission.num }) : msg('stamp_campaign_won')),
+        : msg('stamp_campaign_won'),
       onTheEdge,
     );
     S.ok = true;
@@ -5972,22 +5988,21 @@ function completeMissionRelease(S, actionId, {
     return;
   }
 
-  const isFinalCampaign = !(S.run && S.run.active) && !S.practiceMode && (S.stagesCleared + 1 >= S.totalStages);
-  const isBossPractice = !(S.run && S.run.active) && S.practiceMode && m.num >= STAGE_SLOTS.length;
+  const isFinalCampaign = !(S.run && S.run.active) && (S.stagesCleared + 1 >= S.totalStages);
 
-  if (isFinalCampaign || isBossPractice) {
+  if (isFinalCampaign) {
     const isDaily = Boolean(S.daily && S.daily.active);
-    const winNotice = isDaily ? 'dailyWon' : (S.practiceMode ? 'practiceWon' : 'sprintWon');
+    const winNotice = isDaily ? 'dailyWon' : 'sprintWon';
     const winStamp = withOnTheEdgeStamp(
       S,
       isDaily
         ? msg('stamp_daily_won', { n: S.daily.dayNumber })
-        : (S.practiceMode ? msg('stamp_practice_won', { n: m.num }) : msg('stamp_prod_shipped')),
+        : msg('stamp_prod_shipped'),
       onTheEdge,
     );
     const winConseq = isDaily
       ? msg('notice_daily_won')
-      : (S.practiceMode ? msg('notice_practice_won') : msg('notice_sprint_won'));
+      : msg('notice_sprint_won');
     recordOutcome(S, actionId, true, winNotice, winStamp, {
       consequence: winConseq,
       speaker: 'lena',
@@ -6001,26 +6016,19 @@ function completeMissionRelease(S, actionId, {
   }
 
   if (isCampaignRetroMode(S) && !shouldOpenCampaignRetro(S)) {
-    const isPractice = Boolean(S.practiceMode);
-    const transNotice = isPractice
-      ? 'practiceWon'
-      : (offRepoFinish ? 'grillMeOffRepo' : (bugOnlyFinish ? 'bugFixedRetro' : 'stageTransitionClean'));
-    const transStamp = isPractice
-      ? msg('stamp_practice_won', { n: m.num })
-      : (offRepoFinish
-        ? msg('stamp_stage_transition_off_repo', { n: m.num })
-        : msg('stamp_stage_transition', { n: m.num }));
+    const transNotice = offRepoFinish ? 'grillMeOffRepo' : (bugOnlyFinish ? 'bugFixedRetro' : 'stageTransitionClean');
+    const transStamp = offRepoFinish
+      ? msg('stamp_stage_transition_off_repo', { n: m.num })
+      : msg('stamp_stage_transition', { n: m.num });
     let transConseq;
-    if (isPractice) {
-      transConseq = msg('notice_practice_won');
-    } else if (offRepoFinish) {
+    if (offRepoFinish) {
       transConseq = msg('notice_stage_transition_off_repo', { n: m.num });
     } else if (m.num === 1 && S.shelf && S.shelf.spec && S.shelf.glossary) {
       transConseq = msg('notice_stage_transition_stage1_repo', { n: m.num });
     } else if (getCollectedRetroChipSet(S).size >= CAMPAIGN_RETRO_GUARDRAIL_IDS.length) {
       transConseq = msg('notice_stage_transition_all_guardrails', { n: m.num });
     } else {
-      transConseq = msg('notice_stage_transition_clean', { n: m.num, next: Math.min(S.totalStages, m.num + 1) });
+      transConseq = msg('notice_stage_transition_clean', { n: m.num, next: Math.min(S.campaignTotal || S.totalStages, m.num + 1) });
     }
     recordOutcome(S, actionId, true, transNotice, transStamp, {
       consequence: transConseq,
@@ -6514,7 +6522,6 @@ function startBossState(seed, _tools, options = {}) {
     seed: s,
     tier: 2,
     stage: 10,
-    practiceMode: false,
     campaignRunCount: 1,
     persona: stripPersonaForState(PERSONAS[0]),
     handSlots: [],
@@ -7029,17 +7036,16 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
       });
 
   const idx = clamp(startStageIndex, 0, queue.length - 1);
-  const practiceMode = Boolean(options.practiceMode || idx > 0);
-  if (!practiceMode && options.campaignVersion !== 2) queue.forEach(prepareSources);
+  if (options.campaignVersion !== 2) queue.forEach(prepareSources);
   const current = queue[idx];
-  // Ship Week v2 (campaign / practice) disables Lena Caprices
+  // Campaign stages do not use Lena Caprices.
   current.caprice = null;
-  const remaining = practiceMode ? [] : queue.slice(idx + 1);
-  const carriedChips = practiceMode ? [] : RETRO_UPGRADES.filter((c) => !c.cursed).slice(0, Math.min(4, idx)).map((c) => c.id);
-  const replayIntroText = (idx === 0 && !practiceMode && campaignRunCount >= 1)
+  const remaining = queue.slice(idx + 1);
+  const carriedChips = [];
+  const replayIntroText = (idx === 0 && campaignRunCount >= 1)
     ? msg('notice_replay_intro', { n: campaignRunCount + 1 })
     : (current.intro ? (current.intro.textKey ? msg(current.intro.textKey, current.intro.textParams) : current.intro.text) : '');
-  const replayIntroBark = (idx === 0 && !practiceMode && campaignRunCount >= 1)
+  const replayIntroBark = (idx === 0 && campaignRunCount >= 1)
     ? barkDesc('matt', 'explain', 'bark_replay_intro', { n: campaignRunCount + 1 })
     : (current.intro
       ? (current.intro.barkKey
@@ -7048,12 +7054,12 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
       : null);
 
   const S = {
-    mode: practiceMode ? 'practice' : 'campaign',
-    campaignVersion: practiceMode || options.campaignVersion === 2 ? 2 : 3,
+    mode: 'campaign',
+    campaignVersion: options.campaignVersion === 2 ? 2 : 3,
     seed,
     tier,
     stage: idx,
-    practiceMode,
+    campaignStart: idx + 1,
     campaignRunCount,
     persona: stripPersonaForState(PERSONAS[0]),
     handSlots: [],
@@ -7061,7 +7067,7 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
     playedSkills: [],
     handSalt: 0,
     nextStageBonusHours: 0,
-    totalStages: practiceMode ? 1 : queue.length,
+    totalStages: queue.length - idx,
     campaignTotal: queue.length,
     stagesCleared: 0,
     hoursLeft: current.hoursBudget,
@@ -7165,7 +7171,7 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
     },
     mission: current,
     future: remaining,
-    activeStrip: (!practiceMode && current.stripBefore && COMIC_STRIPS[current.stripBefore])
+    activeStrip: (idx === 0 && current.stripBefore && COMIC_STRIPS[current.stripBefore])
       ? stripComicForState(COMIC_STRIPS[current.stripBefore])
       : null,
     epilogue: null,
@@ -7215,7 +7221,6 @@ function startRunState(seed, _tools, options = {}) {
     seed: s,
     tier,
     stage: 0,
-    practiceMode: false,
     campaignRunCount: 1,
     persona: stripPersonaForState(persona),
     handSlots: [],
@@ -7391,7 +7396,6 @@ function startDailyState(dateStr, _tools, options = {}) {
     seed: info.seed,
     tier,
     stage: 0,
-    practiceMode: false,
     campaignRunCount: 1,
     persona: stripPersonaForState(PERSONAS[0]),
     handSlots: [],
@@ -7774,12 +7778,12 @@ export function evaluateOutcomeTrophies(view, { dailyWins = 0, dailyLiveWins, da
   const isBoss = Boolean(view.boss && view.boss.active);
   const isDaily = Boolean(view.daily && view.daily.active);
   const isRun = Boolean(view.run && view.run.active);
-  const isPractice = Boolean(view.campaign && view.campaign.practiceMode);
+  const fullWeek = !(view.campaign?.startStage > 1 || view.campaign?.practiceMode);
   const runVictoryLocked = isRun && (view.status === 'won' || isFreeRunVictoryLocked(view));
   const isWonOrLocked = view.status === 'won' || runVictoryLocked;
   const eligibleForSRank = (view.status === 'won' && isDaily) || runVictoryLocked;
   if (eligibleForSRank && view.rank && view.rank.rank === 'S') earned.push('s_rank');
-  if (isWonOrLocked && !isPractice && !isBoss && !isDaily && view.trail && (view.trail.maxCleanBoundaryStreak || 0) >= 3) {
+  if (isWonOrLocked && fullWeek && !isBoss && !isDaily && view.trail && (view.trail.maxCleanBoundaryStreak || 0) >= 3) {
     earned.push('clean_boundary');
   }
   if (isBoss) {
@@ -7795,7 +7799,7 @@ export function evaluateOutcomeTrophies(view, { dailyWins = 0, dailyLiveWins, da
     if (runVictoryLocked) earned.push('run_winner');
     if (runVictoryLocked && ((view.trail && view.trail.denisHacksUsed) || 0) >= 2) earned.push('king_duct_tape');
     if ((view.run.completedNodes || []).length >= 8) earned.push('overtime_8');
-  } else if (view.status === 'won' && !isPractice) {
+  } else if (view.status === 'won' && fullWeek) {
     const trail = view.trail || {};
     const tornadoHits = trail.tornadoHits || 0;
     if (tornadoHits === 0) earned.push('zen_master');
@@ -8576,7 +8580,6 @@ function isFinalStage(S) {
   if (!S || !S.mission) return false;
   if (S.run && S.run.active) return S.run.day === 5;
   if (S.daily && S.daily.active) return S.stagesCleared >= S.totalStages - 1;
-  if (S.practiceMode) return S.mission.num >= STAGE_SLOTS.length;
   return (S.stagesCleared + 1 >= S.totalStages) || S.mission.num >= STAGE_SLOTS.length;
 }
 
@@ -10271,10 +10274,10 @@ function applyAction(S, act) {
       if (S.contextK > getEffectiveSmartMax(S)) m.noisySpec = true;
       if (m.auth) agreePolicy(S);
       recordOutcome(S, id, true, 'archGrilledIntoFlow', msg('stamp_arch_grilled'), {
-        consequence: msg(m.auth ? 'authADR' : 'notice_arch_grilled'),
+        consequence: msg(hasAccessTicket(S) ? 'authMattReady' : 'notice_arch_grilled'),
         speaker: 'matt',
         emotion: 'approve',
-        bark: msg('bark_arch_grilled'),
+        bark: msg(hasAccessTicket(S) ? 'authRule' : 'bark_arch_grilled'),
         cascade: ['grilling', 'domain-modeling'],
       });
       maybeTriggerMidStageEvent(S, id);
@@ -11447,7 +11450,6 @@ export function observe(S) {
     ...(m.billing && {billing:true}),
     levelNum: m.num,
     act: m.act,
-    practiceMode: Boolean(S.practiceMode),
     runActive: Boolean(S.run && S.run.active),
     runPhase: S.run ? S.run.phase : 'stage',
     runDay: S.run ? S.run.day : 0,
@@ -11774,7 +11776,9 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
     if (m.release && isWfPick) dynamicFocusLabel=i18nT(loc,'relQ_'+id.slice('wayfinder_pick_'.length));
     if (m.release && id==='await-reply') dynamicFocusLabel=dynamicLabel=i18nT(loc,'relReply');
     if (m.billing && isWfPick) dynamicFocusLabel = i18nT(loc,'billQ_'+id.slice('wayfinder_pick_'.length));
-    if (m.auth && id === 'implement') dynamicFocusLabel = i18nT(loc,m.archPlanned ? 'authShared' : 'authQuick');
+    if (id === 'implement' && hasAccessTicket(S)) {
+      dynamicFocusLabel = i18nT(loc, !m.researched ? 'authNeedsApi' : m.archPlanned ? 'authShared' : 'authQuick');
+    }
     if (policy.projectHistory && id === 'triage' && m.scenarioId === 'wh-storm-triage') dynamicFocusLabel = i18nT(loc,'inboxLabel');
     if (m.graph && id === 'implement') dynamicFocusLabel = graphTargets(m,id)?.[0].target;
     if (policy.projectHistory && id === 'implement' && nextTicket(m)) {
@@ -11805,7 +11809,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       dynamicFocusLabel = dynamicLabel;
     }
     if (id === 'retro_skip') {
-      dynamicLabel = i18nT(loc, S.practiceMode ? 'retroSkipPracticeBtn' : 'retroSkipCampaignBtn');
+      dynamicLabel = i18nT(loc, 'retroSkipCampaignBtn');
     }
     const resolvedShortCmd = typeof shortEntry === 'string'
       ? shortEntry
@@ -12001,9 +12005,9 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       day: policy.projectHistory && [3,7,9,10].includes(m.num)
         ? i18nT(loc, {3:"workScene3",7:"workScene7",9:"workScene9",10:"workScene10"}[m.num]) : resolveMissionDay(m, loc),
       stageNum: (S.daily && S.daily.active) ? Math.min(S.stagesCleared + 1, S.totalStages) : Math.min(m.num, S.campaignTotal || m.num),
-      totalStages: S.totalStages,
+      totalStages: S.campaignStart ? S.campaignTotal : S.totalStages,
       stagesCleared: S.stagesCleared,
-      practiceMode: S.practiceMode,
+      startStage: S.campaignStart || 1,
       campaignRunCount: S.campaignRunCount,
       showSymptomBadges: S.showSymptomBadges,
       hideBadgesFromAct1: Boolean(mode === 'boss' && S.settings && S.settings.hideBadgesFromAct1),
@@ -12169,7 +12173,8 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       retroSalvageHealPct: getRetroSalvageHealPct(S),
       ...(m.release && {taskCode:'RELEASE-100',release:{...releaseView(m.release),mapView:releaseMapView(S,key=>i18nT(loc,key))}}),
       ...(m.billing && {taskCode:'BILLING-70',billing:billingView(m,key => i18nT(loc,key))}),
-      ...(m.auth && {taskCode:'AUTH-42',auth:{...m.auth}}),
+      ...(hasAccessTicket(S) && {taskCode:'AUTH-42'}),
+      ...(m.auth && {auth:{...m.auth}}),
       ...(isAnalytics(S) && {taskCode:'ANALYTICS-108',definition:m.definition,reusesIsolation:coveredReport(S)}),
       ...(isAnalytics(S) && m.questionnaire && {
         questionnaire:{...m.questionnaire, draftText:i18nT(loc,'surveyDraft'),
@@ -12253,7 +12258,6 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       activeDilemmas: getActiveDilemmas(S, loc),
       retroWindow: m.retroWindow,
       retroCleared: m.retroCleared,
-      retroPracticePreview: Boolean(S.practiceMode && campaignRetro),
       retroReason: m.retroWindow && campaignRetro ? buildCampaignRetroReason(S, loc) : '',
       retroChoices: activeRetroChoices.map((cid) => localizeRetroChip(RETRO_UPGRADES.find((u) => u.id === cid), loc, S)).filter(Boolean),
       ticketsTotal: currentTickets(S),
@@ -12620,7 +12624,7 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
       recentScenarios,
     });
     st.mode = 'campaign';
-    st.practiceMode = false;
+    delete st.practiceMode;
     st.stage = idx;
     st.stagesCleared = idx;
     st.totalStages = queue.length;
@@ -12926,10 +12930,10 @@ export const GAME_RULES = {
     }
   },
   makeLevelState(seed, levelIndex, tools, options = {}) {
-    return startState(seed, 2, tools.rand, levelIndex, { ...options, practiceMode: true });
+    return startState(seed, 2, tools.rand, levelIndex, options);
   },
   makeCampaignState(seed, tools, options = {}) {
-    return startState(seed, 2, tools.rand, 0, { ...options, practiceMode: false });
+    return startState(seed, 2, tools.rand, options.stageIndex ?? 0, options);
   },
   makeRunState(seed, tools, options = {}) {
     return startRunState(seed, tools, options);
@@ -12941,7 +12945,7 @@ export const GAME_RULES = {
     return startBossState(seed, tools, options);
   },
   init(seed, tools, options = {}) {
-    return startState(seed, 2, tools.rand, 0, { ...options, practiceMode: false });
+    return startState(seed, 2, tools.rand, 0, options);
   },
   status,
   progress,
