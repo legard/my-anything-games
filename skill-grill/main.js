@@ -10794,9 +10794,11 @@ function addCardCodexLink(slot, action) {
   link.setAttribute('aria-label', link.title);
   link.setAttribute('aria-haspopup','dialog');
   link.setAttribute('aria-controls','codex-modal');
-  link.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-    <path d="M12 6Q8 3 2 4.5v14Q8 17 12 20q4-3 10-1.5v-14Q16 3 12 6v14"/>
-    <path d="M5 4v8l2-1.5L9 12V4.5" fill="#ffe174" stroke="none"/>
+  link.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 38" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+    <path fill="var(--bookmark-paper)" d="M2 2H30V36L16 30L2 36Z"/>
+    <path fill="#fff" opacity=".45" stroke="none" d="M3 3H29V6H3Z"/>
+    <path fill="#fff9e3" d="M16 12Q11 9 6 10V23Q11 22 16 25Q21 22 26 23V10Q21 9 16 12V25"/>
+    <path fill="#a1254f" stroke="none" d="M9 11v8l2-1.7 2 1.7v-7.3Z"/>
   </svg>`;
   link.addEventListener('click', () => {
     soundEngine.playClick();
