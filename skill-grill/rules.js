@@ -1,3 +1,12 @@
+import {demoMove,releaseView,ending} from './demo.js';
+import {limitRelease,recordRelease,releaseMapView,enterRelease,releaseHand,releaseTargets,releaseMove,receiveReleaseAnswers,releaseLesson} from './release.js';
+import { receiptTargets, isReceipt } from './receipts.js';
+import { graphTargets, graphFor, pendingContract, contractTarget, schedule } from './build-graph.js';
+import { analyticsHand, defineChurn, reportInputs, transferReport, verifyReport, answerBilling, writeBillingPlan, billingView, billingHand, billingInputs, chartBilling, enterThursday, authInputs, recordAudit, authSession, agreePolicy, verifyGuest } from './thursday.js';
+import { actOneTargets, checkoutRetest, currentTickets, manualBuild, nextTicket } from './act-one.js';
+import { isAnalytics, askIrina, deliverAnswer, connectDemo, explainPitch, isPitch, pitchDraft, sharePitch, ambiguousCoupon, couponRule, writeCouponSpec, cartPacket, transferCart, isCart, recordCouponTrial, workshopTargets } from './workshops.js';
+import { projectSavings, enterProject, projectView, recordProjectMove } from './project.js';
+import {prepareSources,sourceJobs,requiredInputs as projectInputs} from './sources.js';
 // Pure deterministic rules engine for «Скилл-Гриль» (Skill Grill) — Round 06.
 // Zero DOM dependencies — runs identically in browser (ES module + window.GAME_RULES) and Node.
 
@@ -91,25 +100,29 @@ export const ZONE_THRESHOLDS = {
 };
 
 export const SMART_ZONE_LIMIT = ZONE_THRESHOLDS.RISK_MAX;
+export const DIAGNOSE_FIX_HOURS = 2;
+const GLOSSARY_FIX_HOURS = 1;
+
+const shipWeek = {
+  hasRepoHealth: false,
+  hasRankAndScore: false,
+  hasLenaCaprices: false,
+  hasDenisShortcuts: false,
+  hasStageIncidents: false,
+  allowReviewPush: false,
+  independentGlossaryCheck: true,
+  focusedTable: true,
+  declarativeForecast: true,
+  retroMode: 'campaign_interceptors',
+  twoStepDiagnose: true,
+  directWayfinderBranchCards: true,
+  epilogueMode: 'two_resource_3_archetypes',
+  steppedAct2Badges: true,
+};
 
 export const MODE_POLICIES = Object.freeze({
-  ship_week_v2: Object.freeze({
-    id: 'ship_week_v2',
-    hasRepoHealth: false,
-    hasRankAndScore: false,
-    hasLenaCaprices: false,
-    hasDenisShortcuts: false,
-    hasStageIncidents: false,
-    allowReviewPush: false,
-    independentGlossaryCheck: true,
-    focusedTable: true,
-    declarativeForecast: true,
-    retroMode: 'campaign_interceptors',
-    twoStepDiagnose: true,
-    directWayfinderBranchCards: true,
-    epilogueMode: 'two_resource_3_archetypes',
-    steppedAct2Badges: true,
-  }),
+  ship_week_v2: Object.freeze({ ...shipWeek, id: 'ship_week_v2' }),
+  ship_week_v3: Object.freeze({ ...shipWeek, id: 'ship_week_v3', projectHistory: true, twoStepDiagnose: false }),
   roguelite_v1: Object.freeze({
     id: 'roguelite_v1',
     hasRepoHealth: true,
@@ -173,6 +186,8 @@ export function getModePolicy(S) {
   if (mode === 'run' || mode === 'daily' || mode === 'boss') {
     return MODE_POLICIES.roguelite_v1;
   }
+  // Absence of a version is a v2 save or replay, never an invitation to upgrade it.
+  if (mode === 'campaign' && S?.campaignVersion === 3) return MODE_POLICIES.ship_week_v3;
   return MODE_POLICIES.ship_week_v2;
 }
 
@@ -963,7 +978,7 @@ function hydrateLegacyMissionInPlace(m, { isCampaign = false } = {}) {
   const sc = m.scenarioId ? SCENARIO_BY_ID.get(m.scenarioId) : null;
   if (sc) {
     if (!m.titleKey) m.titleKey = `sc_${sc.id}_title`;
-    if (m.intro && typeof m.intro === 'object') {
+    if (!m.release && !m.billing && !m.auth && !m.questionnaire && m.intro && typeof m.intro === 'object') {
       const override = isCampaign ? CAMPAIGN_SCENARIO_TEXT_OVERRIDES[sc.id] : null;
       if (override && override.missionKey) m.intro.textKey = override.missionKey;
       else if (!m.intro.textKey) m.intro.textKey = `sc_${sc.id}_mission`;
@@ -1165,11 +1180,12 @@ function markSynergyTriggered(S, id) {
   return true;
 }
 
-export function knownSkills(levelNum) {
+export function knownSkills(levelNum, S) {
   const known = new Set();
   for (let n = 1; n <= levelNum; n++) {
     (INTRODUCES[n] || []).forEach((id) => known.add(id));
   }
+  if (levelNum >= 4 && S?.project) known.add('implement-spec');
   return known;
 }
 
@@ -1213,16 +1229,22 @@ export function getEffectiveSmartMax(S) {
 }
 
 export function getHandoffCapK(S) {
-  return getModePolicy(S).id === 'ship_week_v2' ? 32 : 42;
+  return getModePolicy(S).focusedTable ? 32 : 42;
 }
 
 export function isTwoStepDiagnoseActive(S) {
   return Boolean(getModePolicy(S).twoStepDiagnose && S && S.mission && S.mission.twoStepDiagnose);
 }
 
+function coveredReport(S) {
+  return Boolean(isAnalytics(S) && S.project?.billing?.accessId
+    && S.project.billing.accessId === S.project.access?.id);
+}
+
 export function getActiveDebtCount(S) {
+  if (coveredReport(S) || (S?.mission?.release && S.project.access)) return 0;
   const m = S && S.mission;
-  const isV2 = getModePolicy(S).id === 'ship_week_v2';
+  const isV2 = getModePolicy(S).focusedTable;
   const stageMud = Boolean(m && m.mudDebt && !m.archRefactored && !(isV2 && m.archPlanned)) ? 1 : 0;
   const trailDebt = (S && S.trail && S.trail.unresolvedDebt > 0 && !(S.shelf && S.shelf.archDebtCleared))
     ? Number(S.trail.unresolvedDebt)
@@ -1231,9 +1253,11 @@ export function getActiveDebtCount(S) {
 }
 
 export function getDebtTaxK(S) {
+  if (S?.mission?.billing || (S?.mission?.release && S.project.access)) return 0;
+  if (S?.mission?.auth && !S.mission.archRefactored) return 8;
   const count = getActiveDebtCount(S);
   if (count <= 0) return 0;
-  if (getModePolicy(S).id === 'ship_week_v2') return 8;
+  if (getModePolicy(S).focusedTable) return 8;
   const base = count >= 2 ? 10 : 6;
   return hasChip(S, 'deep_modules') ? Math.round(base * 0.5) : base;
 }
@@ -1510,7 +1534,8 @@ function buildShelfItemMeta(S, loc, itemId, extra = {}) {
     const trigNote = triggeredThisStage ? ` · ${i18nT(loc, 'shelf_guardrail_triggered_stage')}` : '';
     const role = `${originText} · ${roleBase}${trigNote}`;
     let prevKey = `shelf_prev_guardrail_${chipId}`;
-    if (chipId === 'spec_fanout' && stageNum < 9) {
+    if (chipId==='spec_fanout' && S.project && stageNum>=9) prevKey='contractGuard';
+    else if (chipId === 'spec_fanout' && stageNum < 9) {
       prevKey = 'shelf_prev_guardrail_spec_fanout_pre9';
     } else if (chipId === 'fresh_glossary' && stageNum < 5) {
       prevKey = 'shelf_prev_guardrail_fresh_glossary_pre5';
@@ -1534,6 +1559,20 @@ function buildShelfItemMeta(S, loc, itemId, extra = {}) {
   const artKey = itemId.replace(/-/g, '_');
   const roleKey = `shelf_role_${artKey}`;
   const role = typeof getLocaleEntry(loc, roleKey) === 'string' ? i18nT(loc, roleKey) : '';
+  if (S.project && scId === 'wh-flaky-bug' && artKey === 'glossary') {
+    const glossary = S.project.materials.findLast(x=>x.name==='GLOSSARY.md');
+    if (glossary) return {role,preview:'# GLOSSARY.md\n'+i18nT(loc,glossary.detailKey).split(/(?<=\.) /).join('\n')};
+  }
+  if (S.project && scId === 'wh-storm-triage' && artKey === 'tickets') {
+    const lines = ['HOOKS-201 · '+i18nT(loc,'inboxQueue')];
+    lines.push(m.triaged ? 'HOOKS-202 · '+i18nT(loc,'inboxRetry') : i18nT(loc,'inboxExamples'));
+    return {role,preview:lines.flatMap(line=>line.split(/(?<=\.) /)).join('\n')};
+  }
+  if (S.project && scId === 'pay-checkout-setup') {
+    const keys = {docs_agents:['projectSetup'], glossary:['projectTerms','projectCheckout'], spec:['projectSpec']}[artKey];
+    if (artKey === 'tickets') return {role,preview:'# TICKETS · SPEC.md\nPAY-101 · '+i18nT(loc,'paySuccess')+'\nPAY-102 · '+i18nT(loc,'payDecline')+'\nPAY-101 → PAY-102'};
+    if (keys) return {role, preview:'# '+itemId+'\n'+keys.flatMap(key => i18nT(loc,key).split(/(?<=\.) /)).join('\n')};
+  }
 
   const params = {
     adr: sh.adrCount || 0,
@@ -1585,11 +1624,49 @@ function buildShelfItemMeta(S, loc, itemId, extra = {}) {
     ? i18nT(loc, scKey, params)
     : (typeof getLocaleEntry(loc, domKey) === 'string' ? i18nT(loc, domKey, params) : '');
 
+  if (S.mission.graph && itemId==='tickets') {
+    const graph = S.mission.graph;
+    return {role,preview:graph.nodes.map(node=>{
+      const done = graph.jobs.some(job=>job.ticket===node.id);
+      return (done?'✓ ':'○ ')+node.id+' · '+i18nT(loc,node.label)+(node.needs.length?' ← '+node.needs.join(' + '):'');
+    }).join('\n')};
+  }
+  if (isReceipt(S) && S.mission.receipt && ['glossary','spec'].includes(itemId)) {
+    return {role,preview:i18nT(loc,S.mission.receipt.key)};
+  }
+  if (m.release) {
+    const r=m.release;
+    const key={'research-doc':'relFacts','questionnaire-doc':r.pending?'relWaiting':r.latest,
+      'prototype-branch':'relConfirm','wizard-sh':'relGrant',spec:'relSpec'}[itemId];
+    if (key) return {role,preview:i18nT(loc,key)};
+  }
+  if (S.mission.auth && itemId === 'research-doc') return {role,preview:i18nT(loc,'authFacts')};
+  if (S.mission.auth && itemId === 'glossary') {
+    return {role,preview:S.mission.auth.adr ? ['authTerms','authADR'].map(k => i18nT(loc,k)).join('\n') :
+      i18nT(loc,S.project.materials.findLast(x => x.name === 'GLOSSARY.md')?.detailKey || 'projectTerms')};
+  }
+  if (isAnalytics(S) && itemId === 'glossary') {
+    return {role,preview:i18nT(loc,S.mission.definition ? 'churnFormula' : 'churnNeed')};
+  }
+  if (isAnalytics(S) && itemId === 'questionnaire-doc') {
+    return {role,preview:[i18nT(loc,'surveyDraft'),i18nT(loc,S.mission.questionnaireDone ? 'surveyAnswer' : 'surveyWaiting')].join('\n')};
+  }
+  if (isCart(S) && S.mission.cart?.rule && ['glossary','spec'].includes(itemId)) {
+    const cart = S.mission.cart;
+    const spec = S.project.materials.find(item => item.id === cart.spec);
+    const lines = [cart.rule,'couponInvalidRule'];
+    if (itemId === 'spec' && spec) lines.push(spec.detailKey);
+    return {role,preview:[...new Set(lines)].map(key => i18nT(loc,key)).join('\n')};
+  }
+  if (isCart(S) && itemId === 'prototype-branch' && S.mission.cart) {
+    preview = ['couponSandbox', S.project.materials.find(x => x.id === S.mission.cart.trial)?.detailKey || 'couponObserved', 'couponDecision']
+      .map(key => i18nT(loc,key)).join('\n');
+  }
   if (itemId === 'tickets' && preview && params.total) {
     const [header, ...rows] = preview.split('\n');
     const tasks = rows.filter(row => row.startsWith('- [ ]')).slice(0, params.total)
       .map((row, i) => i < params.done ? row.replace('[ ]', '[x]') : row);
-    preview = [header, ...tasks, i18nT(loc, 'ticketsSerialRule')].join('\n');
+    preview = [header, ...tasks, i18nT(loc, manualBuild(S) ? 'manualSerialRule' : 'ticketsSerialRule')].join('\n');
   }
 
   if (
@@ -1601,7 +1678,7 @@ function buildShelfItemMeta(S, loc, itemId, extra = {}) {
     const chosenLine = i18nT(loc, sh.glossaryWording === 'precise' ? 'glossary_choice_cart_precise_line' : 'glossary_choice_cart_vague_line');
     const lines = preview.split('\n').filter((l) => l.trim().length > 0);
     const trimmed = lines.slice(0, 7);
-    trimmed.push(chosenLine);
+    trimmed.push(i18nT(loc, 'glossaryEntry', { rule: chosenLine }));
     preview = trimmed.join('\n');
   }
 
@@ -1648,7 +1725,7 @@ export function getShelfItems(S, locale = DEFAULT_LOCALE) {
     });
   }
   if (sh.researchDoc) items.push({ id: 'research-doc', code: 'research.md', label: i18nT(loc, 'shelf_research_doc'), scope: 'stage', status: 'done', ...buildShelfItemMeta(S, loc, 'research-doc') });
-  if (sh.questionnaireDoc) items.push({ id: 'questionnaire-doc', code: 'to-questionnaire.md', label: i18nT(loc, 'shelf_questionnaire_doc'), scope: 'stage', status: 'done', ...buildShelfItemMeta(S, loc, 'questionnaire-doc') });
+  if (sh.questionnaireDoc) items.push({ id: 'questionnaire-doc', code: 'to-questionnaire.md', label: i18nT(loc, isAnalytics(S) && !S.mission.questionnaireDone ? 'surveySent' : 'shelf_questionnaire_doc'), scope: 'stage', status: 'done', ...buildShelfItemMeta(S, loc, 'questionnaire-doc') });
   if (sh.wayfinderMap) {
     const wf = sh.wayfinderMap;
     const scId = S.mission && S.mission.scenarioId;
@@ -1803,11 +1880,34 @@ function getCampaignGuardrailToastKey(chipId, stageNum) {
   return `campaign_guardrail_${chipId}_toast`;
 }
 
+// The feedback strip already names the guardrail in its heading. Keep the
+// standalone event descriptions intact, including those in saved games.
+function retroStripFeedback(S, loc) {
+  const { key, params } = S.lastConsequence || {};
+  if (key === 'notice_retro_campaign_installed' || key === 'notice_retro_log_campaign_installed') {
+    const consequence = resolveMsg(loc, params?.effect);
+    return consequence ? { consequence, bark: null } : null;
+  }
+  if (key === 'notice_retro_installed' || key === 'notice_retro_replaced'
+    || key === 'notice_retro_log_installed' || key === 'notice_retro_log_replaced') {
+    const id = params?.name?.chipId;
+    if (!id) return null;
+    return {
+      consequence: `${i18nT(loc, `synergy_${id}_effect`)}.`,
+      bark: params.replaced
+        ? resolveBark(loc, barkDesc('matt', 'approve', 'retroReplacement', { replaced: params.replaced }))
+        : null,
+    };
+  }
+  return null;
+}
+
 function localizeRetroChip(def, loc, S = null) {
   if (!def) return null;
   if (S && isCampaignRetroMode(S) && CAMPAIGN_RETRO_FILE_BY_ID[def.id]) {
     const stageNum = Number((S.mission && S.mission.num) || (S.stage + 1) || 1);
-    const effectKey = getCampaignGuardrailEffectKey(def.id, stageNum);
+    const effectKey = S.project && def.id==='spec_fanout' && stageNum>=9
+      ? 'contractGuard' : getCampaignGuardrailEffectKey(def.id, stageNum);
     return {
       ...def,
       envFile: CAMPAIGN_RETRO_FILE_BY_ID[def.id],
@@ -1816,7 +1916,9 @@ function localizeRetroChip(def, loc, S = null) {
       perStageUses: getSynergyPerStageUses(S, def),
       name: i18nT(loc, `campaign_guardrail_${def.id}_name`),
       effect: i18nT(loc, effectKey),
-      principle: i18nT(loc, `campaign_guardrail_${def.id}_principle`),
+      principle: S.project && S.mission.scenarioId === 'wh-flaky-bug'
+        ? i18nT(loc,def.id === 'tdd_seams' ? 'raceCi' : 'raceReview')
+        : i18nT(loc, `campaign_guardrail_${def.id}_principle`),
       bark: def.bark
         ? {
           speaker: def.bark.speaker,
@@ -2432,7 +2534,9 @@ export function isRetroTakeAction(actionId) {
 export function getD4CompromiseFactors(S) {
   const m = S && S.mission;
   if (!m) return [];
+  if (m.graph && !pendingContract(m.graph)) return [];
   const factors = [];
+  if (m.receipt?.disputed) factors.push('amount_units');
   if (m.noisySpec) factors.push('noisy_spec');
   if (m.specCompacted) factors.push('spec_compacted');
   if (!(S.shelf && S.shelf.glossary) || m.grillSource === 'stack') factors.push('no_glossary_or_oral');
@@ -2444,7 +2548,7 @@ export function classifyReviewDefect(S, actionId = null, sourceMeta = null) {
   const m = S && S.mission;
   if (!m) return 'spec';
   const policy = getModePolicy(S);
-  if (policy.id === 'ship_week_v2' && (actionId || sourceMeta)) {
+  if (policy.focusedTable && (actionId || sourceMeta)) {
     if (actionId === 'implement-spec' || actionId === 'diagnose') return 'spec';
     const hasSpecCause = Boolean(
       (sourceMeta && sourceMeta.riskyBuild)
@@ -2461,6 +2565,11 @@ export function classifyReviewDefect(S, actionId = null, sourceMeta = null) {
 
 export function hourCost(S, actionId) {
   if (!S) return (SKILLS[actionId] && SKILLS[actionId].hours) ?? 1;
+  // Owner selects the history window. Engineering time is charged when
+  // defining its boundary or designing the backfill and reconciliation.
+  if (S.mission?.billing && actionId === 'wayfinder_pick_scope') return 0;
+  if (S.mission?.release && ['begin-demo','limit-demo','record-blocker'].includes(actionId)) return 0;
+  if (actionId === 'deliver-plan' && isPitch(S)) return 0;
   if (S.boss && S.boss.active) return 0;
   if (S.run && S.run.active && S.run.phase !== 'stage') return 0;
   if (S.mission && S.mission.retroWindow) return 0;
@@ -2499,11 +2608,54 @@ export function hourCost(S, actionId) {
   if (actionId === 'grill' && S.persona && S.persona.fastGrill && S.run && S.run.active) return 1;
   if (actionId === 'diagnose' && isTwoStepDiagnoseActive(S)) return 1;
 
+  if (S.mission?.graph && ['implement','implement-spec'].includes(actionId)) {
+    return schedule(S.mission.graph,actionId==='implement-spec').hours;
+  }
   const meta = SKILLS[actionId];
   return meta ? meta.hours : 1;
 }
 
+function requiredInputs(S,id) {
+  if (isAnalytics(S)) return reportInputs(S,id);
+  if (S.mission.release?.map && (id==='prototype' || id.startsWith('wayfinder_pick_') || id==='to-spec')) {
+    const materialId=S.mission.release.map;
+    return S.stack.some(b=>b.materialId===materialId)?[]:[{materialId,msgKey:'relMap',tokensK:4}];
+  }
+  if (S.mission.billing) return billingInputs(S,id);
+  if (S.mission.auth) return authInputs(S,id);
+  return projectInputs(S,id);
+}
+
 export function tokenCost(S, actionId) {
+  if (isPitch(S) && actionId === 'grill') return 8;
+  const base = workTokens(S,actionId);
+  if (!getModePolicy(S).projectHistory) return base;
+  return requiredInputs(S, actionId).reduce((sum, input) => sum + input.tokensK, base);
+}
+
+function workTokens(S, actionId) {
+  if (S.mission.release) {
+    if (actionId==='wayfinder') return 14;
+    if (actionId.startsWith('wayfinder_pick_')) return 5;
+    if (actionId==='prototype') return 14;
+    if (actionId==='research') return 6;
+    if (actionId==='questionnaire') return 11;
+  }
+  if (S.mission?.graph && actionId==='implement' && (isReceipt(S) || S.mission.release)) {
+    // Four small tickets. Each returns the working diff and its test.
+    return (S.shelf.glossary ? 10 : 14) + getDebtTaxK(S);
+  }
+  if (S.mission?.graph && actionId==='implement-spec') {
+    return 5 + 4*S.mission.ticketsRemaining + getDebtTaxK(S);
+  }
+  if (S.mission.billing) {
+    if (actionId === 'wayfinder') return 12;
+    if (actionId === 'wayfinder_pick_scope') return 0;
+    if (actionId.startsWith('wayfinder_pick_')) return 6;
+    if (actionId === 'to-spec') return 12;
+  }
+  if (actionId === 'diagnose' && getModePolicy(S).projectHistory && S.mission.bugOnly) return 28 - projectSavings(S,actionId) + getDebtTaxK(S);
+
   if (actionId === 'denis_hack') {
     const hack = getAvailableDenisHack(S);
     return hack && hack.id === 'hack_make_pretty' ? 8 : 0;
@@ -2526,7 +2678,7 @@ export function tokenCost(S, actionId) {
   let mult = 1;
   if (S.shelf && S.shelf.glossary) mult *= 0.75; // GLOSSARY.md cuts thinking tokens by 25%
 
-  let flat = 0;
+  let flat = -projectSavings(S,actionId);
   if (!isCampaignRetroMode(S) && actionId === 'implement' && hasChip(S, 'tdd_seams')) flat -= 6;
   if (!isCampaignRetroMode(S) && actionId === 'implement-spec' && hasChip(S, 'spec_fanout')) flat -= 8;
   if (actionId === 'implement-spec' && hasChip(S, 'monorepo_steroids')) flat += 8;
@@ -2547,7 +2699,7 @@ export function tokenCost(S, actionId) {
  */
 function getUnderlyingReviewRisk(S, actionId, opts = {}) {
   const policy = getModePolicy(S);
-  const isV2 = policy.id === 'ship_week_v2';
+  const isV2 = policy.focusedTable;
   const m = S.mission;
   if (!m || m.reviewBouncedOnce) return 0;
 
@@ -2570,7 +2722,7 @@ function getUnderlyingReviewRisk(S, actionId, opts = {}) {
       // only the 4 observable compromise factors trigger deterministic 100% conflict (45% after Night Shift Subagent pre-check).
       const factors = getD4CompromiseFactors(S);
       if (factors.length === 0) return 0;
-      return m.nightSubagentChecked ? 45 : 100;
+      return hasContractReview(S) ? 45 : 100;
     }
 
     if (isDiagCheck) {
@@ -2709,13 +2861,13 @@ export function isGlossaryMismatchBouncePending(S, actionId) {
   if (firstBlocker(m, actionId)) return false;
   if (m.humanWall && !m.wizardDone) return false;
   if (actionId === 'implement-spec' && (!m.multiTicket || !m.ticketsDone)) return false;
-  if (actionId === 'implement' && ((m.multiTicket && !m.ticketsDone) || (m.multiTicket && m.implementDirtyInWindow))) return false;
-  return Boolean(m.glossaryWordingReadyForProof && S.shelf && S.shelf.glossaryWording === 'vague');
+  if (actionId === 'implement' && ((m.multiTicket && !m.ticketsDone) || (m.multiTicket && m.implementDirtyInWindow && !manualBuild(S)))) return false;
+  return Boolean(m.glossaryWordingReadyForProof && S.shelf && ambiguousCoupon(S));
 }
 
 export function getReviewRisk(S, actionId, opts = {}) {
   const m = S && S.mission;
-  const isV2Diag = getModePolicy(S).id === 'ship_week_v2'
+  const isV2Diag = getModePolicy(S).focusedTable
     && actionId === 'diagnose'
     && m
     && m.bugActive
@@ -2739,7 +2891,7 @@ export function getReviewRisk(S, actionId, opts = {}) {
   if (firstBlocker(m, actionId)) return 0;
   if (m.humanWall && !m.wizardDone) return 0;
   if (actionId === 'implement-spec' && (!m.multiTicket || !m.ticketsDone)) return 0;
-  if (actionId === 'implement' && ((m.multiTicket && !m.ticketsDone) || (m.multiTicket && m.implementDirtyInWindow))) return 0;
+  if (actionId === 'implement' && ((m.multiTicket && !m.ticketsDone) || (m.multiTicket && m.implementDirtyInWindow && !manualBuild(S)))) return 0;
 
   if (!opts.ignoreGlossaryMismatch && isGlossaryMismatchBouncePending(S, actionId)) {
     return 100;
@@ -2837,7 +2989,7 @@ function buildCampaignReviewInterceptMsg(S, chipId, actionId, buildMeta) {
   if (chipId === 'double_review') {
     markSynergyTriggered(S, 'double_review');
     const savedH = actionId === 'diagnose'
-      ? 2
+      ? DIAGNOSE_FIX_HOURS
       : (classifyReviewDefect(S, actionId, buildMeta) === 'standards' ? 1 : 2);
     recordGuardrailIntercept(S, 'double_review', savedH);
     return stage
@@ -2898,6 +3050,7 @@ function getContextualRetroCandidates(S) {
 }
 
 function pickRetroChoices(S) {
+  if (S.project && S.mission.num === 3) return ['tdd_seams','double_review'];
   if (isCampaignRetroMode(S)) {
     const eligible = getEligibleCampaignRetroUpgrades(S);
     if (eligible.length === 0) return [];
@@ -3060,6 +3213,8 @@ function needsWayfinderClear(S) {
 
 function isReadyForClear(S) {
   const m = S.mission;
+  if (getModePolicy(S).projectHistory && (m.num === 1 || isReceipt(S)) && m.specDone && !m.ticketsDone) return true;
+  if (isAnalytics(S)) return S.contextK > 0 && !!(m.questionnaire || m.wizardDone) && m.grillSource !== 'stack';
   if (needsWayfinderClear(S)) return true;
   if (S.zone && S.zone.id === 'dumb') return true;
   // Stack-only /grill-me without a saved SPEC on Shelf is NEVER ready to clear cleanly (K2)
@@ -3088,8 +3243,23 @@ const V2_LEARN_COPY_KEYS = {
 };
 
 export function resolveLearnCopyKey(S, actId, field, loc = 'en') {
+  if (getModePolicy(S).projectHistory) {
+    if (S.mission.release && releaseLesson(actId,field)) return releaseLesson(actId,field);
+    if (isAnalytics(S) && actId === 'wizard') return field === 'when' ? 'wizardScope' : 'wizardPrivate';
+    if (isAnalytics(S) && actId === 'questionnaire') return field === 'when' ? 'surveyGoal' : 'surveyWrong';
+    if (actId === 'grill-me' && isPitch(S)) return field === 'when' ? 'pitchBrief' : 'pitchNoDocs';
+    if (isAnalytics(S) && actId === 'handoff') return field === 'when' ? 'churnNeed' : 'churnExclude';
+    if (S.mission.billing && actId === 'wayfinder') return field === 'when' ? 'billIntro' : 'billCodex';
+    if (actId === 'handoff' && isCart(S)) return field === 'when' ? 'kitWhen' : 'kitSession';
+    if (actId === 'prototype' && isCart(S)) return field === 'when' ? 'couponTry' : 'couponSandbox';
+    if (actId === 'implement' && manualBuild(S)) return field === 'when' ? 'manualAdvice' : 'manualAvoid';
+    if (actId === 'subagent') return field === 'when' ? 'projectWhen' : 'projectAvoid';
+    if (actId==='review_fix' && S.mission.graph && field==='when') return 'reviewChoiceHelpBodyV2';
+    if (actId === 'implement-spec') return field === 'when' ? 'graphRun' : 'graphTime';
+    if (actId === 'diagnose' && field === 'when') return 'projectDiagnostic';
+  }
   const baseKey = `learn_${actId}_${field}`;
-  if (S && getModePolicy(S).id === 'ship_week_v2') {
+  if (S && getModePolicy(S).focusedTable) {
     const v2Key = V2_LEARN_COPY_KEYS[actId] && V2_LEARN_COPY_KEYS[actId][field];
     if (v2Key && typeof getLocaleEntry(loc, v2Key) === 'string') return v2Key;
   }
@@ -3101,27 +3271,51 @@ function isSingleTicketFanoutBlockedV2(S, actId) {
   return Boolean(
     actId === 'implement-spec'
     && m
-    && getModePolicy(S).id === 'ship_week_v2'
+    && getModePolicy(S).focusedTable
     && m.multiTicket
     && m.ticketsDone
     && m.ticketsRemaining <= 1,
   );
 }
 
+// With a recorded graph only the incompatible pair needs another pass.
+// Legacy runs price the entire batch. The contract guardrail saves one hour.
+function integrationFix(m,discount) {
+  return (m.graph ? 2 : 4) - Number(discount);
+}
+
+function hasContractReview(S) {
+  const m = S.mission;
+  if (m.graph) return m.reviewedGraphVersion === m.graphVersion && m.contractCheck === contractTarget(m);
+  return m.nightSubagentChecked && (!getModePolicy(S).projectHistory || m.reviewedGraphVersion === (m.graphVersion || 1));
+}
+
 export function canNightSubagentPrecheck(S) {
   const m = S && S.mission;
-  if (!m || getModePolicy(S).id !== 'ship_week_v2') return false;
+  if (!m || !getModePolicy(S).focusedTable) return false;
   if (!m.multiTicket || !m.ticketsDone) return false;
   if (m.ticketsRemaining <= 1) return false;
-  if (!knownSkills(m.num || 1).has('implement-spec')) return false;
-  if (m.nightSubagentChecked || m.reviewBouncedOnce) return false;
+  if (!knownSkills(m.num || 1, S).has('implement-spec')) return false;
+  if (hasContractReview(S) || m.reviewBouncedOnce || m.pendingReviewChoice) return false;
   return getD4CompromiseFactors(S).length > 0;
 }
 
+export function assignmentOptions(S) {
+  if (!getModePolicy(S).projectHistory) return [];
+  const jobs = sourceJobs(S);
+  if (canNightSubagentPrecheck(S)) jobs.push({
+    target:contractTarget(S.mission),
+    ...(S.mission.graph && {tickets:pendingContract(S.mission.graph).tickets, factors:getD4CompromiseFactors(S)}),
+    labelKey:'projectContracts',resultKey:'projectChecked',next:'implement-spec',
+  });
+  return jobs;
+}
+
 function canSubagentHelp(S) {
+  if (getModePolicy(S).projectHistory) return assignmentOptions(S).length > 0;
   const m = S.mission;
   if (S.stack.some((b) => b.noise && !b.jargon && b.tokensK >= 18)) return true;
-  if (getModePolicy(S).id === 'ship_week_v2') {
+  if (getModePolicy(S).focusedTable) {
     return canNightSubagentPrecheck(S);
   }
   if (!m.subagentReviewed && (
@@ -3137,9 +3331,10 @@ function canSubagentHelp(S) {
 }
 
 export function getSubagentNetAfterK(S) {
+  if (getModePolicy(S).projectHistory) return S.contextK + tokenCost(S,'subagent');
   const noisyBlocks = (S.stack || []).filter((b) => b.noise && !b.jargon);
   const heaviestNoise = noisyBlocks.reduce((best, b) => (!best || b.tokensK > best.tokensK ? b : best), null);
-  const removedK = heaviestNoise && heaviestNoise.tokensK >= 18 && canSubagentHelp(S) ? heaviestNoise.tokensK : 0;
+  const removedK = !getModePolicy(S).projectHistory && heaviestNoise && heaviestNoise.tokensK >= 18 && canSubagentHelp(S) ? heaviestNoise.tokensK : 0;
   const summaryCost = tokenCost(S, 'subagent');
   return Math.max(0, (S.contextK || 0) - removedK + summaryCost);
 }
@@ -3204,7 +3399,7 @@ export function getDeclarativeGuardrailPreviews(S, actId) {
 
   if (hasChip(S, 'spec_fanout') && getSynergyUsesLeft(S, 'spec_fanout') > 0 && !willTornado && !m.reviewBouncedOnce) {
     if (actId === 'implement-spec' && getD4CompromiseFactors(S).length > 0) {
-      out.push({ id: 'spec_fanout', file: CAMPAIGN_RETRO_FILE_BY_ID.spec_fanout, kind: 'd4_cut' });
+      out.push({ id: 'spec_fanout', file: CAMPAIGN_RETRO_FILE_BY_ID.spec_fanout, kind: 'd4_cut', graph:Boolean(m.graph) });
     } else if (actId === 'implement' && m.noisySpec && rawNextK <= getEffectiveSmartMax(S)) {
       out.push({ id: 'spec_fanout', file: CAMPAIGN_RETRO_FILE_BY_ID.spec_fanout, kind: 'noisy_spec_cut' });
     }
@@ -3235,7 +3430,15 @@ export function getEndHygieneFactKey(S) {
   return debtClean ? 'endFactHygieneGlossaryCleanDebtClean' : 'endFactHygieneGlossaryCleanDebtOpen';
 }
 
-export function getHandoffPreview(S) {
+export function getHandoffPreview(S, target) {
+  if (isAnalytics(S) && S.mission.definition && S.mission.wizardDone && !S.mission.handoffExternalDone) {
+    return {nextK:32,cap:32,removedAll:true,removedIds:S.stack.map(b => b.id),dir:'external'};
+  }
+  const packet = cartPacket(S, target);
+  if (packet) return {
+    nextK:packet.nextK,cap:packet.nextK,removedAll:true,removedIds:S.stack.map(b => b.id),
+    dir:S.mission.prototyped ? 'back' : 'out',
+  };
   const curK = S ? (S.contextK || 0) : 0;
   const m = S && S.mission;
   const cap = getHandoffCapK(S);
@@ -3267,7 +3470,7 @@ export function getSubagentPreview(S, locale = DEFAULT_LOCALE) {
   const stack = Array.isArray(S && S.stack) ? S.stack : [];
   const noisyBlocks = stack.filter((b) => b && b.noise && !b.jargon);
   const heaviestNoise = noisyBlocks.reduce((best, b) => (!best || b.tokensK > best.tokensK ? b : best), null);
-  const removedK = heaviestNoise && heaviestNoise.tokensK >= 18 && canSubagentHelp(S) ? heaviestNoise.tokensK : 0;
+  const removedK = !getModePolicy(S).projectHistory && heaviestNoise && heaviestNoise.tokensK >= 18 && canSubagentHelp(S) ? heaviestNoise.tokensK : 0;
   const summaryCost = tokenCost(S, 'subagent');
   const rawNextK = Math.max(0, curK - removedK + summaryCost);
   const willTornado = rawNextK > ZONE_THRESHOLDS.RISK_MAX;
@@ -3330,7 +3533,7 @@ export function getActiveDilemmas(S, locale = DEFAULT_LOCALE) {
   if (!m || m.retroWindow || m.pendingReviewChoice || m.pendingGlossaryChoice || m.pendingWayfinderChoice || (S.run && S.run.active && S.run.phase !== 'stage')) {
     return [];
   }
-  const known = knownSkills(m.num || 1);
+  const known = knownSkills(m.num || 1, S);
   const dailyMod = S.daily && S.daily.active && S.daily.modifier ? S.daily.modifier.id : null;
   const out = [];
   if (!m.grilled && known.has('grill') && known.has('grill-me') && S.hoursLeft >= hourCost(S, 'grill')) {
@@ -3343,7 +3546,12 @@ export function getActiveDilemmas(S, locale = DEFAULT_LOCALE) {
     out.push(localizeDilemma(DILEMMAS['debt-vs-speed'], loc));
   }
   if (dailyMod !== 'single_implement' && known.has('implement-spec') && m.multiTicket && m.ticketsDone && (!m.humanWall || m.wizardDone)) {
-    out.push(localizeDilemma(DILEMMAS['serial-vs-parallel'], loc));
+    const dilemma = localizeDilemma(DILEMMAS['serial-vs-parallel'], loc);
+    out.push(S.project ? {...dilemma,title:i18nT(loc,'graphChoose'),summary:i18nT(loc,'graphTime')} : dilemma);
+  }
+  if (m.auth || m.billing || m.release || isAnalytics(S)) {
+    const legal = legalActionIds(S);
+    return out.filter(item => legal.includes(item.left) && legal.includes(item.right));
   }
   return out;
 }
@@ -3370,7 +3578,7 @@ export function getStagePrepItems(S, locale = DEFAULT_LOCALE) {
   const loc = ensureLocale(locale);
   const items = [];
   const pushCheck = (id, done) => {
-    const key = id === 'grill' && m.num === 1 ? 'prepItem_grill_first' : PREP_ITEM_KEY_BY_ID[id];
+    const key = id === 'prototype' && isCart(S) ? 'couponTry' : id === 'grill' && m.num === 1 ? 'prepItem_grill_first' : PREP_ITEM_KEY_BY_ID[id];
     items.push({ id, done: Boolean(done), label: key ? i18nT(loc, key) : id });
   };
   const needsTrackerSetup = Boolean(
@@ -3379,7 +3587,7 @@ export function getStagePrepItems(S, locale = DEFAULT_LOCALE) {
     && (m.needsSetup || (m.num === 1 && !(S.run && S.run.active)) || !S.shelf.docsAgents)
   );
   if (needsTrackerSetup) pushCheck('setup', S.shelf.docsAgents);
-  if (m.jargonFog || m.hadJargon) pushCheck('wait-what', m.jargonCleared);
+  if (!m.release && (m.jargonFog || m.hadJargon)) pushCheck('wait-what', m.jargonCleared);
   if (m.backlogChaos) pushCheck('triage', m.triaged);
   if (m.bugActive) pushCheck('diagnose', m.bugFixed);
   if (m.externalUnknown) pushCheck('research', m.researched);
@@ -3406,15 +3614,15 @@ function getHiddenQueuedSkills(S, visibleIds, locale = DEFAULT_LOCALE) {
     return [];
   }
   const loc = ensureLocale(locale);
-  const known = knownSkills(m.num || 1);
+  const known = knownSkills(m.num || 1, S);
   const visible = new Set(visibleIds || []);
   const pending = [];
   if (!S.shelf.docsAgents && (m.multiTicket || m.backlogChaos || m.epicScale)) pending.push('setup');
-  if (m.jargonFog && !m.jargonCleared) pending.push('wait-what');
+  if (!m.release && m.jargonFog && !m.jargonCleared) pending.push('wait-what');
   if (m.backlogChaos && !m.triaged) pending.push('triage');
   if (m.bugActive && !m.bugFixed) pending.push('diagnose');
   if (m.externalUnknown && !m.researched) pending.push('research');
-  if (m.stakeholderBlocked && !m.questionnaireDone) pending.push('questionnaire');
+  if (!m.release?.pending && m.stakeholderBlocked && !m.questionnaireDone) pending.push('questionnaire');
   if (m.epicScale && !m.wayfound) pending.push('wayfinder');
   if (m.humanWall && !m.wizardDone) pending.push('wizard');
   if (m.uiFog && !m.prototyped) pending.push('prototype');
@@ -3447,7 +3655,7 @@ export function getActiveSymptoms(S, locale = DEFAULT_LOCALE) {
     list.push({ id: 'no-setup', label: i18nT(loc, 'core_symptom_no-setup') });
   }
   if (m.offRepo && !m.grilled) list.push({ id: 'off-repo', label: i18nT(loc, 'core_symptom_off-repo') });
-  if (m.jargonFog && !m.jargonCleared) list.push({ id: 'jargon', label: i18nT(loc, 'core_symptom_jargon') });
+  if (!m.release && m.jargonFog && !m.jargonCleared) list.push({ id: 'jargon', label: i18nT(loc, 'core_symptom_jargon') });
   if (m.backlogChaos && !m.triaged) list.push({ id: 'backlog', label: i18nT(loc, 'core_symptom_backlog') });
   if (m.bugActive && !m.bugFixed) list.push({ id: 'bug', label: i18nT(loc, 'core_symptom_bug') });
   if (m.externalUnknown && !m.researched) {
@@ -3501,6 +3709,7 @@ function boundaryIds(known, S = null) {
   const modId = S && S.daily && S.daily.active && S.daily.modifier ? S.daily.modifier.id : null;
   return ['clear', 'handoff', 'subagent', 'compact'].filter((id) => {
     if (!known.has(id)) return false;
+    if (id === 'subagent' && getModePolicy(S).projectHistory && !canSubagentHelp(S)) return false;
     if (modId === 'no_compact' && id === 'compact') return false;
     return true;
   });
@@ -3517,7 +3726,7 @@ function getUnlockedBoundaryIds(S) {
     }
     return ['clear'];
   }
-  const known = knownSkills(m.num || 1);
+  const known = knownSkills(m.num || 1, S);
   const boundaries = boundaryIds(known, S);
   if (!S.shelf.docsAgents && m.num === 1 && !(S.run && S.run.active)) {
     return S.contextK > 95 ? boundaries : ['clear'];
@@ -3548,7 +3757,26 @@ export function selectFocusedTable(S) {
     };
   }
   const policy = getModePolicy(S);
-  const known = knownSkills(m.num || 1);
+  const known = knownSkills(m.num || 1, S);
+  if (m.release) return releaseHand(S,canSubagentHelp(S));
+  if (m.billing) return billingHand(m,S.handSlots);
+  if (m.auth) {
+    if (m.researched) known.delete('research');
+    else known.delete('implement');
+    if (m.archSurveyed) known.delete('arch');
+    if (!m.archSurveyed || m.archPlanned || !m.researched) known.delete('grill');
+  }
+  if (isAnalytics(S)) return analyticsHand(m,S.handSlots);
+  if (isPitch(S) && m.pitch) {
+    return {phaseKey:'delivery',basePhaseKey:'delivery',cap:2,focusIds:['deliver-plan','clear'],
+      moreSkills:[],moreBoundaries:[],directWayfinderBranches:false};
+  }
+  if (policy.projectHistory && !canSubagentHelp(S)) known.delete('subagent');
+  if (policy.projectHistory && m.num === 2 && m.triaged) known.delete('triage');
+  if (isReceipt(S) && m.grilled && (m.grillSource === 'shelf' || m.specDone)) {
+    known.delete('grill');
+    known.delete('grill-me');
+  }
   const knownBoundaries = boundaryIds(known, S);
   const knownSkillIds = ALL_HAND_IDS.filter((id) => known.has(id) && !isSingleTicketFanoutBlockedV2(S, id));
   const wf = S.shelf && S.shelf.wayfinderMap;
@@ -3579,7 +3807,7 @@ export function selectFocusedTable(S) {
     else if (m1Open) basePhaseKey = 'milestone_1';
     else if (m2Open) basePhaseKey = 'milestone_2';
     else basePhaseKey = 'milestone_3';
-  } else if (m.twoStepDiagnose && m.bugActive && !m.bugFixed) {
+  } else if ((m.twoStepDiagnose || policy.projectHistory) && m.bugActive && !m.bugFixed) {
     basePhaseKey = m.diagnoseRedTestReady ? 'step2' : 'opening';
   } else if (m.offRepo) {
     basePhaseKey = 'opening';
@@ -3672,6 +3900,8 @@ export function selectFocusedTable(S) {
       ? m.focusPhases
       : ((slotDef && slotDef.focusPhases) || {});
     let layerB = Array.isArray(phases[basePhaseKey]) ? phases[basePhaseKey].slice() : [];
+    if (isReceipt(S) && m.jargonCleared && !m.grilled) layerB = ['grill','subagent','grill-me'];
+    if (m.graph && isNightMulti) layerB = ['implement','implement-spec','clear'];
     if (needsWizardAfterTickets) {
       layerB = ['wizard', 'implement-spec', 'implement', 'clear'];
     }
@@ -3757,7 +3987,9 @@ function computeHandLayout(S) {
   if (m.pendingReviewChoice) {
     const fixHours = m.pendingReviewChoice.fixHours ?? 1;
     if (!getModePolicy(S).allowReviewPush) {
-      return { legalIds: S.hoursLeft >= fixHours ? ['review_fix'] : [], handSlots: null };
+      const legalIds=S.hoursLeft>=fixHours?['review_fix']:[];
+      if (m.release) legalIds.push('limit-demo','record-blocker');
+      return {legalIds,handSlots:null};
     }
     return { legalIds: S.hoursLeft >= fixHours ? ['review_fix', 'review_push'] : ['review_push'], handSlots: null };
   }
@@ -3810,7 +4042,7 @@ function computeHandLayout(S) {
     }
     return { slots: result, ordered: result.filter(Boolean) };
   };
-  const known = knownSkills(m.num || 1);
+  const known = knownSkills(m.num || 1, S);
   const boundaries = boundaryIds(known, S);
   const dailyMod = S.daily && S.daily.active && S.daily.modifier ? S.daily.modifier.id : null;
 
@@ -3842,7 +4074,7 @@ function computeHandLayout(S) {
   // ship_week_v2 Focused Table (Hybrid B+C): pure pre-verdict focus row + full unlocked More catalog
   if (getModePolicy(S).focusedTable) {
     const ft = selectFocusedTable(S);
-    const allIds = [...ft.focusIds, ...ft.moreSkills, ...ft.moreBoundaries, 'wait'];
+    const allIds = m.release?.candidate ? ft.focusIds : [...ft.focusIds, ...ft.moreSkills, ...ft.moreBoundaries, 'wait'];
     return {
       legalIds: filterAffordable(allIds),
       handSlots: ft.focusIds.slice(),
@@ -3937,6 +4169,53 @@ export function syncHandSlots(S) {
     S.handSlots = layout.handSlots.slice();
   }
   return Array.isArray(S.handSlots) ? S.handSlots : [];
+}
+
+// Pure, before any verdict or RNG. Consumers can inspect this repeatedly.
+export function campaignForecast(S, id, target) {
+  const m = S.mission;
+  const hours = hourCost(S, id);
+  const cost = tokenCost(S, id);
+  const nextK = id === 'clear' ? 0 : id === 'compact' ? getCompactAfterK(S)
+    : id === 'handoff' ? getHandoffPreview(S,target).nextK : id === 'subagent' ? getSubagentNetAfterK(S)
+    : S.contextK + cost;
+  const reviewRisk = getReviewRisk(S, id, { ignoreGlossaryMismatch: true });
+  const requirements = [];
+  if (TRACKER_SKILLS.has(id) && !S.shelf.docsAgents) requirements.push('setup');
+  if (['to-spec','to-tickets','implement','implement-spec'].includes(id)) {
+    const blocker=firstBlocker(m,id);
+    if (blocker) requirements.push(blocker.required);
+  }
+  if (id === 'to-tickets' && !m.specDone) requirements.push('to-spec');
+  if ((id === 'implement' || id === 'implement-spec') && m.multiTicket && !m.ticketsDone) requirements.push('to-tickets');
+  const riskyBuild = nextK > getEffectiveSmartMax(S);
+  const standards = classifyReviewDefect(S, id, { riskyBuild }) === 'standards';
+  const fan = getSynergyUsesLeft(S, 'spec_fanout') > 0;
+  const couponFix = isCart(S) && isGlossaryMismatchBouncePending(S,id) ? GLOSSARY_FIX_HOURS : 0;
+  const rework = couponFix + (!reviewRisk ? 0 : id === 'implement-spec' ? integrationFix(m,fan)
+    : standards || (id === 'implement' && m.noisySpec && !riskyBuild && fan) ? 1 : 2);
+  const linkedSource=m.sources?.find(source=>!source.embedded);
+  const restoreInputs=linkedSource && ['clear','compact'].includes(id)
+    ? requiredInputs({...S,stack:[]},linkedSource.requiredBy[0]) : [];
+  const glossaryCheck = isCart(S) && m.glossaryWordingReadyForProof && ['implement','implement-spec'].includes(id);
+  const job = id === 'subagent' ? assignmentOptions(S).find(x=>!target || x.target===target) : null;
+  let followUp;
+  if (job?.sourceId && ['diagnose','grill'].includes(job.next)) {
+    const after = {...S, contextK:nextK, stack:[...S.stack, job], hoursLeft:S.hoursLeft-hours};
+    followUp = campaignForecast(after, job.next);
+  }
+  const build = m.graph && ['implement','implement-spec'].includes(id) ? schedule(m.graph,id==='implement-spec',target) : null;
+  if (job?.tickets) {
+    const after = {...S,contextK:nextK,hoursLeft:S.hoursLeft-hours,
+      mission:{...m,reviewedGraphVersion:m.graphVersion,contractCheck:job.target}};
+    followUp = campaignForecast(after,'implement-spec');
+  }
+  const ticket = id === 'implement' && (build?.jobs[0]?.ticket || nextTicket(m));
+  return { ...(build && {build}), ...(ticket && {ticket}), hours, cost, nextK, requirements, reviewRisk, rework, inputs:requiredInputs(S,id),
+    ...(followUp && {followUp}),
+    ...(restoreInputs.length && {restoreInputs}),
+    ...(glossaryCheck && {conditionalRework:rework-couponFix+GLOSSARY_FIX_HOURS}),
+    hoursAfter: S.hoursLeft - hours, hoursAfterRework: S.hoursLeft - hours - rework };
 }
 
 export function legalActionIds(S) {
@@ -4070,7 +4349,7 @@ function getPendingBuildGuaranteedHpLoss(S, choice = null) {
 // Pending review still owns its ticket until finishPendingBuild runs.
 export function buildDeadline(S, choice = S.mission?.pendingReviewChoice) {
   const m = S.mission;
-  if (!m || m.retroWindow || S.boss?.active || (S.run?.active && S.run.phase !== 'stage')) return null;
+  if (!m || m.release?.candidate || m.retroWindow || S.boss?.active || (S.run?.active && S.run.phase !== 'stage')) return null;
   if (!choice && (!m.multiTicket || !m.ticketsDone || hasBlockingOpenWork(S))) return null;
   const policy = getModePolicy(S);
   const fix = choice ? (choice.fixHours ?? 1) : 0;
@@ -4078,16 +4357,19 @@ export function buildDeadline(S, choice = S.mission?.pendingReviewChoice) {
     || (m.multiTicket && m.ticketsRemaining > 1 && choice.sourceAction !== 'implement-spec'));
   const remaining = choice ? (intermediate ? Math.max(1, m.ticketsRemaining - 1) : 0) : m.ticketsRemaining;
   const left = S.hoursLeft - fix;
-  const dirty = Boolean(intermediate || m.implementDirtyInWindow);
+  const dirty = !manualBuild(S) && Boolean(intermediate || m.implementDirtyInWindow);
   const clearH = hourCost(S, 'clear');
   const needsClear = remaining > 0 && (dirty || S.contextK + tokenCost(S, 'implement') > ZONE_THRESHOLDS.RISK_MAX);
-  const clears = Math.max(0, remaining - 1) + Number(needsClear);
+  const clears = m.graph
+    ? Number(S.contextK + remaining*tokenCost(S,'implement') > ZONE_THRESHOLDS.RISK_MAX)
+    : (manualBuild(S) ? 0 : Math.max(0, remaining - 1)) + Number(needsClear);
   const mismatch = !choice && policy.independentGlossaryCheck && m.glossaryWordingReadyForProof
-    && S.shelf.glossaryWording === 'vague' ? 1 : 0;
+    && ambiguousCoupon(S) ? GLOSSARY_FIX_HOURS : 0;
   const repeatClear = hasChip(S, 'iron_lint') ? 2 : 1;
-  const serial = remaining * hourCost(S, 'implement') + mismatch
+  const serial = (m.graph ? remaining
+    : remaining * hourCost(S, 'implement')) + mismatch
     + (clears ? clearH + (clears - 1) * repeatClear : 0);
-  const known = knownSkills(m.num || 1);
+  const known = knownSkills(m.num || 1, S);
   const canFan = remaining > 0 && m.ticketsDone && known.has('implement-spec')
     && !(policy.focusedTable && remaining === 1)
     && !(S.daily?.active && S.daily.modifier?.id === 'single_implement');
@@ -4096,8 +4378,8 @@ export function buildDeadline(S, choice = S.mission?.pendingReviewChoice) {
   if (canFan) {
     const cost = hourCost(S, 'implement-spec');
     const conflict = policy.focusedTable && !choice && !m.reviewBouncedOnce
-      && getD4CompromiseFactors(S).length && !m.nightSubagentChecked;
-    const rework = conflict ? (getSynergyUsesLeft(S, 'spec_fanout') > 0 ? 3 : 4) : 0;
+      && getD4CompromiseFactors(S).length && !hasContractReview(S);
+    const rework = conflict ? integrationFix(m,getSynergyUsesLeft(S,'spec_fanout')>0) : 0;
     const fits = k => k + tokenCost({ ...S, contextK: k }, 'implement-spec') <= ZONE_THRESHOLDS.RISK_MAX;
     fan = cost + mismatch + rework;
     if (!fits(S.contextK)) {
@@ -4106,7 +4388,7 @@ export function buildDeadline(S, choice = S.mission?.pendingReviewChoice) {
     }
     // A pre-check can make a merge conflict uncertain, or offload enough noise to fit.
     if (known.has('subagent')) {
-      const noise = Math.max(0, ...S.stack.filter(b => b.noise && !b.jargon && b.tokensK >= 18).map(b => b.tokensK));
+      const noise = policy.projectHistory ? 0 : Math.max(0, ...S.stack.filter(b => b.noise && !b.jargon && b.tokensK >= 18).map(b => b.tokensK));
       const subH = hourCost(S, 'subagent');
       const after = S.contextK - noise + tokenCost(S, 'subagent');
       const checked = subH + cost + mismatch;
@@ -4244,7 +4526,7 @@ export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
         S.mission.symptomHintsUsed = (Number(S.mission.symptomHintsUsed) || 0) + 1;
       }
     }
-    const l1Key = actionId === 'clear' && S.mission.implementDirtyInWindow ? 'dirtyCue' : (actionId === 'grill-me' && S.mission && S.mission.offRepo)
+    const l1Key = S.project && actionId === 'diagnose' ? 'raceWarning' : isAnalytics(S) && actionId === 'wizard' ? 'wizardPrivate' : actionId === 'clear' && S.mission.implementDirtyInWindow ? 'dirtyCue' : (actionId === 'grill-me' && S.mission && S.mission.offRepo)
       ? 'hint_l1_grill-me_off_repo'
       : (actionId === 'grill-me' && S.mission && !S.mission.offRepo)
         ? 'hint_l1_grill-me_tight'
@@ -4259,7 +4541,7 @@ export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
                 : (actionId && actionId.startsWith('wayfinder_pick_'))
                   ? 'hint_l1_wayfinder_pick'
                   : `hint_l1_${actionId}`;
-    const l1Entry = getLocaleEntry(loc, l1Key);
+    const l1Entry = getLocaleEntry(loc, isReceipt(S) ? (S.mission.ticketsDone ? 'amountSymptom' : 'archiveSymptom') : getModePolicy(S).projectHistory && actionId === 'subagent' ? 'projectQuestion' : l1Key);
     const text = typeof l1Entry === 'string' ? l1Entry : i18nT(loc, 'hint_l1_default');
     return {
       level: 1,
@@ -4298,7 +4580,7 @@ export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
     }
   }
 
-  const hintKey = actionId === 'clear' && S.mission.implementDirtyInWindow ? 'dirtyDirect' : (actionId === 'grill-me' && S.mission && S.mission.offRepo)
+  const hintKey = S.project && actionId === 'implement-spec' ? 'graphRun' : S.project && actionId === 'diagnose' ? 'raceHint' : S.mission.billing ? (S.mission.wayfound ? 'billHint' : 'billCodex') : isAnalytics(S) && actionId === 'wizard' ? 'wizardHint' : isCart(S) && actionId === 'handoff' ? 'kitWhen' : actionId === 'clear' && S.mission.implementDirtyInWindow ? (manualBuild(S)?'manualClearHint':'dirtyDirect') : (actionId === 'grill-me' && S.mission && S.mission.offRepo)
     ? 'hint_grill-me_off_repo'
     : (actionId === 'grill-me' && S.mission && !S.mission.offRepo)
       ? 'hint_grill-me_tight'
@@ -4315,11 +4597,14 @@ export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
               : (actionId && actionId.startsWith('wayfinder_pick_'))
                 ? 'hint_wayfinder_pick'
                 : `hint_${actionId}`;
-  const reasonEntry = getLocaleEntry(loc, hintKey);
+  const releaseHint=S.mission.release && releaseLesson(actionId,'when');
+  const reasonEntry = getLocaleEntry(loc, releaseHint || (getModePolicy(S).projectHistory && actionId === 'subagent'
+    ? (canNightSubagentPrecheck(S) ? 'projectContracts' : 'projectWhen') : hintKey));
   const text = typeof reasonEntry === 'string' ? reasonEntry : i18nT(loc, 'hint_default');
   return {
     level: 2,
     actionId,
+    ...(actionId && getModePolicy(S).projectHistory && { forecast: campaignForecast(S,actionId) }),
     canRevealDirect: false,
     checkShiftBlocked: false,
     blocked: false,
@@ -4443,12 +4728,12 @@ export function evaluateTags(S, actionId) {
     return out;
   }
   if (actionId === 'prototype') {
-    const okProto = m.uiFog && !m.prototyped && m.handoffReady;
+    const okProto = m.uiFog && !m.prototyped && (m.handoffReady || isCart(S));
     out.push(okProto ? 'K5:follow' : 'K5:violate');
     return out;
   }
   if (actionId === 'to-spec') {
-    const ready = m.multiTicket && !m.specDone && m.triaged && m.bugFixed
+    const ready = (m.multiTicket || m.billing) && !m.specDone && m.triaged && m.bugFixed
       && m.researched && m.questionnaireDone && m.wayfound && m.grilled
       && (!m.uiFog || m.prototypeReturned);
     out.push(ready ? 'K6:follow' : 'K6:violate');
@@ -4459,7 +4744,7 @@ export function evaluateTags(S, actionId) {
     return out;
   }
   if (actionId === 'implement' || actionId === 'implement-spec') {
-    if (hasBlockingOpenWork(S)) {
+    if (hasBlockingOpenWork(S) && !(S.project && actionId === 'implement' && m.preloadedOwnTicket && m.ticketsRemaining > 1)) {
       out.push('K7:violate');
       return out;
     }
@@ -4467,7 +4752,7 @@ export function evaluateTags(S, actionId) {
       out.push('K7:violate');
       return out;
     }
-    if (actionId === 'implement' && m.multiTicket && m.implementDirtyInWindow) {
+    if (actionId === 'implement' && m.multiTicket && m.implementDirtyInWindow && !manualBuild(S)) {
       out.push('K7:violate');
       return out;
     }
@@ -4518,7 +4803,7 @@ function applyWeeklyTrailToStage(S, nextMission) {
   }
 
   if (trail.unresolvedDebt > 0 && !S.shelf.archDebtCleared) {
-    const isV2 = getModePolicy(S).id === 'ship_week_v2';
+    const isV2 = getModePolicy(S).focusedTable;
     const halved = !isV2 && hasChip(S, 'deep_modules');
     const debtCount = (nextMission.mudDebt && !nextMission.archRefactored ? 1 : 0) + Number(trail.unresolvedDebt || 0);
     const baseTax = isV2 ? 8 : (debtCount >= 2 ? 10 : 6);
@@ -4718,6 +5003,7 @@ function buildCampaignRetroReason(S, loc) {
   const m = S && S.mission;
   if (!m || !m.retroWindow || !isCampaignRetroMode(S)) return '';
   const n = Number(m.num || (S.stage + 1) || 1);
+  if (S.project && m.scenarioId === 'wh-flaky-bug' && m.bugFixed) return i18nT(loc,'raceWhy');
   const { primary } = classifyCampaignRetroTrigger(S);
   let reasonKey = primary ? primary.reasonKey : 'retro_reason_default';
   if (reasonKey === 'retro_reason_stage3_anchor' && Array.isArray(S.shelf && S.shelf.retroChips) && S.shelf.retroChips.length >= 1) {
@@ -4739,9 +5025,13 @@ function enterMissionStage(S, nextMission, tookRetro) {
     );
     S.lastStageDebrief = {
       stageNum: Number(prevMission.num || S.stage || 1),
+      couponVerified: prevMission.glossaryChoiceId === 'cart_coupon_replace' && prevMission.glossaryProofResult === 'clean',
       hoursLeft: Math.max(0, S.hoursLeft),
       hoursLimit: S.hoursLimit,
-      result: prevMission.offRepo ? msg('stageResultPlan')
+      result: prevMission.packet ? msg('churnResult')
+        : prevMission.billing ? msg('billResult')
+        : prevMission.auth ? msg(prevMission.archRefactored ? 'authResultShared' : 'authResultLocal')
+        : prevMission.offRepo ? msg('stageResultPlan')
         : prevMission.bugOnly ? msg('stageResultBug')
           : msg(prevMission.publishPr ? 'stageResultPr' : 'stageResultBranch', {
             count: { unit: 'ticket', n: prevMission.ticketsTotal },
@@ -4798,6 +5088,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
   }
 
   S.stack = clone(nextMission.startStack || []);
+  if (getModePolicy(S).projectHistory) { enterProject(S); enterThursday(S); enterRelease(S); }
   nextMission.debtAuditCleanEntry = Boolean(
     nextMission.runNodeType === 'debt_audit' && ((S.trail && S.trail.unresolvedDebt) || 0) === 0,
   );
@@ -5239,10 +5530,13 @@ export function status(S) {
   }
   if (S.stagesCleared >= S.totalStages) return 'won';
   if (getModePolicy(S).hasRepoHealth && S.repoHealth <= 0) return 'lost';
+  if (S.mission?.release && S.mission.pendingReviewChoice) return 'playing';
   if (S.mission && S.mission.pendingReviewChoice && !getModePolicy(S).allowReviewPush) {
     const fixHours = S.mission.pendingReviewChoice.fixHours ?? 1;
     if (S.hoursLeft < fixHours) return 'lost';
   }
+  if (S.mission.release?.candidate || S.mission.release?.savedDemo) return 'playing';
+  if (isPitch(S) && S.mission.pitch) return 'playing';
   if (S.hoursLeft <= 0 && !(S.mission && (S.mission.retroWindow || S.mission.pendingReviewChoice || S.mission.pendingGlossaryChoice || S.mission.pendingWayfinderChoice))) return 'lost';
   return 'playing';
 }
@@ -5307,6 +5601,7 @@ function checkLossCause(S, fallback = 'repoHealth') {
   else if (
     S.hoursLeft <= 0
     && !S.mission.retroWindow
+    && !S.mission.release?.candidate && !S.mission.release?.savedDemo
     && !S.mission.pendingReviewChoice
     && !S.mission.pendingGlossaryChoice
     && !S.mission.pendingWayfinderChoice
@@ -5326,7 +5621,7 @@ function maybeTriggerMidStageEvent(S, lastActionId) {
   if (!S.ok) return;
   if (['clear', 'compact', 'handoff', 'subagent', 'wait', 'wait-what', 'wizard', 'setup'].includes(lastActionId)) return;
 
-  const known = knownSkills(m.num || 1);
+  const known = knownSkills(m.num || 1, S);
   const inRun = Boolean(S.run && S.run.active);
   const dailyMod = S.daily && S.daily.active && S.daily.modifier ? S.daily.modifier.id : null;
   const smartMax = getEffectiveSmartMax(S);
@@ -5452,6 +5747,20 @@ function maybeCompleteOffRepo(S, actionId, {
 
 // --- Stage Completion (Synergies, Honest /pr, Dilemma 3, Free Run / Campaign) ---
 
+// Resolve the line before advancing, while the finished task and its decisions are still available.
+function campaignCloseBark(S) {
+  switch (S.mission.scenarioId) {
+    case 'pay-checkout-setup': return barkDesc('bot', 'smart', 'bark_checkout_done');
+    case 'wh-storm-triage': return barkDesc('denis', 'respect', 'bark_webhooks_done');
+    case 'wh-flaky-bug': return barkDesc('bot', 'smart', 'bark_webhook_fixed');
+    case 'cart-oneclick-ui': return barkDesc('lena', 'happy', 'bark_coupon_done');
+    case 'db-zero-downtime-map': return barkDesc('lena', 'happy', 'bark_migration_done');
+    case 'ana-oauth-wall': return barkDesc('lena', 'happy', 'bark_churn_done');
+    case 'pay-nightshift-pack': return barkDesc('bot', 'smart', 'bark_receipts_done');
+    default: return null;
+  }
+}
+
 function completeMissionRelease(S, actionId, {
   subagents = 1,
   baseScore = 44,
@@ -5503,6 +5812,8 @@ function completeMissionRelease(S, actionId, {
       debtOutcome = m.archSurveyed ? 'unplanned' : 'skipped';
     }
   }
+  if (m.auth) verifyGuest(S);
+  if (isAnalytics(S)) verifyReport(S);
   const hasHp = getModePolicy(S).hasRepoHealth;
   let stageCloseFatalCause = hasHp && (debtOutcome === 'unplanned' || debtOutcome === 'skipped') && S.repoHealth <= 0 ? 'debt' : null;
 
@@ -5605,6 +5916,14 @@ function completeMissionRelease(S, actionId, {
   // Track cumulative spare hours for deterministic two-resource RL verification & summary
   S.trail.spareHoursTotal = (S.trail.spareHoursTotal || 0) + Math.max(0, S.hoursLeft);
 
+  if (m.release) {
+    recordOutcome(S,actionId,true,'releaseBuilt',msg('relVersion'),{
+      consequence:msg('relBuilt'),speaker:'bot',emotion:'smart',bark:msg('relVersion'),
+      cascade:['tdd','code-review','pr'],subagents,
+    });
+    return;
+  }
+
   // Zero passive auto-heal; honest stage-result scoring (+100 base + 15*hoursLeft + 40 clean) in roguelite_v1 only
   const cleanStage = (m.stageMistakes || 0) === 0
     && !m.stageReviewBounced
@@ -5705,9 +6024,7 @@ function completeMissionRelease(S, actionId, {
     }
     recordOutcome(S, actionId, true, transNotice, transStamp, {
       consequence: transConseq,
-      speaker: offRepoFinish ? 'matt' : 'lena',
-      emotion: offRepoFinish ? 'approve' : 'happy',
-      bark: msg(offRepoFinish ? 'bark_grill_me_off_repo' : 'bark_close_fallback_0'),
+      bark: offRepoFinish ? barkDesc('matt', 'approve', 'bark_grill_me_off_repo') : campaignCloseBark(S),
       cascade,
       subagents,
       riskyBuild,
@@ -5810,7 +6127,7 @@ function completeMissionRelease(S, actionId, {
     if ((S.trail.denisHacksUsed || 0) >= 1 && m.denisHackUsedThisStage) {
       return barkDesc('matt', 'skeptic', 'bark_close_duct_tape');
     }
-    if ((S.trail.tornadoHits || 0) === 0 && S.repoHealth >= 85 && m.num >= 7) {
+    if ((S.trail.tornadoHits || 0) === 0 && S.repoHealth >= 85 && m.num >= 7 && !(S.project && (m.stageMistakes || m.stageReviewBounced))) {
       return barkDesc('lena', 'happy', 'bark_close_no_fire');
     }
     if ((S.trail.reviewBounces || 0) > 0 && fixedReview) {
@@ -5818,6 +6135,10 @@ function completeMissionRelease(S, actionId, {
     }
     if (m.num === 6) {
       return barkDesc('denis', 'respect', 'bark_close_stage6_denis');
+    }
+    if (isCampaignRetroMode(S)) {
+      const line = campaignCloseBark(S);
+      if (line) return line;
     }
     const fallback = [
       barkDesc('lena', 'happy', 'bark_close_fallback_0'),
@@ -6709,6 +7030,7 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
 
   const idx = clamp(startStageIndex, 0, queue.length - 1);
   const practiceMode = Boolean(options.practiceMode || idx > 0);
+  if (!practiceMode && options.campaignVersion !== 2) queue.forEach(prepareSources);
   const current = queue[idx];
   // Ship Week v2 (campaign / practice) disables Lena Caprices
   current.caprice = null;
@@ -6727,6 +7049,7 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
 
   const S = {
     mode: practiceMode ? 'practice' : 'campaign',
+    campaignVersion: practiceMode || options.campaignVersion === 2 ? 2 : 3,
     seed,
     tier,
     stage: idx,
@@ -6870,6 +7193,7 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
     },
   };
 
+  if (getModePolicy(S).projectHistory) { enterProject(S); enterThursday(S); enterRelease(S); }
   syncMirrors(S);
   syncHandSlots(S);
   return S;
@@ -7355,10 +7679,11 @@ export function buildReleasePassData(stateOrView, locale = DEFAULT_LOCALE, opts 
     });
   } else {
     const ep = view.campaign && view.campaign.epilogue;
-    stampValue = '10/10';
-    stampLabel = i18nT(loc, 'pass_stamp_shipped');
+    const finale=view.campaign?.ending;
+    stampValue = finale?.outcome==='lost'?'9/10':'10/10';
+    stampLabel = i18nT(loc, finale?.stampKey || 'pass_stamp_shipped');
     stampHighlight = true;
-    title = (ep && ep.title) || i18nT(loc, 'pass_campaign_fallback_title');
+    title = finale?i18nT(loc,finale.titleKey):(ep && ep.title) || i18nT(loc, 'pass_campaign_fallback_title');
     const peak = Math.round(
       (view.campaign && view.campaign.peakContextK)
       ?? (stateOrView && stateOrView.peakTokens)
@@ -8059,8 +8384,16 @@ const SHIELD_REASON_KEY_BY_NOTICE = {
   useImplementForSingle: 'shield_reason_use_implement_single',
 };
 
+function checkoutSpecPrerequisite(S, id, notice) {
+  const m = S.mission;
+  if (id !== 'to-spec' || !m.tutorial || m.scenarioId !== 'pay-checkout-setup') return null;
+  if (notice === 'needSetup') return m.grilled ? 'specPrepTracker' : 'specPrepBoth';
+  return notice === 'misalignment' ? 'specPrepRules' : null;
+}
+
 function buildTutorialShieldConsequence(noticeType, actionId, stateBefore = null) {
   let reasonKey = SHIELD_REASON_KEY_BY_NOTICE[noticeType] || 'shield_reason_generic';
+  if (stateBefore) reasonKey = checkoutSpecPrerequisite(stateBefore, actionId, noticeType) || reasonKey;
   if (noticeType === 'tacticalTornado' && stateBefore && !isReadyForClear(stateBefore)) {
     reasonKey = 'shield_reason_tactical_tornado_day';
   }
@@ -8075,6 +8408,18 @@ function buildTutorialShieldConsequence(noticeType, actionId, stateBefore = null
 
 function applyWithTeaching(S, act) {
   const rawActId = typeof act === 'string' ? act : (act && act.id);
+  if (S.mission.release && rawActId==='begin-demo') {
+    demoMove(S,act.target || releaseTargets(S,rawActId)[0].target);
+    Object.assign(S,{ok:true,rolledBack:false,lastNotice:'meeting',lastAction:rawActId,
+      lastStamp:msg('act_begin-demo_ru'),lastConsequence:msg('relSaved'),lastBark:null,lastCascade:[]});
+    const release=S.mission.release;
+    if (release.decision?.outcome) {
+      advanceStage(S,false);
+      S.lastStamp=msg(release.decision.outcome==='stopped'?'demoStampHold':
+        release.launched==='expand'?'demoStampExpand':'demoStampPilot');
+    } else if (!release.candidate) syncHandSlots(S);
+    return;
+  }
   if (isSingleTicketFanoutBlockedV2(S, rawActId)) return;
   const m = S.mission;
   const inRetro = Boolean(m && m.retroWindow);
@@ -8088,6 +8433,10 @@ function applyWithTeaching(S, act) {
         : (m.title || '')))
     : '';
   const beforeHours = Number(S.hoursLeft || 0);
+  if (S.project && rawActId==='subagent' && !act.target) {
+    act = {...act,target:assignmentOptions(S)[0]?.target};
+  }
+  const forecast = getModePolicy(S).projectHistory ? campaignForecast(S, rawActId, act.target) : null;
   const legal = legalActionIds(S);
   const rec = recommendAction(S, legal);
   const shieldedNotices = Array.isArray(m && m.tutorialShieldedNotices)
@@ -8101,11 +8450,18 @@ function applyWithTeaching(S, act) {
   if (!S.synergyState) S.synergyState = { usesThisStage: {}, triggeredThisStep: [] };
   S.synergyState.triggeredThisStep = [];
 
+  const previousRequest=m.release?.pending;
+  const previousReview=m.pendingReviewChoice;
   const previousSaving = S.trail?.lastSaving;
   applyAction(S, act);
   const saving = S.trail?.lastSaving;
   if (saving && saving !== previousSaving && saving.origin && !['double_review', 'smart_compact'].includes(saving.chipId)) {
     S.lastConsequence = msg('savingDetail', { ...saving, result: S.lastConsequence || '' });
+  }
+
+  if (S.project && saving && saving !== previousSaving && saving.origin === 3
+      && S.project.materials.some(x=>x.action==='retro' && x.choice===saving.chipId)) {
+    S.lastConsequence = msg(saving.chipId === 'double_review' ? 'retroReviewSaved' : 'retroCiSaved',saving);
   }
 
   const noticeType = S.lastNotice || act.id || 'unknown';
@@ -8131,6 +8487,13 @@ function applyWithTeaching(S, act) {
     S.rolledBack = false;
     S.repeatMiss = Boolean(before && !S.ok && alreadyShielded);
   }
+  if (m === S.mission && isAnalytics(S) && act.id !== 'questionnaire') {
+    deliverAnswer(S,beforeHours-S.hoursLeft);
+  }
+  if (m===S.mission && m.release) receiveReleaseAnswers(S,previousRequest,beforeHours-S.hoursLeft);
+  if (m.release && S.ok) recordRelease(S,act);
+  if (forecast && S.project && !m.billing && !recordAudit(S,m,act.id)) recordProjectMove(S, m, act.id, act.target, previousReview);
+  if (isReceipt(S) && S.ok && m.receipt && ['grill','grill-me','to-spec'].includes(act.id)) S.lastConsequence = msg(m.receipt.key);
   if (status(S) === 'playing') {
     syncHandSlots(S);
   }
@@ -8177,6 +8540,11 @@ function applyWithTeaching(S, act) {
   const consistent = !immediate || immediate === rec || (immediate === 'wayfinder' && rec?.startsWith('wayfinder_pick_'));
   const logEntry = {
     action: act.id,
+    ...(act.target && {target:act.target}),
+    ...(forecast ? {
+      forecast,
+      spentHours: S.rolledBack ? 0 : m === S.mission ? beforeHours - S.hoursLeft : forecast.hours,
+    } : {}),
     ok: Boolean(S.ok),
     notice: S.lastNotice,
     rec: S.ok || !consistent || rec === act.id ? '' : (rec || ''),
@@ -8256,7 +8624,12 @@ function applyRetroAction(S, act) {
   }
 
   const installRetroChip = (chipObj) => {
-    if (!chipObj || S.shelf.retroChips.includes(chipObj.id)) return null;
+    if (!chipObj) return null;
+    if (S.shelf.retroChips.includes(chipObj.id)) {
+      // Tuesday can extend a guardrail earned on Monday without stacking its bonus.
+      if (S.project && m.num === 3) S.shelf.retroChipMeta[chipObj.id] = {stageNum:3,isRunDay:false};
+      return null;
+    }
     if (!Array.isArray(S.shelf.collectedRetroChips)) {
       S.shelf.collectedRetroChips = (S.shelf.retroChips || []).slice();
     }
@@ -8303,7 +8676,7 @@ function applyRetroAction(S, act) {
       if (isCampaignChip) {
         conseqDesc = msg('notice_retro_campaign_installed', {
           file: { raw: CAMPAIGN_RETRO_FILE_BY_ID[chipObj.id] },
-          effect: { key: getCampaignGuardrailToastKey(chipObj.id, stageNum) },
+          effect: { key: S.project && chipObj.id==='spec_fanout' && stageNum>=9 ? 'contractGuard' : getCampaignGuardrailToastKey(chipObj.id, stageNum) },
         });
       } else {
         const candDesc = replaced
@@ -8340,6 +8713,7 @@ function applyRetroAction(S, act) {
     const choices = m.retroChoices && m.retroChoices.length ? m.retroChoices : pickRetroChoices(S);
     const pickIdx = Math.floor(deterministicFloat(S.seed, S.stage, S.turn, 77) * Math.max(1, choices.length));
     const chosenId = choices[pickIdx] || choices[0];
+    if (S.project && m.num===3) m.logGuardrail=chosenId;
     const chipObj = RETRO_UPGRADES.find((u) => u.id === chosenId);
     const replaced = installRetroChip(chipObj);
     const isCampaignChip = Boolean(campaignRetro && chipObj && CAMPAIGN_RETRO_FILE_BY_ID[chipObj.id]);
@@ -8354,7 +8728,7 @@ function applyRetroAction(S, act) {
         ? (isCampaignChip
           ? msg('notice_retro_log_campaign_installed', {
             file: { raw: CAMPAIGN_RETRO_FILE_BY_ID[chipObj.id] },
-            effect: { key: getCampaignGuardrailToastKey(chipObj.id, stageNum) },
+            effect: { key: S.project && chipObj.id==='spec_fanout' && stageNum>=9 ? 'contractGuard' : getCampaignGuardrailToastKey(chipObj.id, stageNum) },
           })
           : (replaced
             ? msg('notice_retro_log_replaced', { name: { chipId: chipObj.id }, replaced: { chipId: replaced.id } })
@@ -8495,13 +8869,20 @@ function applyAction(S, act) {
   }
 
   const m = S.mission;
-  const cost = tokenCost(S, id);
+  let cost = tokenCost(S, id);
   const hCost = hourCost(S, id);
 
   // --- Mid-Stage Two-Vector /code-review Tactical Choice (`review_fix` / `review_push`) ---
   if (m.pendingReviewChoice) {
     const choice = m.pendingReviewChoice;
 
+    if (m.release && ['limit-demo','record-blocker'].includes(id)) {
+      limitRelease(S,id);
+      recordOutcome(S,id,true,'releaseBlocked',msg('relFailed'),{
+        consequence:msg('relBlock_integration'),speaker:'bot',emotion:'smart',bark:msg('relFailed'),
+      });
+      return;
+    }
     if (id === 'review_fix') {
       const fixHours = choice.fixHours ?? 1;
       if (S.hoursLeft < fixHours) return;
@@ -8519,6 +8900,8 @@ function applyAction(S, act) {
         reviewClean: true,
         fixedReview: true,
         overrideStamp: msg('stamp_review_fixed'),
+        overrideConsequence: S.project && m.scenarioId==='pay-checkout-setup' && choice.sourceMeta.multiTicketTicketOnly
+          ? msg(checkoutRetest(choice)) : null,
       });
       checkLossCause(S);
       return;
@@ -8559,9 +8942,17 @@ function applyAction(S, act) {
   if (m.pendingGlossaryChoice) {
     if (id === 'glossary_precise' || id === 'glossary_vague') {
       const precise = id === 'glossary_precise';
+      if (isCart(S) && m.pendingGlossaryChoice.id === 'coupon-clarification') {
+        m.pendingGlossaryChoice = null;
+        const key = writeCouponSpec(S,precise ? 'evidence' : 'rule');
+        recordOutcome(S,id,true,'specDone',msg('stamp_spec_done'),{consequence:msg(key),speaker:'lena',emotion:'happy',bark:msg('couponLenaRule')});
+        checkLossCause(S);
+        return;
+      }
+      if (isCart(S)) couponRule(S,precise);
       S.shelf.glossaryWording = precise ? 'precise' : 'vague';
-      m.glossaryWordingAwaitingClear = true;
-      m.glossaryWordingReadyForProof = false;
+      m.glossaryWordingAwaitingClear = !isCart(S);
+      m.glossaryWordingReadyForProof = isCart(S);
       m.glossaryProofResult = null;
       m.pendingGlossaryChoice = null;
       recordOutcome(S, id, true, 'glossaryWordingChosen', msg(precise ? 'stamp_glossary_precise' : 'stamp_glossary_vague'), {
@@ -8792,6 +9183,19 @@ function applyAction(S, act) {
   // Spend stage hours
   S.hoursLeft -= hCost;
 
+  if (isAnalytics(S) && id === 'await-reply') {
+    recordOutcome(S,id,true,'reply',msg('surveyIrina'),{
+      consequence:msg('surveyDelivered'),speaker:'bot',emotion:'focus',bark:msg('surveyReceived'),
+    });
+    checkLossCause(S);
+    return;
+  }
+  if (isPitch(S) && id === 'deliver-plan' && m.pitch) {
+    sharePitch(S);
+    maybeCompleteOffRepo(S,id);
+    return;
+  }
+
   if (id === 'wait') {
     recordOutcome(S, id, true, 'wait', msg('stamp_wait'), {
       consequence: msg('notice_wait', { hours: { unit: 'hour', n: S.hoursLeft } }),
@@ -8806,6 +9210,14 @@ function applyAction(S, act) {
   // --- Phase Boundary Controls ---
 
   if (id === 'clear') {
+    if (isPitch(S)) {
+      m.pitch = null;
+      m.grilled = false;
+      m.grillSource = null;
+      m.pitchCleared = true;
+      m.pitchExplained = false;
+    }
+    if (isCart(S) && m.cart && !m.specDone && m.prototypeReturned) m.cart.examples = {};
     const hadHeavyNoise = (S.stack || []).some((b) => b.noise && !b.jargon && b.tokensK >= 18);
     const prevK = S.contextK;
     const wasReady = isReadyForClear(S);
@@ -8844,7 +9256,15 @@ function applyAction(S, act) {
       ? msg('synergy_quick_clear_bark')
       : null;
 
-    if (wasWayfinder) {
+    if (m.release && prevK) {
+      recordOutcome(S,id,true,'clearReady',msg('stamp_clear_wayfinder'),{
+        consequence:msg('relLinks'),speaker:'bot',emotion:'smart',bark:msg('relSaved'),
+      });
+    } else if (m.billing?.map) {
+      recordOutcome(S,id,true,'clearWayfinder',msg('stamp_clear_wayfinder'),{
+        consequence:msg('billRestore'),speaker:'bot',emotion:'smart',bark:msg('bill_open'),
+      });
+    } else if (wasWayfinder) {
       const wf = S.shelf.wayfinderMap;
       const rem = wf ? Math.max(0, wf.total - wf.resolved) : 1;
       recordOutcome(S, id, true, 'clearWayfinder', msg('stamp_clear_wayfinder'), {
@@ -8868,6 +9288,10 @@ function applyAction(S, act) {
         emotion: 'strained',
         bark: msg('bark_clear_wiped_grill_me'),
       });
+    } else if (wasReady && isAnalytics(S) && m.questionnaireDone && m.wizardDone && !m.definition) {
+      recordOutcome(S,id,true,'clearClean',msg('stamp_clear_clean'),{
+        consequence:msg('surveyRestore'),speaker:'bot',emotion:'smart',bark:msg('surveyReceived'),
+      });
     } else if (wasReady) {
       const clearBarkKeys = m.act >= 2
         ? ['bark_clear_clean_act2_0', 'bark_clear_clean_act2_1', 'bark_clear_clean_act2_2', 'bark_clear_clean_act2_3']
@@ -8884,16 +9308,16 @@ function applyAction(S, act) {
       m.grillSource = null;
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 12), 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'clearTooEarly', msg('stamp_clear_too_early'), {
-        consequence: msg('notice_clear_too_early'),
+        consequence: msg(S.project && m.scenarioId === 'pay-checkout-setup' ? 'payLost' : 'notice_clear_too_early'),
         speaker: 'bot',
         emotion: 'strained',
         bark: msg('bark_clear_too_early'),
       });
     } else if (prevK >= 50) {
-      const subagentFits = hadHeavyNoise && knownSkills(m.num || 1).has('subagent');
+      const subagentFits = !getModePolicy(S).projectHistory && hadHeavyNoise && knownSkills(m.num || 1, S).has('subagent');
       const minK = getCompactMinK(S);
       const noCompactMod = Boolean(S.daily && S.daily.active && S.daily.modifier && S.daily.modifier.id === 'no_compact');
-      const compactFits = !subagentFits && !noCompactMod && hasOpenWork(S) && prevK >= minK && knownSkills(m.num || 1).has('compact');
+      const compactFits = !subagentFits && !noCompactMod && hasOpenWork(S) && prevK >= minK && knownSkills(m.num || 1, S).has('compact');
       const hasRepoHealth = getModePolicy(S).hasRepoHealth;
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 8), 0, S.maxRepoHealth);
       recordOutcome(S, id, false, compactFits ? 'clearLostThreadCompact' : 'clearLostThread', msg('stamp_clear_lost_thread'), {
@@ -8936,7 +9360,7 @@ function applyAction(S, act) {
     S.stack = [{
       id: `blk-compact-${S.stage + 1}-${S.turn + 1}`,
       kind: 'compact',
-      msgKey: 'stack_compact_summary',
+      msgKey: authSession(S,'compact') || 'stack_compact_summary',
       tokensK: nextK,
       noise: true,
       jargon: hadJargon,
@@ -8978,6 +9402,24 @@ function applyAction(S, act) {
   }
 
   if (id === 'handoff') {
+    if (isAnalytics(S)) {
+      transferReport(S);
+      recordOutcome(S,id,true,'handoffExternalDone',msg('churnDenis'),{
+        consequence:msg('churnReply'),speaker:'denis',emotion:'respect',bark:msg('churnGot'),
+      });
+      checkLossCause(S);
+      return;
+    }
+    const packet = cartPacket(S,act.target);
+    if (packet) {
+      const item = transferCart(S,packet);
+      const back = S.lastHandoffDir === 'back';
+      recordOutcome(S,id,true,back ? 'handoffBack' : 'handoffReady',msg('kitDelivered'),{
+        consequence:msg(item.detailKey),speaker:'bot',emotion:'focus',bark:msg('kitSession'),
+      });
+      checkLossCause(S);
+      return;
+    }
     const cap = getHandoffCapK(S);
     if (isReadyForHandoffOut(m)) {
       m.handoffReady = true;
@@ -9051,8 +9493,31 @@ function applyAction(S, act) {
     return;
   }
 
+  if (id === 'subagent' && getModePolicy(S).projectHistory) {
+    const job = assignmentOptions(S).find(x => x.target === act.target) || assignmentOptions(S)[0];
+    if (S.contextK + cost > ZONE_THRESHOLDS.RISK_MAX) {
+      triggerTacticalTornado(S,id,cost);
+      checkLossCause(S);
+      return;
+    }
+    if (!job.sourceId) {
+      m.nightSubagentChecked = true;
+      m.reviewedGraphVersion = m.graphVersion || 1;
+      if (m.graph) m.contractCheck = job.target;
+    }
+    if (cost) {
+      pushStackBlock(S,{kind:'subagent', tokensK:cost, msgKey:job.resultKey});
+      Object.assign(S.stack.at(-1), {sourceId:job.sourceId, sourceVersion:job.sourceVersion, target:job.target});
+    }
+    recordOutcome(S,id,true,job.sourceId ? 'subagentDone' : 'subagentNightCheck',msg('projectHelper'), {
+      consequence:msg(job.resultKey), speaker:'bot', emotion:'smart', bark:msg('projectReportReady'), cascade:['subagent'],
+    });
+    checkLossCause(S);
+    return;
+  }
+
   if (id === 'subagent') {
-    const isV2 = getModePolicy(S).id === 'ship_week_v2';
+    const isV2 = getModePolicy(S).focusedTable;
     const noisyBlocks = S.stack.filter((b) => b.noise && !b.jargon);
     const heaviestNoise = noisyBlocks.reduce((best, b) => (!best || b.tokensK > best.tokensK ? b : best), null);
     const removedK = heaviestNoise ? heaviestNoise.tokensK : 0;
@@ -9168,10 +9633,10 @@ function applyAction(S, act) {
       pushStackBlock(S, { kind: 'task', msgKey: 'stack_wait_what_recap', tokensK: cost, noise: false });
       if (!maybeCompleteOffRepo(S, id)) {
         recordOutcome(S, id, true, 'waitWhatDone', msg('stamp_wait_what_done', { cost }), {
-          consequence: msg('notice_wait_what_done', { cost }),
+          consequence: isPitch(S) ? msg('pitchPlain') : msg('notice_wait_what_done', { cost }),
           speaker: 'bot',
           emotion: 'smart',
-          bark: msg('bark_wait_what_done'),
+          bark: msg(isPitch(S) && explainPitch(S) ? 'pitchJoke' : 'bark_wait_what_done'),
         });
       }
     } else {
@@ -9200,9 +9665,11 @@ function applyAction(S, act) {
     pushStackBlock(S, { kind: 'task', msgKey: 'stack_setup_docs', tokensK: cost, noise: false });
     if (!S.shelf.docsAgents) {
       S.shelf.docsAgents = true;
+      let setupResult = 'notice_setup_done';
+      if (m.num === 1 && m.needsGrill && !m.grilled) setupResult = 'notice_setup_needs_interview';
+      if (m.tutorial && m.scenarioId === 'pay-checkout-setup' && m.grilled) setupResult = 'checkoutReady';
       recordOutcome(S, id, true, 'setupDone', msg('stamp_setup_done'), {
-        consequence: msg(m.num === 1 && m.needsGrill && !m.grilled
-          ? 'notice_setup_needs_interview' : 'notice_setup_done'),
+        consequence: msg(setupResult),
         speaker: 'matt',
         emotion: 'approve',
         bark: msg('bark_setup_done'),
@@ -9225,7 +9692,7 @@ function applyAction(S, act) {
     pushStackBlock(S, { kind: 'noise', msgKey: 'stack_err_no_docs', tokensK: cost, noise: true });
     S.repoHealth = clamp(S.repoHealth - damageAmount(S, 14), 0, S.maxRepoHealth);
     recordOutcome(S, id, false, 'needSetup', msg('stamp_need_setup'), {
-      consequence: msg('notice_need_setup', { cmd: SKILLS[id].shortCmd }),
+      consequence: msg(checkoutSpecPrerequisite(S, id, 'needSetup') || 'notice_need_setup', { cmd: SKILLS[id].shortCmd }),
       speaker: 'matt',
       emotion: 'skeptic',
       bark: msg('bark_need_setup'),
@@ -9247,8 +9714,13 @@ function applyAction(S, act) {
     return;
   }
 
-  // Jargon blocks comprehension until /wait-what
-  if (m.jargonFog && !m.jargonCleared) {
+  if (isPitch(S) && id === 'grill-me') {
+    m.jargonCleared = true;
+    const choices=act.targets ?? workshopTargets(S,id);
+    m.pitch=pitchDraft(choices.find(choice=>choice.target===act.target) || choices[0]);
+  }
+  // The provider documents and responsible people can be consulted independently.
+  if (!m.release && m.jargonFog && !m.jargonCleared) {
     if ((id === 'implement' || id === 'implement-spec') && tryCampaignTddSeamsIntercept(S, id, hCost, 'build')) {
       return;
     }
@@ -9264,13 +9736,38 @@ function applyAction(S, act) {
     return;
   }
 
+  if (getModePolicy(S).projectHistory) {
+    for (const input of requiredInputs(S,id)) {
+      pushStackBlock(S,{kind:'source', ...input});
+      Object.assign(S.stack.at(-1),input);
+      cost -= input.tokensK;
+    }
+  }
+
+  if (m.release) {
+    const result=releaseMove(S,id,act.target);
+    if (result) {
+      if (cost) {
+        pushStackBlock(S,{kind:'task',msgKey:result.key,tokensK:cost,noise:false});
+        S.stack.at(-1).materialId=result.materialId;
+      }
+      recordOutcome(S,id,true,id,msg('relReady'),{
+        consequence:msg(({relConfirm:'relTwo',relFacts:'relDocuments',relScope_demo:'relIsolated'})[result.key] || result.key),speaker:'bot',emotion:'smart',bark:msg('relSaved'),
+      });
+      checkLossCause(S);
+      return;
+    }
+  }
+
   // --- /triage (including Denis decoy trap on own /to-tickets!) ---
   if (id === 'triage') {
     if (m.backlogChaos && !m.triaged) {
       m.triaged = true;
-      pushStackBlock(S, { kind: 'task', msgKey: 'stack_triage_done', tokensK: cost, noise: false });
+      if (S.project && m.num === 2) S.shelf.ticketsTotal = m.ticketsTotal;
+      const inbox = S.project && m.scenarioId === 'wh-storm-triage';
+      pushStackBlock(S, { kind: inbox ? 'summary-triage' : 'task', msgKey: inbox ? 'inboxResult' : 'stack_triage_done', tokensK: cost, noise: false });
       recordOutcome(S, id, true, 'triageDone', msg('stamp_triage_done'), {
-        consequence: msg('notice_triage_done'),
+        consequence: msg(inbox ? 'inboxResult' : 'notice_triage_done'),
         speaker: 'matt',
         emotion: 'approve',
         bark: msg('bark_triage_done'),
@@ -9319,7 +9816,7 @@ function applyAction(S, act) {
       }
       const preDiagK = S.contextK;
       const diagRisky = preDiagK + cost > getEffectiveSmartMax(S);
-      if (isTwoStepDiagnoseActive(S)) {
+      if (isTwoStepDiagnoseActive(S) || getModePolicy(S).projectHistory) {
         const diagRisk = getReviewRisk(S, 'diagnose');
         const diagAfterK = preDiagK + Math.max(0, Math.round(cost));
         const diagRoll = deterministicFloat(S.seed, S.stage, S.turn, diagAfterK);
@@ -9467,6 +9964,37 @@ function applyAction(S, act) {
     return;
   }
 
+  if (isAnalytics(S) && ['grill','grill-me'].includes(id)) {
+    const writing = id === 'grill';
+    if (writing) defineChurn(S);
+    else {
+      m.grilled = true;
+      m.grillSource = 'stack';
+    }
+    const result = writing ? 'churnFormula' : 'churnOral';
+    pushStackBlock(S,{kind:'grill',msgKey:result,tokensK:cost});
+    recordOutcome(S,id,true,writing ? 'grillDone' : 'grillMeStackOnly',msg(writing ? 'churnSaved' : 'stamp_grill_me_done'),{
+      consequence:msg(writing ? 'churnNeed' : result),speaker:'bot',emotion:'smart',bark:msg('churnShow'),
+      cascade:writing ? ['grilling','domain-modeling'] : ['grilling'],
+    });
+    checkLossCause(S);
+    return;
+  }
+
+  if (isAnalytics(S) && (id === 'questionnaire' || id === 'wizard')) {
+    const setup = id === 'wizard';
+    if (setup) connectDemo(S);
+    else askIrina(S);
+    pushStackBlock(S,{kind:'task',tokensK:cost,msgKey:setup ? 'wizardConnected' : 'surveyDraft'});
+    recordOutcome(S,id,true,setup ? 'wizardDone' : 'questionnaireSent',msg(setup ? 'wizardTitle' : 'surveySent'),{
+      consequence:msg(setup ? 'wizardConnected' : 'surveyWaiting'),
+      speaker:'bot',emotion:'focus',bark:msg(setup ? 'wizardConfirmed' : 'surveySentBark'),
+      cascade:setup ? ['wizard'] : [],
+    });
+    checkLossCause(S);
+    return;
+  }
+
   // --- /to-questionnaire ---
   if (id === 'questionnaire') {
     if (m.stakeholderBlocked && !m.questionnaireDone) {
@@ -9532,6 +10060,37 @@ function applyAction(S, act) {
         bark: msg('bark_wizard_unneeded'),
       });
     }
+    checkLossCause(S);
+    return;
+  }
+
+  if (m.billing && id === 'to-spec') {
+    writeBillingPlan(S);
+    S.trail.spareHoursTotal = (S.trail.spareHoursTotal || 0) + Math.max(0,S.hoursLeft);
+    pushStackBlock(S,{kind:'spec',msgKey:'billResult',tokensK:cost});
+    recordOutcome(S,id,true,'stageTransitionClean',msg('billStamp'),{
+      speaker:'denis',emotion:'respect',bark:msg('billNoMove'),consequence:msg('billDeferred'),
+    });
+    advanceStage(S,false);
+    return;
+  }
+  if (m.billing && id.startsWith('wayfinder_pick_')) {
+    const answerKey = answerBilling(S,id,act.target || workshopTargets(S,id)[0].target);
+    pushStackBlock(S,{kind:'research',msgKey:answerKey,tokensK:cost});
+    recordOutcome(S,id,true,m.wayfound ? 'wayfinderCleared' : 'wayfinderTicketDone',msg('bill_answered'),{
+      consequence:msg(answerKey),speaker:'bot',emotion:'smart',
+      bark:msg(answerKey === 'billA_recent' ? 'billBack' : m.wayfound ? 'billStamp' : 'bill_open'),
+    });
+    checkLossCause(S);
+    return;
+  }
+  if (m.billing && id === 'wayfinder') {
+    chartBilling(S);
+    pushStackBlock(S,{kind:'research',msgKey:'billAudit',tokensK:cost});
+    S.stack.at(-1).materialId = m.billing.map;
+    recordOutcome(S,id,true,'wayfinderCharted',msg('billQ_audit'),{
+      speaker:'bot',emotion:'smart',bark:msg('bill_open'),consequence:msg('billAudit'),
+    });
     checkLossCause(S);
     return;
   }
@@ -9710,8 +10269,9 @@ function applyAction(S, act) {
       S.trail.skippedGlossary = false;
       pushStackBlock(S, { kind: 'grill', msgKey: 'stack_arch_plan', tokensK: cost, noise: false });
       if (S.contextK > getEffectiveSmartMax(S)) m.noisySpec = true;
+      if (m.auth) agreePolicy(S);
       recordOutcome(S, id, true, 'archGrilledIntoFlow', msg('stamp_arch_grilled'), {
-        consequence: msg('notice_arch_grilled'),
+        consequence: msg(m.auth ? 'authADR' : 'notice_arch_grilled'),
         speaker: 'matt',
         emotion: 'approve',
         bark: msg('bark_arch_grilled'),
@@ -9728,12 +10288,14 @@ function applyAction(S, act) {
       pushStackBlock(S, { kind: 'grill', msgKey: 'stack_grill_docs', tokensK: cost, noise: false });
       if (S.contextK > getEffectiveSmartMax(S)) m.noisySpec = true;
       const grillBarkKeys = ['bark_grill_docs_0', 'bark_grill_docs_1', 'bark_grill_docs_2'];
+      const checkout = m.tutorial && m.scenarioId === 'pay-checkout-setup';
+      const resultKey = checkout
+        ? (S.shelf.docsAgents ? 'checkoutPlan' : 'checkoutTracker')
+        : (m.num === 1 && !S.shelf.docsAgents ? 'notice_grill_docs_needs_setup' : 'notice_grill_docs_done');
       recordOutcome(S, id, true, 'grillDocsDone', msg('stamp_grill_docs_done'), {
-        consequence: msg(m.num === 1 && !S.shelf.docsAgents
-          ? 'notice_grill_docs_needs_setup' : 'notice_grill_docs_done'),
-        speaker: 'matt',
-        emotion: 'approve',
-        bark: msg(grillBarkKeys[(S.stage + S.turn) % grillBarkKeys.length]),
+        consequence: msg(resultKey),
+        bark: checkout ? barkDesc('lena', 'happy', S.project ? 'payAnswer' : 'bark_checkout_rule')
+          : barkDesc('matt', 'approve', grillBarkKeys[(S.stage + S.turn) % grillBarkKeys.length]),
         cascade: ['grilling', 'domain-modeling'],
       });
       if (m.glossaryChoiceId && !(S.run && S.run.active) && !(S.daily && S.daily.active)) {
@@ -9741,12 +10303,12 @@ function applyAction(S, act) {
           {
             id: 'glossary_precise',
             titleKey: 'glossary_choice_cart_precise_title',
-            lineKey: 'glossary_choice_cart_precise_line',
+            lineKey: isCart(S) ? 'couponPrecise' : 'glossary_choice_cart_precise_line',
           },
           {
             id: 'glossary_vague',
             titleKey: 'glossary_choice_cart_vague_title',
-            lineKey: 'glossary_choice_cart_vague_line',
+            lineKey: isCart(S) ? 'couponVague' : 'glossary_choice_cart_vague_line',
           },
         ];
         const orderedOpts = getModePolicy(S).declarativeForecast
@@ -9757,7 +10319,7 @@ function applyAction(S, act) {
           speaker: 'matt',
           emotion: 'explain',
           titleKey: 'glossary_choice_cart_title',
-          promptKey: 'glossary_choice_cart_prompt',
+          promptKey: isCart(S) ? 'couponInvalidRule' : 'glossary_choice_cart_prompt',
           options: orderedOpts,
         };
       } else {
@@ -9793,6 +10355,13 @@ function applyAction(S, act) {
       m.planningInWindow = true;
       S.trail.grillMeUsed += 1;
       pushStackBlock(S, { kind: 'grill', msgKey: 'stack_grill_me_off_repo', tokensK: cost, noise: false, ephemeral: true });
+      if (isPitch(S)) {
+        recordOutcome(S,id,true,'grillMeOffRepo',msg('stamp_grill_me_off_repo'),{
+          consequence:msg('pitchPlan',{buyers:m.pitch.buyers,revenue:m.pitch.revenue}),
+          speaker:'lena',emotion:'happy',bark:msg('pitchTable'),cascade:['grilling'],
+        });
+        return;
+      }
       if (S.contextK > getEffectiveSmartMax(S)) m.noisySpec = true;
       if (!maybeCompleteOffRepo(S, id)) {
         recordOutcome(S, id, true, 'grillMeOffRepo', msg('stamp_grill_me_off_repo'), {
@@ -9845,7 +10414,7 @@ function applyAction(S, act) {
         emotion: 'calm',
         bark: msg('bark_proto_unneeded'),
       });
-    } else if (!m.handoffReady) {
+    } else if (!m.handoffReady && !isCart(S)) {
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_proto_no_handoff', tokensK: cost, noise: true });
       S.repoHealth = clamp(S.repoHealth - damageAmount(S, 12), 0, S.maxRepoHealth);
       recordOutcome(S, id, false, 'needHandoffFirst', msg('stamp_need_handoff_first'), {
@@ -9855,16 +10424,17 @@ function applyAction(S, act) {
         bark: msg('bark_need_handoff_first'),
       });
     } else {
+      if (isCart(S)) recordCouponTrial(S, act.target);
       m.prototyped = true;
       m.handoffReady = false;
       m.planningInWindow = true;
       S.shelf.prototypeBranch = true;
       pushStackBlock(S, { kind: 'task', msgKey: 'stack_proto_done', tokensK: cost, noise: false });
       recordOutcome(S, id, true, 'prototypeDone', msg('stamp_proto_done'), {
-        consequence: msg(m.scenarioId === 'cart-oneclick-ui' ? 'cartPrototype' : 'notice_proto_done'),
+        consequence: msg(isCart(S) ? 'couponDecision' : m.scenarioId === 'cart-oneclick-ui' ? 'cartPrototype' : 'notice_proto_done'),
         speaker: 'lena',
         emotion: 'happy',
-        bark: msg('bark_proto_done'),
+        bark: msg(isCart(S) ? 'couponLenaRule' : 'bark_proto_done'),
         cascade: ['prototype'],
       });
     }
@@ -9885,7 +10455,7 @@ function applyAction(S, act) {
       ? { conflict: domainConflictParam(S, 'missing_glossary') }
       : undefined;
     recordOutcome(S, id, false, blocker.notice, msg(blocker.stampKey), {
-      consequence: msg(blocker.consequenceKey, blockerParams),
+      consequence: msg(checkoutSpecPrerequisite(S, id, blocker.notice) || blocker.consequenceKey, blockerParams),
       speaker: blocker.speaker || 'matt',
       emotion: blocker.emotion || 'skeptic',
       bark: msg(blocker.barkKey),
@@ -9896,7 +10466,16 @@ function applyAction(S, act) {
 
   // --- /to-spec & /to-tickets ---
   if (id === 'to-spec') {
-    if (m.multiTicket && !m.specDone) {
+    if (isCart(S) && m.cart?.rule && !m.specDone) {
+      m.specCompacted = Boolean(m.windowCompacted);
+      m.planningInWindow = true;
+      pushStackBlock(S,{kind:'spec',msgKey:'stack_spec_done',tokensK:cost});
+      if (S.contextK > getEffectiveSmartMax(S)) m.noisySpec = true;
+      const key = writeCouponSpec(S,act.target);
+      recordOutcome(S,id,true,m.specDone ? 'specDone' : 'couponConflict',msg(m.specDone ? 'stamp_spec_done' : 'couponClarify'),{
+        consequence:msg(key),speaker:'bot',emotion:'focus',bark:msg('couponLenaRule'),
+      });
+    } else if (m.multiTicket && !m.specDone) {
       m.specDone = true;
       m.specCompacted = Boolean(m.windowCompacted);
       m.planningInWindow = true;
@@ -9905,7 +10484,7 @@ function applyAction(S, act) {
       if (S.contextK > getEffectiveSmartMax(S)) m.noisySpec = true;
       const specBarkKeys = ['bark_spec_0', 'bark_spec_1', 'bark_spec_2'];
       recordOutcome(S, id, true, 'specDone', msg('stamp_spec_done'), {
-        consequence: msg('notice_spec_done'),
+        consequence: msg(S.project && m.noisySpec ? 'specNoiseSaved' : 'notice_spec_done'),
         speaker: 'matt',
         emotion: 'approve',
         bark: msg(specBarkKeys[(S.stage + S.turn) % specBarkKeys.length]),
@@ -9928,10 +10507,19 @@ function applyAction(S, act) {
   if (id === 'to-tickets') {
     if (m.multiTicket && m.specDone && !m.ticketsDone) {
       m.ticketsDone = true;
+      if (S.project) {
+        const planned = graphFor(m);
+        if (planned) {
+          m.graph = planned;
+          m.graphVersion = m.release?(m.graphVersion || 0)+1:1;
+          m.ticketsTotal = planned.nodes.length;
+          m.ticketsRemaining = m.ticketsTotal - planned.jobs.length;
+        }
+      }
       m.planningInWindow = true;
       S.shelf.tickets = true;
       S.shelf.ticketsTotal = m.ticketsTotal;
-      S.shelf.ticketsDoneCount = 0;
+      S.shelf.ticketsDoneCount = m.graph?.jobs.length || 0;
       pushStackBlock(S, { kind: 'tickets', msgKey: 'stack_tickets_graph', msgParams: { count: { unit: 'ticket', n: m.ticketsTotal } }, tokensK: cost, noise: false });
       if (S.contextK > getEffectiveSmartMax(S)) m.noisySpec = true;
       const isDecoy = m.denisDecoy === 'triage-own-tickets';
@@ -9941,7 +10529,7 @@ function applyAction(S, act) {
         ? decoyBarkKeys[(S.stage + S.turn) % decoyBarkKeys.length]
         : cleanBarkKeys[(S.stage + S.turn) % cleanBarkKeys.length];
       recordOutcome(S, id, true, 'ticketsDone', msg('stamp_tickets_done'), {
-        consequence: msg(!legalActionIds(S).includes('implement-spec') ? 'ticketsSerial' : isDecoy ? 'notice_tickets_done_decoy' : 'notice_tickets_done'),
+        consequence: msg(S.project && m.num>=4 ? 'graphChoose' : !legalActionIds(S).includes('implement-spec') ? (manualBuild(S) ? 'ticketsSerial' : 'ticketsSerialRule') : isDecoy ? 'notice_tickets_done_decoy' : 'notice_tickets_done'),
         speaker: isDecoy ? 'denis' : 'bot',
         emotion: isDecoy ? 'cocky' : 'smart',
         bark: msg(barkKey),
@@ -10029,7 +10617,7 @@ function applyAction(S, act) {
       ? getReviewInterceptChip(S, id, risk, reviewRoll)
       : null;
     // In ship_week_v2 (K7), /implement-spec runs subagents in clean 0k windows so parent Risk Zone (100-145k) is NOT a riskyBuild (>145k already triggers Tornado).
-    const risky = getModePolicy(S).id === 'ship_week_v2'
+    const risky = getModePolicy(S).focusedTable
       ? false
       : (preBuildContextK + cost > getEffectiveSmartMax(S));
     pushStackBlock(S, { kind: 'subagent', msgKey: 'stack_implement_spec', tokensK: cost, noise: false });
@@ -10044,8 +10632,8 @@ function applyAction(S, act) {
 
     if (isIndependentGlossary) {
       const glossaryReady = Boolean(m.glossaryWordingReadyForProof);
-      const glossaryMismatch = Boolean(glossaryReady && S.shelf.glossaryWording === 'vague');
-      const glossaryProofClean = Boolean(glossaryReady && S.shelf.glossaryWording === 'precise');
+      const glossaryMismatch = Boolean(glossaryReady && ambiguousCoupon(S));
+      const glossaryProofClean = Boolean(glossaryReady && !glossaryMismatch && (isCart(S) || S.shelf.glossaryWording === 'precise'));
       if (glossaryReady) {
         m.glossaryWordingReadyForProof = false;
         if (glossaryMismatch) m.glossaryProofResult = 'mismatch';
@@ -10136,7 +10724,7 @@ function applyAction(S, act) {
       return;
     }
 
-    if (m.multiTicket && m.implementDirtyInWindow) {
+    if (m.multiTicket && m.implementDirtyInWindow && !manualBuild(S)) {
       if (tryCampaignTddSeamsIntercept(S, id, hCost, 'build')) return;
       pushStackBlock(S, { kind: 'noise', msgKey: 'stack_dirty_ticket', tokensK: cost, noise: true });
       const { dmg, shielded } = resolveBuildFailureDamage(S, 14, id);
@@ -10178,8 +10766,8 @@ function applyAction(S, act) {
 
     if (isIndependentGlossary) {
       const glossaryReady = Boolean(m.glossaryWordingReadyForProof);
-      const glossaryMismatch = Boolean(glossaryReady && S.shelf.glossaryWording === 'vague');
-      const glossaryProofClean = Boolean(glossaryReady && S.shelf.glossaryWording === 'precise');
+      const glossaryMismatch = Boolean(glossaryReady && ambiguousCoupon(S));
+      const glossaryProofClean = Boolean(glossaryReady && !glossaryMismatch && (isCart(S) || S.shelf.glossaryWording === 'precise'));
       if (glossaryReady) {
         m.glossaryWordingReadyForProof = false;
         if (glossaryMismatch) m.glossaryProofResult = 'mismatch';
@@ -10257,7 +10845,7 @@ function handleUnfixableReviewDeadline(S, actionId, fixHours) {
   m.activeMidEvent = null;
   S.hoursLeft = 0;
   recordOutcome(S, actionId, false, 'reviewFixDeadline', msg('stamp_review_fix_deadline'), {
-    consequence: msg('notice_review_fix_deadline', {
+    consequence: msg(isReceipt(S) && actionId==='implement-spec' ? 'refundDeadline' : 'notice_review_fix_deadline', {
       need: { unit: 'hour', n: fixHours },
       left: { unit: 'hour', n: hadHours },
     }),
@@ -10277,7 +10865,7 @@ function openGlossaryMismatchChoice(S, actionId, sourceMeta, opts = {}) {
   m.stageGlossaryMismatch = true;
   S.trail.reviewBounces += 1;
   S.trail.glossaryBounced = true;
-  const fixHours = 1;
+  const fixHours = GLOSSARY_FIX_HOURS;
   if (!policy.allowReviewPush && S.hoursLeft < fixHours) {
     handleUnfixableReviewDeadline(S, actionId, fixHours);
     return;
@@ -10324,7 +10912,7 @@ function openGlossaryMismatchChoice(S, actionId, sourceMeta, opts = {}) {
 function openReviewDefectChoice(S, actionId, sourceMeta, opts = {}) {
   const m = S.mission;
   const policy = getModePolicy(S);
-  const isV2 = policy.id === 'ship_week_v2';
+  const isV2 = policy.focusedTable;
   m.stageReviewBounced = true;
   S.trail.reviewBounces += 1;
   const isStandards = classifyReviewDefect(S, actionId, sourceMeta) === 'standards';
@@ -10345,13 +10933,13 @@ function openReviewDefectChoice(S, actionId, sourceMeta, opts = {}) {
     if (actionId === 'implement-spec') {
       if (hasChip(S, 'spec_fanout') && consumeSynergyUse(S, 'spec_fanout')) {
         recordGuardrailIntercept(S, 'spec_fanout', 1);
-        independentFixHours = 3;
+        independentFixHours = integrationFix(m,true);
         specFanoutIntercepted = true;
       } else {
-        independentFixHours = 4;
+        independentFixHours = integrationFix(m,false);
       }
     } else if (actionId === 'diagnose') {
-      independentFixHours = 2;
+      independentFixHours = DIAGNOSE_FIX_HOURS;
     } else if (isStandards) {
       independentFixHours = 1;
     } else if (
@@ -10367,7 +10955,7 @@ function openReviewDefectChoice(S, actionId, sourceMeta, opts = {}) {
     } else {
       independentFixHours = 2;
     }
-    fixHours = (opts.glossaryMismatch ? 1 : 0) + independentFixHours;
+    fixHours = (opts.glossaryMismatch ? GLOSSARY_FIX_HOURS : 0) + independentFixHours;
   } else {
     fixHours = actionId === 'implement-spec' ? 2 : (m.windowCompacted ? 2 : 1);
     if (m.strictReview) fixHours += 1;
@@ -10377,7 +10965,7 @@ function openReviewDefectChoice(S, actionId, sourceMeta, opts = {}) {
     }
   }
 
-  if (!policy.allowReviewPush && S.hoursLeft < fixHours) {
+  if (!m.release && !policy.allowReviewPush && S.hoursLeft < fixHours) {
     handleUnfixableReviewDeadline(S, actionId, fixHours);
     return;
   }
@@ -10399,13 +10987,21 @@ function openReviewDefectChoice(S, actionId, sourceMeta, opts = {}) {
       ? 'review_defect_combined_standards_text'
       : (specFanoutIntercepted ? 'review_defect_combined_cut_text' : 'review_defect_combined_text');
     barkKey = 'review_defect_combined_bark';
+  } else if (m.release) {
+    titleKey='relFailed';
+    textKey='relBlock_integration';
+    barkKey='relFailed';
+  } else if (isReceipt(S) && actionId === 'implement-spec') {
+    titleKey = 'refundLocal';
+    textKey = 'refundFix';
+    barkKey = 'refundCount';
   } else if (isV2 && actionId === 'implement-spec') {
     titleKey = 'review_defect_d4_conflict_title';
     textKey = specFanoutIntercepted ? 'review_defect_d4_conflict_cut_text' : 'review_defect_d4_conflict_text';
     barkKey = 'review_defect_d4_conflict_bark';
   } else if (isV2 && actionId === 'diagnose') {
-    titleKey = 'review_defect_diagnose_title';
-    textKey = 'review_defect_diagnose_text';
+    titleKey = S.project ? 'raceAgain' : 'review_defect_diagnose_title';
+    textKey = S.project ? 'projectDiagnosisReview' : 'review_defect_diagnose_text';
     barkKey = 'review_defect_diagnose_bark';
   } else if (isV2 && specFanoutIntercepted) {
     textKey = 'review_defect_spec_contract_cut_text';
@@ -10497,7 +11093,7 @@ function resolveWayfinderBranch(S, wf, branch, cost, actionId = 'wayfinder') {
       const fogItem = wf.fogOfWar.find((f) => f.id === branch.fogId && f.status === 'fog');
       if (fogItem) {
         fogItem.status = 'out_of_scope';
-        const saved = Math.max(1, Number(fogItem.hoursSaved || 1));
+        const saved = S.project ? 0 : Math.max(1, Number(fogItem.hoursSaved || 1));
         fogSavedHours = saved;
         S.hoursLeft += saved;
         wf.hoursSavedTotal = (wf.hoursSavedTotal || 0) + saved;
@@ -10588,11 +11184,15 @@ function finishPendingBuild(S, actionId, meta, { reviewClean = true, fixedReview
       return;
     }
     const doneNum = m.ticketsTotal - m.ticketsRemaining;
-    recordOutcome(S, actionId, true, 'ticketDoneMoreLeft', overrideStamp || msg('stamp_ticket_done', { done: doneNum, total: m.ticketsTotal }), {
-      consequence: overrideConsequence || msg('notice_ticket_done', { done: doneNum, total: m.ticketsTotal }),
+    const progress={done:doneNum,total:currentTickets(S)};
+    let message=manualBuild(S)?'manualAdvice':'notice_ticket_done';
+    if (S.project && m.scenarioId==='wh-storm-triage' && !m.triaged) message='queueReady';
+    if (S.project && m.scenarioId==='pay-checkout-setup') message='paySuccessTest';
+    recordOutcome(S, actionId, true, 'ticketDoneMoreLeft', overrideStamp || msg('stamp_ticket_done', progress), {
+      consequence: overrideConsequence || msg(message, progress),
       speaker: 'bot',
       emotion: 'smart',
-      bark: msg('bark_ticket_done', { done: doneNum, total: m.ticketsTotal }),
+      bark: msg('bark_ticket_done', progress),
       cascade: ['tdd', 'code-review'],
       subagents: 1,
     });
@@ -10634,7 +11234,7 @@ function triggerTacticalTornado(S, actionId, attemptedCost) {
   pushStackBlock(S, {
     kind: 'tornado',
     msgKey: `stack_tornado_${junkIdx}`,
-    tokensK: getModePolicy(S).id === 'ship_week_v2' ? fillToCap : Math.min(attemptedCost, fillToCap),
+    tokensK: getModePolicy(S).focusedTable ? fillToCap : Math.min(attemptedCost, fillToCap),
     noise: true,
   });
   trimStackToCap(S, ZONE_THRESHOLDS.HARD_CAP);
@@ -10675,7 +11275,7 @@ function firstBlocker(m, actionId = null) {
   );
   if (m.backlogChaos && !m.triaged && !allowPreloadedOwnTicket) {
     return {
-      notice: 'needTriage',
+      notice: 'needTriage', required:'triage',
       stampKey: 'stamp_need_triage',
       blockerNameKey: 'blocker_name_need_triage',
       dmg: 14,
@@ -10687,7 +11287,7 @@ function firstBlocker(m, actionId = null) {
   }
   if (m.bugActive && !m.bugFixed) {
     return {
-      notice: 'needDiagnose',
+      notice: 'needDiagnose', required:'diagnose',
       stampKey: 'stamp_need_diagnose',
       blockerNameKey: 'blocker_name_need_diagnose',
       dmg: 16,
@@ -10699,7 +11299,7 @@ function firstBlocker(m, actionId = null) {
   }
   if (m.externalUnknown && !m.researched) {
     return {
-      notice: 'needResearch',
+      notice: 'needResearch', required:'research',
       stampKey: 'stamp_need_research',
       blockerNameKey: 'blocker_name_need_research',
       dmg: 16,
@@ -10711,7 +11311,7 @@ function firstBlocker(m, actionId = null) {
   }
   if (m.stakeholderBlocked && !m.questionnaireDone) {
     return {
-      notice: 'needQuestionnaire',
+      notice: 'needQuestionnaire', required:'questionnaire',
       stampKey: 'stamp_need_questionnaire',
       blockerNameKey: 'blocker_name_need_questionnaire',
       dmg: 16,
@@ -10723,7 +11323,7 @@ function firstBlocker(m, actionId = null) {
   }
   if (m.epicScale && !m.wayfound) {
     return {
-      notice: 'needWayfinder',
+      notice: 'needWayfinder', required:'wayfinder',
       stampKey: 'stamp_need_wayfinder',
       blockerNameKey: 'blocker_name_need_wayfinder',
       dmg: 16,
@@ -10735,7 +11335,7 @@ function firstBlocker(m, actionId = null) {
   }
   if (!m.grilled) {
     return {
-      notice: 'misalignment',
+      notice: 'misalignment', required:'grill',
       stampKey: 'stamp_misalignment',
       blockerNameKey: 'blocker_name_misalignment',
       dmg: 18,
@@ -10748,7 +11348,7 @@ function firstBlocker(m, actionId = null) {
   }
   if (m.uiFog && !m.prototyped) {
     return {
-      notice: 'uiFogBlocked',
+      notice: 'uiFogBlocked', required:'prototype',
       stampKey: 'stamp_ui_fog_blocked',
       blockerNameKey: 'blocker_name_ui_fog_blocked',
       dmg: 14,
@@ -10760,7 +11360,7 @@ function firstBlocker(m, actionId = null) {
   }
   if (m.uiFog && !m.prototypeReturned) {
     return {
-      notice: 'needHandoffBack',
+      notice: 'needHandoffBack', required:'handoff',
       stampKey: 'stamp_need_handoff_back',
       blockerNameKey: 'blocker_name_need_handoff_back',
       dmg: 12,
@@ -10772,7 +11372,7 @@ function firstBlocker(m, actionId = null) {
   }
   if (m.handoffExternal && !m.handoffExternalDone) {
     return {
-      notice: 'needHandoffExternal',
+      notice: 'needHandoffExternal', required:'handoff',
       stampKey: 'stamp_need_handoff_external',
       blockerNameKey: 'blocker_name_need_handoff_external',
       dmg: 12,
@@ -10797,9 +11397,10 @@ export function observe(S) {
   const legalMeta = {};
   for (const actId of legal) {
     legalMeta[actId] = {
+      ...(getModePolicy(S).projectHistory && { forecast: campaignForecast(S, actId) }),
       hourCost: hourCost(S, actId),
       tokenCost: tokenCost(S, actId),
-      reviewRisk: (actId === 'implement' || actId === 'implement-spec') ? getReviewRisk(S, actId) : 0,
+      reviewRisk: (actId === 'implement' || actId === 'implement-spec' || getModePolicy(S).projectHistory) ? getReviewRisk(S, actId) : 0,
       fixHours: (actId === 'review_fix' && m && m.pendingReviewChoice) ? m.pendingReviewChoice.fixHours : 0,
       pushDamage: (actId === 'review_push' && m && m.pendingReviewChoice) ? m.pendingReviewChoice.pushDamage : 0,
     };
@@ -10841,6 +11442,9 @@ export function observe(S) {
     mode: resolveMode(S),
     policy: getModePolicy(S),
     stage: S.stage,
+    ...(isAnalytics(S) && {analytics:true}),
+    ...(m.release && {release:true}),
+    ...(m.billing && {billing:true}),
     levelNum: m.num,
     act: m.act,
     practiceMode: Boolean(S.practiceMode),
@@ -10874,6 +11478,7 @@ export function observe(S) {
     strictReview: Boolean(m.strictReview),
     overtimeRiskMult: m.overtimeRiskMult || 1,
     legalMeta,
+    ...(getModePolicy(S).projectHistory && { assignments:assignmentOptions(S) }),
     shift: S.shift,
     configured: S.shelf.docsAgents,
     glossary: S.shelf.glossary,
@@ -10925,9 +11530,10 @@ export function observe(S) {
     ticketsRemaining: m.ticketsRemaining,
     planningInWindow: m.planningInWindow,
     implementDirtyInWindow: m.implementDirtyInWindow,
+    ...(manualBuild(S) && {canContinueBuild:true}),
     windowCompacted: m.windowCompacted,
     subagentReviewed: m.subagentReviewed,
-    nightSubagentChecked: Boolean(m.nightSubagentChecked),
+    nightSubagentChecked: Boolean(hasContractReview(S)),
     d4CompromiseFactors: getD4CompromiseFactors(S),
     canNightSubagentPrecheck: canNightSubagentPrecheck(S),
     humanWall: m.humanWall,
@@ -10935,7 +11541,7 @@ export function observe(S) {
     pendingReviewChoice: Boolean(m.pendingReviewChoice),
     pendingGlossaryChoice: Boolean(m.pendingGlossaryChoice),
     pendingWayfinderChoice: Boolean(m.pendingWayfinderChoice),
-    wayfinderOpenBranches: wf ? (wf.tickets || []).filter((t) => !t.resolved).length : 0,
+    wayfinderOpenBranches: wf ? (wf.tickets || []).filter((t) => !t.resolved && (!m.billing || t.status === 'open')).length : 0,
     wayfinderHoursSaved: wf ? Number(wf.hoursSavedTotal || 0) : 0,
     glossaryWording: (S.shelf && S.shelf.glossaryWording) || null,
     glossaryProofResult: m.glossaryProofResult || null,
@@ -11004,6 +11610,7 @@ function formatDebriefEntries(rawLog, loc, state = null) {
     const out = {
       action: e.action || '',
       actionCmd: resolveDebriefCmd(e.action, loc, legacyLabel),
+      ...(e.forecast && { forecast: clone(e.forecast), spentHours: e.spentHours }),
       ok: Boolean(e.ok),
       notice: e.notice || '',
       rec: e.rec !== e.action ? (e.rec || '') : '',
@@ -11041,8 +11648,8 @@ function buildStage10Milestones(S, loc) {
     badgeLabel: i18nT(loc, 'stage10MilestoneBadge', { cur: activeIndex + 1 }),
     steps: [
       { id: 'gather_inputs', code: '1', label: i18nT(loc, 'stage10Milestone_1'), done: m1Done, active: activeIndex === 0 },
-      { id: 'resolve_branches_and_prototype', code: '2', label: i18nT(loc, 'stage10Milestone_2'), done: m2Done, active: activeIndex === 1 },
-      { id: 'ship_pr_to_prod', code: '3', label: i18nT(loc, 'stage10Milestone_3'), done: m3Done, active: activeIndex === 2 },
+      { id: 'resolve_branches_and_prototype', code: '2', label: i18nT(loc, m.release?'relPlanning':'stage10Milestone_2'), done: m2Done, active: activeIndex === 1 },
+      { id: 'ship_pr_to_prod', code: '3', label: i18nT(loc, m.release?'relVersion':'stage10Milestone_3'), done: m3Done, active: activeIndex === 2 },
     ],
   };
 }
@@ -11164,6 +11771,25 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       && getModePolicy(S).focusedTable && S.contextK < 50) {
       dynamicFocusLabel = i18nT(loc, 'clearLowStack');
     }
+    if (m.release && isWfPick) dynamicFocusLabel=i18nT(loc,'relQ_'+id.slice('wayfinder_pick_'.length));
+    if (m.release && id==='await-reply') dynamicFocusLabel=dynamicLabel=i18nT(loc,'relReply');
+    if (m.billing && isWfPick) dynamicFocusLabel = i18nT(loc,'billQ_'+id.slice('wayfinder_pick_'.length));
+    if (m.auth && id === 'implement') dynamicFocusLabel = i18nT(loc,m.archPlanned ? 'authShared' : 'authQuick');
+    if (policy.projectHistory && id === 'triage' && m.scenarioId === 'wh-storm-triage') dynamicFocusLabel = i18nT(loc,'inboxLabel');
+    if (m.graph && id === 'implement') dynamicFocusLabel = graphTargets(m,id)?.[0].target;
+    if (policy.projectHistory && id === 'implement' && nextTicket(m)) {
+      dynamicFocusLabel = nextTicket(m) + (m.num === 1 ? ' · SPEC.md' : ' · '+i18nT(loc,'projectTracker'));
+      dynamicLabel = dynamicFocusLabel;
+    }
+    if (isCart(S) && id === 'handoff' && isReadyForHandoffBack(m)) dynamicFocusLabel = i18nT(loc,'kitReturn');
+    if (isAnalytics(S) && id === 'handoff') dynamicFocusLabel = i18nT(loc,'churnDenis');
+    if (isAnalytics(S) && id === 'wizard') dynamicFocusLabel = i18nT(loc,'wizardTitle');
+    if (isAnalytics(S) && id === 'questionnaire') dynamicFocusLabel = i18nT(loc,'surveySend');
+    if (policy.projectHistory && id === 'implement-spec') dynamicFocusLabel = i18nT(loc,'graphTitle');
+    if (policy.projectHistory && id === 'subagent') dynamicFocusLabel = i18nT(loc,'projectDelegate');
+    if (policy.projectHistory && id === 'diagnose') {
+      dynamicFocusLabel = i18nT(loc,requiredInputs(S,id).some(x => x.sourceId) ? 'projectDirect' : 'projectDiagnose');
+    }
     if (id === 'subagent' && canNightSubagentPrecheck(S)) {
       dynamicFocusLabel = i18nT(loc, 'act_subagent_night_focus');
     }
@@ -11205,6 +11831,14 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       const healPct = getRetroSalvageHealPct(S);
       resolvedWhen = typeof whenEntry === 'string' ? i18nT(loc, 'learn_retro-salvage-heal_when', { pct: healPct }) : resolvedWhen;
     }
+    if (policy.projectHistory && id === 'diagnose') {
+      resolvedWhen = i18nT(loc,'raceHint');
+      resolvedNotWhen = i18nT(loc,'raceWarning');
+    }
+    if (policy.projectHistory && id === 'triage') {
+      resolvedWhen = i18nT(loc,'inboxWhen');
+      resolvedNotWhen = i18nT(loc,'inboxAvoid');
+    }
     const subagentPreview = id === 'subagent'
       ? (() => {
         const netAfterK = getSubagentNetAfterK(S);
@@ -11225,6 +11859,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       tokenCost: tokenCost(S, id),
       hourCost: hourCost(S, id),
       reviewRisk: getReviewRisk(S, id, policy.declarativeForecast ? { ignoreGlossaryMismatch: true } : {}),
+      ...(policy.projectHistory && { forecast: campaignForecast(S, id) }),
       ...(subagentPreview || {}),
       ...(wfBranchMeta || {}),
       isNew,
@@ -11300,6 +11935,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
   } : null;
 
   const currentStatus = status(S);
+  const finale=ending(S,currentStatus,(key,params)=>i18nT(loc,key,params));
   const runVictoryLocked = isFreeRunVictoryLocked(S);
   const runOvertimeStopped = Boolean(S.run && S.run.active && currentStatus === 'lost' && runVictoryLocked);
 
@@ -11337,7 +11973,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
         };
       })()
       : null,
-    epilogueTeamFates: localizeEpilogueTeamFates(S.epilogue, loc),
+    epilogueTeamFates: finale?.comic || localizeEpilogueTeamFates(S.epilogue, loc),
     resources: {
       contextK: S.contextK,
       smartMax: S.smartZoneLimit || ZONE_THRESHOLDS.SMART_MAX,
@@ -11355,11 +11991,15 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       tokensLabel: formatTokens(S.contextK),
     },
     shift: localizedShift,
+    ...(policy.projectHistory && S.project && { project:projectView(S,loc),
+      assignments:assignmentOptions(S).map(job => ({...job,label:i18nT(loc,job.labelKey)})),
+    }),
     campaign: {
       act: m.act,
       actTitle: i18nT(loc, `act_${actMeta.id}_title`),
       actSubtitle: i18nT(loc, `act_${actMeta.id}_subtitle`),
-      day: resolveMissionDay(m, loc),
+      day: policy.projectHistory && [3,7,9,10].includes(m.num)
+        ? i18nT(loc, {3:"workScene3",7:"workScene7",9:"workScene9",10:"workScene10"}[m.num]) : resolveMissionDay(m, loc),
       stageNum: (S.daily && S.daily.active) ? Math.min(S.stagesCleared + 1, S.totalStages) : Math.min(m.num, S.campaignTotal || m.num),
       totalStages: S.totalStages,
       stagesCleared: S.stagesCleared,
@@ -11369,6 +12009,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       hideBadgesFromAct1: Boolean(mode === 'boss' && S.settings && S.settings.hideBadgesFromAct1),
       hardcoreQualified: false,
       playedSkills: Array.isArray(S.playedSkills) ? S.playedSkills.slice() : [],
+      ...(finale && {ending:finale}),
       activeStrip: localizeComicStrip(S.activeStrip, loc),
       epilogue: localizeEpilogue(S.epilogue, loc),
       score: policy.hasRankAndScore ? S.score : 0,
@@ -11518,6 +12159,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
         resolved.fixCausesDeadlineLoss = fixCheck.fatal;
         resolved.fixLeavesFanoutOnly = fixCheck.fanoutOnly;
         resolved.fixHoursAfter = fixCheck.hoursAfterFix;
+        resolved.opensRetro = !resolved.sourceMeta?.multiTicketTicketOnly && shouldOpenCampaignRetro(S);
         resolved.fixGuaranteedHpLoss = fixHp.total;
         resolved.fixRiskZoneHpLoss = fixHp.riskZoneHpLoss;
         resolved.fixCompactedCloseHpLoss = fixHp.compactedCloseHpLoss;
@@ -11525,6 +12167,15 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
         return resolved;
       })(),
       retroSalvageHealPct: getRetroSalvageHealPct(S),
+      ...(m.release && {taskCode:'RELEASE-100',release:{...releaseView(m.release),mapView:releaseMapView(S,key=>i18nT(loc,key))}}),
+      ...(m.billing && {taskCode:'BILLING-70',billing:billingView(m,key => i18nT(loc,key))}),
+      ...(m.auth && {taskCode:'AUTH-42',auth:{...m.auth}}),
+      ...(isAnalytics(S) && {taskCode:'ANALYTICS-108',definition:m.definition,reusesIsolation:coveredReport(S)}),
+      ...(isAnalytics(S) && m.questionnaire && {
+        questionnaire:{...m.questionnaire, draftText:i18nT(loc,'surveyDraft'),
+          answerText:m.questionnaireDone ? i18nT(loc,'surveyAnswer') : ''},
+      }),
+      ...(isPitch(S) && m.pitch && {pitch:{...m.pitch}}),
       pendingGlossaryChoice: m.pendingGlossaryChoice
         ? {
           id: m.pendingGlossaryChoice.id,
@@ -11532,6 +12183,9 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
           emotion: m.pendingGlossaryChoice.emotion || 'explain',
           title: i18nT(loc, m.pendingGlossaryChoice.titleKey),
           prompt: i18nT(loc, m.pendingGlossaryChoice.promptKey),
+          impact: isCart(S) ? i18nT(loc,'couponRead') : policy.declarativeForecast
+            ? i18nT(loc, 'glossaryImpact', { hours: formatUnit(loc, 'hour', GLOSSARY_FIX_HOURS) })
+            : '',
           options: (m.pendingGlossaryChoice.options || []).map((opt, idx) => ({
             id: opt.id,
             title: policy.declarativeForecast
@@ -11602,8 +12256,8 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       retroPracticePreview: Boolean(S.practiceMode && campaignRetro),
       retroReason: m.retroWindow && campaignRetro ? buildCampaignRetroReason(S, loc) : '',
       retroChoices: activeRetroChoices.map((cid) => localizeRetroChip(RETRO_UPGRADES.find((u) => u.id === cid), loc, S)).filter(Boolean),
-      ticketsTotal: m.ticketsTotal,
-      ticketsRemaining: m.ticketsRemaining,
+      ticketsTotal: currentTickets(S),
+      ticketsRemaining: currentTickets(S) - (m.ticketsTotal - m.ticketsRemaining),
     },
     bot: {
       emotion: S.botEmotion,
@@ -11619,13 +12273,14 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
         : (typeof S.lastStamp === 'string' && isLegacyOpening && /^ЭТАП\s+\d+$/i.test(S.lastStamp.trim())
           ? i18nT(loc, 'stageStampShort', { n: m.num })
           : resolveMsg(loc, S.lastStamp, ''));
-      const consequence = bossFeedback
-        ? bossFeedback.consequence
+      const strip = bossFeedback || retroStripFeedback(S, loc);
+      const consequence = strip
+        ? strip.consequence
         : (typeof S.lastConsequence === 'string' && isLegacyOpening && resolvedIntro
           ? resolvedIntro.text
           : resolveMsg(loc, S.lastConsequence, '', S));
-      const bark = bossFeedback
-        ? bossFeedback.bark
+      const bark = strip
+        ? strip.bark
         : (S.lastBark && !S.lastBark.msgKey && typeof S.lastBark.text === 'string' && isLegacyOpening && resolvedIntro
           ? { speaker: S.lastBark.speaker || resolvedIntro.speaker, emotion: S.lastBark.emotion || resolvedIntro.emotion, text: resolvedIntro.bark }
           : resolveBark(loc, S.lastBark));
@@ -11664,6 +12319,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       const entries = formatDebriefEntries(last.entries, loc, S);
       return {
         stageNum: last.stageNum,
+        couponVerified: Boolean(last.couponVerified),
         title: i18nT(loc, 'debriefTitle', { n: last.stageNum }),
         result: resolveMsg(loc, last.result),
         hoursLeft: last.hoursLeft,
@@ -11959,6 +12615,7 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
     const remaining = queue.slice(idx + 1);
 
     const st = startState(seed, tier, detRand, 0, {
+      campaignVersion: 2,
       campaignRunCount,
       recentScenarios,
     });
@@ -12075,9 +12732,10 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
   const st = clone(rawState);
   st.mode = 'campaign';
   reconcileSavedPersona(st);
-  hydrateLegacyMissionInPlace(st.mission, { isCampaign: true });
+  const legacyCampaign = st.campaignVersion !== 3;
+  hydrateLegacyMissionInPlace(st.mission, { isCampaign: legacyCampaign });
   if (Array.isArray(st.future)) {
-    for (const fm of st.future) hydrateLegacyMissionInPlace(fm, { isCampaign: true });
+    for (const fm of st.future) hydrateLegacyMissionInPlace(fm, { isCampaign: legacyCampaign });
   }
   st.repoHealth = 100;
   st.maxRepoHealth = 100;
@@ -12134,6 +12792,23 @@ export function migrateSavedCampaign(data) {
   };
 }
 
+// Choose the legal targets once. The UI only selects a matching dialog.
+function campaignChoices(S,id) {
+  if (id==='subagent') {
+    const targets=assignmentOptions(S);
+    return {targets,workshop:targets[0]?.tickets?'graph':null};
+  }
+  const graph=graphTargets(S.mission,id);
+  if (graph) return {targets:graph,workshop:'graph'};
+  const release=releaseTargets(S,id);
+  if (release) return {targets:release,workshop:'release'};
+  const receipt=receiptTargets(S,id);
+  if (receipt) return {targets:receipt,workshop:'receipt'};
+  const interview=actOneTargets(S,id);
+  if (interview) return {targets:interview};
+  return {targets:workshopTargets(S,id),workshop:'standard'};
+}
+
 // --- Exported GAME_RULES Contract ---
 
 export const GAME_RULES = {
@@ -12177,9 +12852,11 @@ export const GAME_RULES = {
   getHandoffCapK,
   isTwoStepDiagnoseActive,
   getD4CompromiseFactors,
+  assignmentOptions,
   canNightSubagentPrecheck,
   selectFocusedTable,
   buildCampaignStage,
+  campaignForecast,
   tokenCost,
   hourCost,
   chooseOptimalAction,
@@ -12278,10 +12955,16 @@ export const GAME_RULES = {
     const retroSlotCount = (!isCampaignRetroMode(S) && m && m.retroWindow && shelfCount >= getMaxRetroSlots(S)) ? shelfCount : 0;
     return legalActionIds(S).map((id) => {
       const meta = SKILLS[id] || { id, group: 'skill', modelInvoked: false };
+      const {targets,workshop}=getModePolicy(S).projectHistory ? campaignChoices(S,id) : {};
       const isRetroPick = id === 'retro-a' || id === 'retro-b' || id === 'retro-c' || id === 'retro-log';
       return {
         id,
         type: id,
+        ...(targets?.length && { target:targets[0].target,...(workshop && {workshop}),
+          targets:id==='subagent' && targets.length>1 ?
+            targets.map(job=>({...job,forecast:campaignForecast(S,id,job.target)})) : targets }),
+        ...((m.release && id==='begin-demo' || S.project && m.pendingGlossaryChoice && id.startsWith('glossary_')) && {consumesTurn:false}),
+        ...(getModePolicy(S).projectHistory && { forecast: campaignForecast(S, id) }),
         group: meta.group,
         cost: tokenCost(S, id),
         hours: hourCost(S, id),
@@ -12306,6 +12989,7 @@ export const GAME_RULES = {
     observe,
     task({ difficulty }, random) {
       return {
+        campaignVersion: 3,
         tier: clamp(Number(difficulty ?? 2), 0, 2),
         offset: 1 + Math.floor(random() * 97),
       };
@@ -12316,7 +13000,8 @@ export const GAME_RULES = {
         word = (Math.imul(word, 1664525) + 1013904223) >>> 0;
         return word / 4294967296;
       };
-      Object.assign(S, startState(S.seed, task.spec.tier, random, 0, { variedEnv: true }));
+      delete S.project;
+      Object.assign(S, startState(S.seed, task.spec.tier, random, 0, { variedEnv: true, campaignVersion: task.spec.campaignVersion ?? 2 }));
     },
     verify(S) {
       const outcome = status(S);

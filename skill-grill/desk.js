@@ -350,18 +350,19 @@ export function createDesk(dialog, t, escapeHtml, playClick) {
     selected = id;
     const frame = frames[stage];
     const story = frame.stories[id];
-    find('#desk-object').textContent = t('desk' + story + 'Title');
+    const title=key=>key===10 && summary.stopped?t('demoStopped'):t('desk'+frame.stories[key]+'Title');
+    find('#desk-object').textContent = title(id);
     let message = t('desk' + story, summary);
     if ([0, 2, 10].includes(id) && frame.fixes) message += ' ' + t('deskFixes', { n: frame.fixes });
     find('#desk-memory').textContent = message;
     for (const item of scene.querySelectorAll('[data-item]')) {
       const key = Number(item.dataset.item);
-      item.setAttribute('aria-label', t('desk' + frame.stories[key] + 'Title'));
+      item.setAttribute('aria-label', title(key));
       item.setAttribute('aria-pressed', String(key === id));
     }
   }
   function paint() {
-    drawDesk(scene, frames[stage], portrait.matches, escapeHtml(t('deskStamp')));
+    drawDesk(scene, frames[stage], portrait.matches, escapeHtml(t(summary.stopped?'demoStampHold':'deskStamp')));
     inspect(selected);
     find('#desk-position').textContent = t('deskProgress', { n: stage });
     back.disabled = stage === 0;
@@ -437,7 +438,7 @@ export function createDesk(dialog, t, escapeHtml, playClick) {
     opener = button;
     stage = limit = Math.max(0, Math.min(10, S.stagesCleared || 0));
     selected = item ?? stage;
-    summary = { turns: S.turn, hours };
+    summary = { turns: S.turn, hours, stopped:S.mission?.release?.decision?.outcome==='stopped' };
     frames = Array.from({ length: limit + 1 }, (_, n) => deskFrame(S, n));
     playClick();
     stop();

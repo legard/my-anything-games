@@ -93,7 +93,7 @@ function estimateRemainingHours(O) {
   if (O.humanWall && !O.wizardDone) h += hasChip(O, 'auto_wizard') ? 0 : 1;
   if (!O.bugOnly && !O.offRepo) {
     if (O.multiTicket) {
-      const fanUnlocked = !(O.policy && O.policy.id === 'ship_week_v2' && (O.levelNum || 1) < 9);
+      const fanUnlocked = !(O.policy && !O.policy.hasRepoHealth && (O.levelNum || 1) < 9);
       h += (O.dailyModifierId === 'single_implement' || !fanUnlocked ? 3 : 1);
     } else {
       h += 1;
@@ -242,6 +242,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
 
   // Mid-stage /code-review tactical choice
   if (O.pendingReviewChoice) {
+    if (has(legalIds,'limit-demo') && !has(legalIds,'review_fix')) return 'limit-demo';
     if (!policy.allowReviewPush || !has(legalIds, 'review_push')) {
       return pick('review_fix');
     }
@@ -266,6 +267,33 @@ export function chooseOptimalAction(O, legal, opts = {}) {
     return pick('review_push');
   }
 
+  if (O.analytics && !O.retroWindow) {
+    if (has(legalIds,'grill') && O.contextK > 90 && O.hoursLeft >= 5 && has(legalIds,'compact')) return 'compact';
+    return ['questionnaire','wizard','await-reply','grill','handoff','implement'].find(id => has(legalIds,id)) || pick('clear');
+  }
+  if (O.release && has(legalIds,'setup')) return 'setup';
+  if (has(legalIds,'begin-demo')) return 'begin-demo';
+  if (O.release && O.specDone) {
+    const next=['to-tickets','wizard',opts.d4Force==='implement'?'implement':'implement-spec','implement'].find(id=>has(legalIds,id));
+    if (next && O.contextK+metaOf(O,next).tokenCost>100 && O.contextK>50 && O.hoursLeft>metaOf(O,next).hourCost) return pick('clear');
+    return pick(next);
+  }
+  if (O.release && (!O.questionnaireDone || !O.researched)) {
+    return ['questionnaire','research','await-reply'].find(id=>has(legalIds,id)) || pick('clear');
+  }
+  if (O.release && !O.specDone) {
+    const next=legalIds.find(id=>id==='to-spec') || legalIds.find(id=>id.startsWith('wayfinder'));
+    if (next && O.contextK+metaOf(O,next).tokenCost>100 && O.contextK>50 && has(legalIds,'clear')) return 'clear';
+    return pick(next);
+  }
+  if (O.billing) {
+    if (!O.configured && has(legalIds,'setup')) return 'setup';
+    const next = legalIds.find(id => id.startsWith('wayfinder') || id === 'to-spec');
+    if (next && O.contextK + metaOf(O,next).tokenCost > 100 && has(legalIds,'clear') && O.hoursLeft > 1) return 'clear';
+    return pick(next);
+  }
+  if (has(legalIds,'await-reply')) return has(legalIds,'wizard') ? 'wizard' : 'await-reply';
+  if (has(legalIds,'deliver-plan')) return 'deliver-plan';
   if (O.pendingGlossaryChoice) return pick('glossary_precise');
 
   if (O.pendingWayfinderChoice) {
@@ -356,7 +384,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
   const compactH = costH('compact');
   const compactMinK = O.compactMinK ?? Math.max(55, smartMax - 25);
   const heaviestNoiseK = O.heaviestNoiseK ?? O.noisyK ?? 0;
-  const canSubOffload = has(legalIds, 'subagent') && heaviestNoiseK >= 18;
+  const canSubOffload = !policy.projectHistory && has(legalIds, 'subagent') && heaviestNoiseK >= 18;
   const subAfterK = canSubOffload ? Math.max(0, contextK - heaviestNoiseK + subK) : contextK + subK;
 
   // Risky policy: opportunistically use Denis's Shortcut when hours are tight or pressured.
@@ -427,7 +455,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
         || (O.overtimeDay || 0) > 0
         || O.dailyModifierId === 'friday_95k'
         || mode === 'cautious'
-        || (policy.id === 'ship_week_v2' && !canSubOffload);
+        || (!policy.hasRepoHealth && !canSubOffload);
       if (
         preferCompact
         && !capriceNoCompact
@@ -445,7 +473,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
 
     // 3. Cautious policy stays in Smart Zone on ALL non-build moves when hours allow
     //    (in ship_week_v2, /wayfinder immediately precedes /clear with zero Risk Zone penalties, so don't waste 1h on /compact right before /wayfinder)
-    if (mode === 'cautious' && nextK > smartMax && !(policy.id === 'ship_week_v2' && (id === 'wayfinder' || id.startsWith('wayfinder_pick_')))) {
+    if (mode === 'cautious' && nextK > smartMax && !(!policy.hasRepoHealth && (id === 'wayfinder' || id.startsWith('wayfinder_pick_')))) {
       if (canSubOffload && subAfterK + cK <= smartMax && hrsLeft >= subH + estRemH) return 'subagent';
       if (hasOpenWork(O) && contextK >= compactMinK && has(legalIds, 'compact') && hrsLeft >= compactH + estRemH) return 'compact';
     }
@@ -481,6 +509,11 @@ export function chooseOptimalAction(O, legal, opts = {}) {
     if (has(legalIds, 'wait-what')) return safeExec('wait-what');
   }
 
+  if (policy.projectHistory && has(legalIds,'subagent') && !realisticLax) {
+    const source = O.assignments?.find(job => job.sourceId);
+    if (source && hrsLeft >= subH + costH(source.next) && contextK + subK <= RISK_MAX) return 'subagent';
+  }
+
   // Proactive Subagent offload for bugOnly / noisy starts before diagnose or when no_compact
   if (O.bugOnly && O.bugActive && !O.bugFixed) {
     const diagStepsLeft = (O.twoStepDiagnose && !O.diagnoseRedTestReady) ? 2 : 1;
@@ -510,7 +543,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
   if (O.bugActive && !O.bugFixed && has(legalIds, 'diagnose')) return safeExec('diagnose');
   if (O.externalUnknown && !O.researched && has(legalIds, 'research')) return safeExec('research');
   if (O.stakeholderBlocked && !O.questionnaireDone && has(legalIds, 'questionnaire')) return safeExec('questionnaire');
-  const wizardBeforeWayfinderLimit = (mode === 'cautious' || policy.id === 'ship_week_v2') ? smartMax : RISK_MAX;
+  const wizardBeforeWayfinderLimit = (mode === 'cautious' || !policy.hasRepoHealth) ? smartMax : RISK_MAX;
   if (O.epicScale && !O.wayfound && O.humanWall && !O.wizardDone && contextK + costK('wizard') + costK('wayfinder') <= wizardBeforeWayfinderLimit && has(legalIds, 'wizard')) return 'wizard';
   if (!(O.epicScale && !O.wayfound) && O.uiFog && !O.prototyped && !O.handoffReady && O.humanWall && !O.wizardDone && contextK + costK('wizard') <= RISK_MAX && has(legalIds, 'wizard')) {
     return 'wizard';
@@ -539,6 +572,11 @@ export function chooseOptimalAction(O, legal, opts = {}) {
               ? (hrsLeft >= minNeededForArch && (realisticRoll >= (hrsLeft >= 6 ? 65 : 25) || (O.repoHealth ?? 100) <= 50))
               : (hrsLeft >= minNeededForArch && ((O.overtimeDay || 0) === 0 || (O.repoHealth ?? 100) <= 85 || archH === 0))
         );
+    // Research survives a reset. Keep the architect's caveat, discussion and
+    // implementation together in a fresh session instead of clearing after the ADR.
+    if (shouldArch && policy.projectHistory && O.scenarioId==='auth-middleware-debt'
+      && mode==='optimal' && postArchK>smartMax && has(legalIds,'clear')
+      && hrsLeft>=clearH+archH+costH('grill')+costH('implement')) return 'clear';
     if (shouldArch) return safeExec('arch');
   }
   if (O.archSurveyed && !O.archPlanned && has(legalIds, 'grill')) {
@@ -584,9 +622,13 @@ export function chooseOptimalAction(O, legal, opts = {}) {
 
   // Planning flow
   if (O.multiTicket && !O.specDone && has(legalIds, 'to-spec')) return safeExec('to-spec');
-  if (O.multiTicket && !O.ticketsDone && has(legalIds, 'to-tickets')) return safeExec('to-tickets');
+  if (O.multiTicket && !O.ticketsDone && has(legalIds,'to-tickets')) {
+    if (policy.projectHistory && O.scenarioId==='pay-nightshift-pack' && contextK+costK('to-tickets')>smartMax
+      && has(legalIds,'clear') && hrsLeft>clearH) return 'clear';
+    return safeExec('to-tickets');
+  }
   if (O.humanWall && !O.wizardDone && has(legalIds, 'wizard')) {
-    if (policy.id === 'ship_week_v2' && O.multiTicket && O.ticketsDone && contextK + costK('wizard') > smartMax && has(legalIds, 'clear') && hrsLeft >= clearH + costH('wizard') + 1) {
+    if (!policy.hasRepoHealth && O.multiTicket && O.ticketsDone && contextK + costK('wizard') > smartMax && has(legalIds, 'clear') && hrsLeft >= clearH + costH('wizard') + 1) {
       return 'clear';
     }
     return safeExec('wizard');
@@ -600,6 +642,20 @@ export function chooseOptimalAction(O, legal, opts = {}) {
     const fanK = costK('implement-spec');
     const remTickets = O.ticketsRemaining ?? 2;
     const deadline = O.buildDeadline;
+    const graph = metaOf(O,'implement-spec').forecast;
+    if (graph?.build && mode==='optimal' && !d4Force && has(legalIds,'implement-spec')) {
+      const checked = metaOf(O,'subagent').forecast?.followUp;
+      if (has(legalIds,'subagent') && checked?.build && checked.nextK<=RISK_MAX
+        && checked.hoursAfterRework>=0 && graph.reviewRisk>checked.reviewRisk) return 'subagent';
+      // A full parent session may need a clear, isolated workers never do.
+      if (graph.nextK>RISK_MAX && has(legalIds,'clear') && hrsLeft>=clearH+fanH) return 'clear';
+      if (graph.nextK<=RISK_MAX && graph.hoursAfterRework>=0) return 'implement-spec';
+    }
+    if (metaOf(O,'implement').forecast?.build && has(legalIds,'implement') && !realisticLax
+      && (d4Force==='implement' || (d4Force!=='implement-spec' && mode==='cautious') || graph?.hoursAfterRework<0)) {
+      if (contextK+remTickets*impK>smartMax && has(legalIds,'clear') && hrsLeft>=clearH+remTickets) return 'clear';
+      return 'implement';
+    }
     if (deadline?.fanoutOnly && has(legalIds, deadline.fanFirst) && !d4Force && mode === 'optimal') return deadline.fanFirst;
     const needSerialH = remTickets * impH + Math.max(0, remTickets - 1) * clearH;
     const needSerialWithInitClear = (deadline?.serial ?? needSerialH)
@@ -609,7 +665,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
       remTickets >= 2
       || (mode !== 'realistic' && O.implementDirtyInWindow && hrsLeft < clearH + impH && hrsLeft >= fanH)
     );
-    const isV2 = policy.id === 'ship_week_v2';
+    const isV2 = !policy.hasRepoHealth;
     const d4Factors = Array.isArray(O.d4CompromiseFactors) ? O.d4CompromiseFactors : [];
     const d4CleanV2 = isV2 && d4Factors.length === 0;
     let pickFan = false;
@@ -662,7 +718,7 @@ export function chooseOptimalAction(O, legal, opts = {}) {
 
     // Serial /implement path
     const minAfterImpClear = Math.max(1, impH);
-    if (O.implementDirtyInWindow && has(legalIds, 'clear') && hrsLeft >= clearH + minAfterImpClear && !(mode === 'realistic' && realisticRoll < 40)) return 'clear';
+    if (O.implementDirtyInWindow && !O.canContinueBuild && has(legalIds, 'clear') && hrsLeft >= clearH + minAfterImpClear && !(mode === 'realistic' && realisticRoll < 40)) return 'clear';
     if ((contextK + impK > smartMax || O.windowCompacted) && has(legalIds, 'clear') && hrsLeft >= Math.max(needSerialH, 1) + clearH && !realisticLax) {
       return 'clear';
     }

@@ -22,7 +22,11 @@ export function currentRoute(view, S) {
   });
   const ready = prep.filter(item => item.done).length;
   if (prep.length) add('Prep', ready === prep.length, `${ready}/${prep.length}`);
-  if (m.bugOnly) {
+  if (m.billing) {
+    add('Map', files.wayfinderMap);
+    add('Branches', S.mission.wayfound);
+    add('Spec', files.spec);
+  } else if (m.bugOnly) {
     if (view.policy.twoStepDiagnose && S.mission.twoStepDiagnose) add('Reproduce', S.mission.diagnoseRedTestReady || S.mission.bugFixed);
     add('Fix', S.mission.bugFixed);
     add('Test', S.mission.bugFixed);
@@ -41,7 +45,7 @@ export function currentRoute(view, S) {
       add('Tickets', files.tickets);
     } else if (S.mission.needsGrill) add('Scope', S.mission.grilled);
     const total = m.ticketsTotal || 1;
-    add('Build', files.ticketsDoneCount >= total, `${files.ticketsDoneCount}/${total}`);
+    add('Build', files.ticketsDoneCount >= total, view.project && !m.ticketsTotal ? '' : `${files.ticketsDoneCount}/${total}`);
     add('Result', false);
   }
   // Fold a completed group, or defer the final result until preparation is complete.

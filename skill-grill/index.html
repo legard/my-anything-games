@@ -44,6 +44,7 @@
           <div id="stats" class="gauges" data-ga-hud="critical" data-i18n-aria="statsAria" aria-label="Stage resources"></div>
         </div>
 
+        <p hidden id="bot-opening" data-i18n="payBotOpening"></p>
         <article id="stack-space" class="space-panel stack-panel">
           <div class="space-header stack-space-header">
             <div class="space-heading stack-heading-row">
@@ -191,6 +192,7 @@
               <span class="news-bark" id="news-bark"></span>
             </div>
             <p class="news-consequence" id="news-consequence"></p>
+            <button type="button" id="diagnosis-proof" aria-haspopup="dialog" hidden></button>
             <div class="news-footer-row">
               <div class="news-cascade" id="news-cascade" hidden></div>
               <button type="button" class="ga-button tab-btn transition-debrief-btn" id="transition-debrief-btn" hidden></button>
@@ -434,7 +436,7 @@
     </section>
 
     <!-- Round 06: Two-Vector /code-review Choice Modal -->
-    <section id="review-choice-modal" class="ga-menu modal-card review-choice-modal" hidden role="dialog" aria-modal="true" aria-labelledby="review-choice-title">
+    <section id="review-choice-modal" class="ga-menu modal-card review-choice-modal" hidden role="dialog" aria-modal="true" aria-labelledby="review-choice-title" aria-describedby="review-choice-text">
       <div class="review-choice-head">
         <div class="portrait-frame portrait-sm" id="review-choice-portrait" aria-hidden="true"></div>
         <div class="review-choice-copy">
@@ -452,7 +454,7 @@
     </section>
 
     <!-- Ticket 05: Interactive GLOSSARY.md Wording Choice Modal -->
-    <section id="glossary-choice-modal" class="ga-menu modal-card review-choice-modal" hidden role="dialog" aria-modal="true" aria-labelledby="glossary-choice-title">
+    <section id="glossary-choice-modal" class="ga-menu modal-card review-choice-modal" hidden role="dialog" aria-modal="true" aria-labelledby="glossary-choice-title" aria-describedby="glossary-choice-text glossary-impact">
       <div class="review-choice-head">
         <div class="portrait-frame portrait-sm" id="glossary-choice-portrait" aria-hidden="true"></div>
         <div class="review-choice-copy">
@@ -462,15 +464,16 @@
         <button type="button" class="ga-button tab-btn tool-lang end-locale-btn" id="glossary-locale-btn" data-i18n-title="langSwitchTitle" data-i18n-aria="langSwitchAria" title="Switch language to Russian (RU)" aria-label="Switch language: currently English"><span class="lang-opt" data-lang-opt="ru">RU</span><span class="lang-sep">/</span><span class="lang-opt is-active" data-lang-opt="en">EN</span></button>
       </div>
       <p class="review-choice-text" id="glossary-choice-text"></p>
+      <p class="review-choice-text" id="glossary-impact" hidden></p>
       <div class="review-choice-actions" id="glossary-choice-actions"></div>
       <details class="choice-modal-help" id="glossary-choice-help">
-        <summary data-i18n="choiceModalHelpSummary">ⓘ How does this choice work?</summary>
+        <summary data-i18n="glossaryHelpTitle">ⓘ What stays after /clear?</summary>
         <p id="glossary-choice-help-body" data-i18n="glossaryChoiceHelpBody">Saving a term to GLOSSARY.md is free (0h, 0k), and the wording is tested after your next /clear: precise wording earns +10 score on build, while vague wording triggers a review mismatch.</p>
       </details>
     </section>
 
     <!-- Ticket 07: Interactive /wayfinder Frontier Branch Picker Modal -->
-    <section id="wayfinder-choice-modal" class="ga-menu modal-card review-choice-modal" hidden role="dialog" aria-modal="true" aria-labelledby="wayfinder-choice-title">
+    <section id="wayfinder-choice-modal" class="ga-menu modal-card review-choice-modal" hidden role="dialog" aria-modal="true" aria-labelledby="wayfinder-choice-title" aria-describedby="wayfinder-choice-text">
       <div class="review-choice-head">
         <div class="portrait-frame portrait-sm" id="wayfinder-choice-portrait" aria-hidden="true"></div>
         <div class="review-choice-copy">
@@ -482,7 +485,7 @@
       <p class="review-choice-text" id="wayfinder-choice-text"></p>
       <div class="review-choice-actions" id="wayfinder-choice-actions"></div>
       <details class="choice-modal-help" id="wayfinder-choice-help">
-        <summary data-i18n="choiceModalHelpSummary">ⓘ How does this choice work?</summary>
+        <summary data-i18n="wfHelpTitle">ⓘ Why one branch at a time?</summary>
         <p data-i18n="wayfinderChoiceHelpBody">Pick one open frontier branch per session. Run /clear between branches — wayfinder:map stays safe in Repo Files. A key branch lifts Fog of War into Out of Scope and saves hours.</p>
       </details>
     </section>
@@ -792,7 +795,19 @@
 
       <div id="panel-rules" class="guide-body" tabindex="0">
         <div id="guide-panel-quick" class="guide-panel-quick" role="tabpanel" aria-labelledby="guide-tab-quick">
-          <p class="guide-quick-goal" data-i18n-html="guideQuickGoal"><b>Run goal</b> Finish each stage on time and keep Repo Health above 0%.</p>
+          <details class="guide-team">
+            <summary>
+              <span class="guide-quick-goal" data-i18n-html="guideQuickGoal"><b>You're the tech lead</b> Finish each stage on time and keep Repo Health above 0%.</span>
+              <strong data-i18n="guideTeam">Your team</strong>
+            </summary>
+            <p data-i18n="guideLead"></p>
+            <ul>
+              <li><img src="assets/characters/lena-pitch.webp" alt=""><div><b data-i18n="speaker_lena"></b><span data-i18n="teamLena"></span></div></li>
+              <li><img src="assets/characters/denis-cocky.webp" alt=""><div><b data-i18n="speaker_denis"></b><span data-i18n="teamDenis"></span></div></li>
+              <li><img src="assets/characters/bot-smart.webp" alt=""><div><b data-i18n="speaker_bot"></b><span data-i18n="teamBot"></span></div></li>
+              <li><img src="assets/characters/matt-explain.webp" alt=""><div><b data-i18n="speaker_matt"></b><span data-i18n="teamMatt"></span></div></li>
+            </ul>
+          </details>
           <div class="guide-playbook">
             <div class="guide-routes-strip">
               <div id="book-route"></div>
@@ -977,6 +992,12 @@
         <button type="button" class="ga-button" data-primary id="guide-close" data-i18n="guideClose">Play</button>
       </div>
     </section>
+    <dialog id="project-journal" aria-labelledby="project-title">
+      <header><h2 id="project-title" data-i18n="projectTitle">Week history</h2>
+        <button type="button" class="ga-button" id="project-close" autofocus data-i18n="closeBtn">Close</button>
+      </header>
+      <div id="project-body"></div>
+    </dialog>
     <dialog id="week-desk" aria-labelledby="desk-title">
       <header>
         <h2 id="desk-title" data-i18n="deskTitle">My desk</h2>

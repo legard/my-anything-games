@@ -70,7 +70,7 @@ export function normalizeSkillId(rawId) {
 }
 
 export function getCodexCardArtPath(rawId, shift = 'day') {
-  const id = normalizeSkillId(rawId);
+  const id = rawId === 'await-reply' ? 'questionnaire' : rawId === 'deliver-plan' ? 'grill-me' : normalizeSkillId(rawId);
   if (!id || !CODEX_VALID_ID_SET.has(id)) return '';
   if (id === 'continue') return 'assets/boundaries/continue.webp';
   if (CODEX_BOUNDARY_ID_SET.has(id)) {
@@ -191,6 +191,12 @@ export function getPhaseBoundaryTree(locale = DEFAULT_LOCALE, policy = null) {
     question: t(loc, `codex_boundaries.${step.id}.question`),
     whenYes: resolvePolicyCodexText(loc, `codex_boundaries.${step.id}.whenYes`, isRoguelite),
     tradeoff: resolvePolicyCodexText(loc, `codex_boundaries.${step.id}.tradeoff`, isRoguelite),
+    ...(policy?.projectHistory && step.id === 'handoff' && {
+      whenYes:t(loc,'kitWhen'),tradeoff:t(loc,'kitSession'),
+    }),
+    ...(policy?.projectHistory && step.id === 'subagent' && {
+      question:t(loc,'projectQuestion'),whenYes:t(loc,'projectWhen'),tradeoff:t(loc,'projectAvoid'),
+    }),
   }));
 }
 
@@ -230,6 +236,31 @@ export function getCodex(locale = DEFAULT_LOCALE, policy = null) {
     artPathNight: getCodexCardArtPath(meta.id, 'night'),
   }));
 
+  if (policy?.projectHistory) {
+    cards.find(card=>card.id==='pr').shelfEffect=t(loc,'relBuilt');
+    cards.find(card => card.id === 'wayfinder').shelfEffect = t(loc,'billCodex');
+    cards.find(card => card.id === 'arch').shelfEffect = t(loc,'authCodex');
+    Object.assign(cards.find(card => card.id === 'subagent'), {
+      symptom:t(loc,'projectQuestion'), shelfEffect:t(loc,'projectWhen'),
+      avoidWhen:t(loc,'projectAvoid'),promptExample:t(loc,'projectPrompt'),transferPrompt:t(loc,'projectPrompt'),
+    });
+    Object.assign(cards.find(card => card.id === 'triage'), {
+      symptom:t(loc,'inboxWhen'), shelfEffect:t(loc,'inboxResult'), avoidWhen:t(loc,'inboxAvoid'),
+    });
+    Object.assign(cards.find(card => card.id === 'implement-spec'), {
+      title:t(loc,'graphTitle'),symptom:t(loc,'graphChoose'),shelfEffect:t(loc,'graphRun'),avoidWhen:t(loc,'graphTime'),
+      transferPrompt:t(loc,'graphPrompt',{task:'{task}'}),
+    });
+    cards.find(card => card.id === 'implement').avoidWhen = t(loc,'manualAdvice');
+    Object.assign(cards.find(card => card.id === 'diagnose'), {
+      symptom:t(loc,'raceHint'), shelfEffect:t(loc,'projectDiagnostic'), avoidWhen:t(loc,'raceWarning'),
+    });
+    cards.find(card => card.id === 'wizard').shelfEffect = t(loc,'wizardHint');
+    cards.find(card => card.id === 'questionnaire').shelfEffect = t(loc,'surveyGoal');
+    cards.find(card => card.id === 'grill-me').shelfEffect = t(loc,'pitchNoDocs');
+    cards.find(card => card.id === 'handoff').shelfEffect = t(loc,'kitWhen');
+    cards.find(card => card.id === 'prototype').shelfEffect = t(loc,'couponTry');
+  }
   const flavors = Object.fromEntries(cards.map((c) => [c.id, c.flavor]));
   flavors['diagnosing-bugs'] = flavors.diagnose || '';
 
@@ -262,7 +293,7 @@ export function getCodex(locale = DEFAULT_LOCALE, policy = null) {
 
   return {
     locale: loc,
-    policyId: isRoguelite ? 'roguelite_v1' : 'ship_week_v2',
+    policyId: policy?.id || (isRoguelite ? 'roguelite_v1' : 'ship_week_v2'),
     categories,
     cards,
     boundaryTree,
@@ -584,6 +615,44 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE, policy = null)
     };
   });
 
+  // Only recommend work backed by this run's version and recorded checks.
+  const r=S?.mission?.release;
+  let workflow;
+  if (r?.decision?.outcome) {
+    const warning=r.decision.blocker==='warning';
+    const issue=S.project.materials.some(x=>x.detailKey==='refundMismatch');
+    const key=warning?'demoNoticePrompt':r.decision.blocker?'demoStatusPrompt':'demoTestPrompt';
+    const card=cardsById[warning?'questionnaire':r.decision.blocker?'research':'to-spec'];
+    const reason=t(loc,warning?'relBlock_warning':r.decision.blocker?'relBlock_integration':
+      issue?'refundMismatch':'relDocuments');
+    const transferPrompt=t(loc,key);
+    recommendations.splice(0,recommendations.length,{...card,reason,transferPrompt,promptExample:transferPrompt});
+    const documents={setup:'docs/agents/',grill:'GLOSSARY.md','to-spec':'SPEC.md','to-tickets':'TICKETS',
+      prototype:'proto/cart-coupons',handoff:'handoff.md',questionnaire:'to-questionnaire.md',
+      'implement-spec':'PR',wizard:'RELEASE-100/grant'};
+    workflow=codex.cards.filter(c=>c.id!=='continue').map(c=>{
+      const move=fullLog.findLast(e=>e.ok && e.action===c.id);
+      const records=S.project.materials.filter(x=>move && x.stage===move.stageNum &&
+        (c.id!=='implement-spec' || x.jobs?.some(job=>job.fresh)));
+      const record=records.findLast(x=>x.name===documents[c.id]) ||
+        records.findLast(x=>(x.action===c.id && x.choice!=='skip') || x.checks.includes(c.cmd));
+      const stage=move?.stageNum || record?.stage;
+      const material=record || records.find(x=>x.stage===stage && x.name==='brief');
+      const result=record?t(loc,record.detailKey,record.params):move?.consequence?.key?
+        t(loc,move.consequence.key,move.consequence.params):c.shelfEffect;
+      return {cmd:c.cmd,used:Boolean(stage),situation:c.symptom,stage,source:material?.name,result};
+    });
+    // A skill used on Monday may still be an untried approach to Friday's graph.
+    for (const id of ['implement','implement-spec']) {
+      const card=cardsById[id];
+      const row=workflow.find(item=>item.cmd===card.cmd);
+      if (!row.used) Object.assign(row,{stage:10,source:'RELEASE-100'});
+      else if (row.stage!==10) {
+        workflow.push({cmd:card.cmd,used:false,situation:card.symptom,stage:10,source:'RELEASE-100',result:card.shelfEffect});
+      }
+    }
+  }
+
   const primaryCmd = (recommendations[0] && recommendations[0].cmd) || '/grill-with-docs';
   const summary = isL2Focus
     ? t(loc, 'tpSummaryCleanWithL2', { cmd: primaryCmd })
@@ -597,7 +666,8 @@ export function buildTomorrowPlan(input, locale = DEFAULT_LOCALE, policy = null)
     mistakeCount: mistakes.length,
     directHintCount,
     tornadoCount: trail.tornadoHits || 0,
-    summary,
+    summary:workflow?t(loc,'demoWorkflow'):summary,
+    ...(workflow && {workflow}),
     recommendations,
     boundaryTree: codex.boundaryTree,
   };
@@ -665,6 +735,7 @@ export function buildAgentsMdSnippet(planOrState, stateOrLocale = {}, localeArg)
 }
 
 const D4_FACTOR_KEY_BY_ID = Object.freeze({
+  amount_units:'amountConflict',
   noisy_spec: 'forecastD4FactorNoisySpec',
   spec_compacted: 'forecastD4FactorSpecCompacted',
   no_glossary_or_oral: 'forecastD4FactorNoGlossaryOrOral',
@@ -691,7 +762,7 @@ function formatGuardrailPreviewEntry(entry, loc) {
       : t(loc, 'forecastGuardrailSmartCompactWindow', { file });
   } else if (entry.id === 'spec_fanout') {
     text = entry.kind === 'd4_cut'
-      ? t(loc, 'forecastGuardrailSpecFanoutD4', { file })
+      ? t(loc, entry.graph ? 'contractGuard' : 'forecastGuardrailSpecFanoutD4', { file })
       : t(loc, 'forecastGuardrailSpecFanoutNoisy', { file });
   }
   return { ...entry, text };

@@ -47,6 +47,10 @@
       const act = find(a);
       if (!act) return false;
       let payload = act;
+      if (a?.target !== undefined && act.targets) {
+        if (!act.targets.some(option => option.target === a.target)) return false;
+        payload = { ...act, target: a.target };
+      }
       if (a && typeof a === 'object' && a.replaceSlot !== undefined) {
         if (!Number.isInteger(a.replaceSlot) || a.replaceSlot < 0 || a.replaceSlot >= (act.replaceSlotCount || 0)) {
           return false;
@@ -55,7 +59,7 @@
       }
       def.apply(S, payload, tools);
       S.stepSeq = (Number(S.stepSeq) || 0) + 1;
-      if (!S.rolledBack) {
+      if (!S.rolledBack && payload.consumesTurn !== false) {
         S.turn += 1;
       }
       emit('step', payload);

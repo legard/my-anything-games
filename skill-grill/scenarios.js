@@ -651,7 +651,7 @@ export const SCENARIO_POOL = [
     title: 'Оплата подписки в два клика',
     speaker: 'lena',
     emotion: 'pitch',
-    missionText: 'Новое репо пустое, детали оплаты ещё в тумане. К пятнице нужен рабочий PR оплаты в два клика.',
+    missionText: 'За смену подготовь оплату к проверке. В пятницу покажем её клиенту.',
     bark: 'Запустим оплату без хаоса!',
     stackBlocks: [
       { kind: 'task', label: 'Бриф оплаты от Лены', tokensK: 12, noise: false, jargon: false },
@@ -695,7 +695,7 @@ export const SCENARIO_POOL = [
     title: 'Завал тикетов по вебхукам',
     speaker: 'denis',
     emotion: 'rush',
-    missionText: 'В трекер прилетело 14 сырых задач по вебхукам от смежников. Давай просто возьмём верхнюю в код?',
+    missionText: 'В трекере 14 заявок о сбоях вебхуков. Разберись, какие из них Бот уже может взять в работу.',
     bark: 'Да бери верхний тикет, чего ждать!',
     stackBlocks: [
       { kind: 'logs', label: 'Сырой дамп 14 чужих задач', tokensK: 16, noise: true, jargon: false },
@@ -742,7 +742,7 @@ export const SCENARIO_POOL = [
     title: 'Плавающий сбой вебхуков',
     speaker: 'denis',
     emotion: 'panic',
-    missionText: 'Вебхук валится раз в пять отправок, а у меня всё зелёное! Поймай падающий тест и закрой фикс в одном окне!',
+    missionText: 'Примерно раз в пять отправок вебхук даёт сбой. Воспроизведи ошибку и исправь её в одном чате.',
     bark: 'У меня работало, а в проде пожар!',
     stackBlocks: [
       { kind: 'logs', label: 'Обрывки логов вебхуков', tokensK: 56, noise: true, jargon: false },
@@ -908,7 +908,7 @@ export const SCENARIO_POOL = [
     title: 'Ком грязи в проверках доступа',
     speaker: 'denis',
     emotion: 'rush',
-    missionText: 'Права проверяются в шести файлах. Впихнём ещё один if за час — или потратим время на обзор и рефактор?',
+    missionText: 'Права доступа проверяются в шести файлах. Добавим ещё одну проверку или соберём их в одном месте?',
     bark: 'Влепим enum ролей — никто не заметит!',
     stackBlocks: [
       { kind: 'logs', label: 'Клубок дублей проверок ролей', tokensK: 40, noise: true, jargon: false },
@@ -958,7 +958,7 @@ export const SCENARIO_POOL = [
     title: 'Переезд биллинга без простоя',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'Переезд биллинга без простоя — в одну спеку не влезет! Разложи карту развилок и закрывай по одной за сессию.',
+    missionText: 'Перенеси платежи в новую базу без остановки магазина. Составь карту вопросов. На каждый нужен свой чат.',
     bark: 'Простой биллинга нам не простят!',
     wayfinder: {
       destination: 'inplace',
@@ -1047,7 +1047,7 @@ export const SCENARIO_POOL = [
     title: 'Спор по метрикам и ключи OAuth',
     speaker: 'lena',
     emotion: 'skeptic',
-    missionText: 'Спор о формуле оттока, нет ключей OAuth и передачи коллеге. Закрой обе стены и закрепи правила в репо!',
+    missionText: 'Согласуй формулу оттока клиентов, запиши её в репо и передай коллеге. Получи ключи OAuth.',
     bark: 'Без ответов коллег и ключей встанем!',
     flags: { handoffExternal: true },
     stackBlocks: [
@@ -1095,7 +1095,7 @@ export const SCENARIO_POOL = [
     title: 'Пакет тикетов в ночную смену',
     speaker: 'denis',
     emotion: 'rush',
-    missionText: 'Пакет чеков горит, а в Стеке жаргон! Разбери туман, выложи дневной план в Файлы репо и рви в Ночную смену!',
+    missionText: 'Бот сыплет терминами, а чат забит черновиками. Успеешь за дневную смену подготовить план чеков к ночной?',
     bark: 'Запускай веер на ночь — утром в прод!',
     stackBlocks: [
       { kind: 'task', label: 'Черновик разбора чеков', tokensK: 52, noise: false, jargon: false },
@@ -1145,7 +1145,7 @@ export const SCENARIO_POOL = [
     title: 'Пятничный релиз платёжного ядра',
     speaker: 'lena',
     emotion: 'urgent',
-    missionText: 'Финал недели! Жаргон, чужой API, ответы юристов, макет, ключи и развилка. Доведи PR до прода без торнадо!',
+    missionText: 'Сегодня запускаем оплату. Уточни требования юристов, проверь макет и подключи платёжный сервис.',
     bark: 'Пятница, 17:00 — держи Умную зону!',
     wayfinder: {
       destination: 'spec',

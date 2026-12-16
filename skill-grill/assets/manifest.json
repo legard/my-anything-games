@@ -390,13 +390,13 @@
       },
       "source": {
         "kind": "generated",
-        "provider": "antigravity-image-generator",
+        "provider": "openai-imagegen",
         "license": "own",
-        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration (warm Day Shift palette). On the left side of a wooden studio desk, Denis (matching reference denis.png: tousled dark hair, oversized plum hoodie #553061 with canary drawstrings, headphones around neck, blank crimson coffee mug beside him) leans forward with a cocky smirk, dramatic index finger hovering right above the keyboard of an open dark laptop. On the right side, Bot (matching reference bot.png: wine-magenta #842950 and cream #fff5cc retro monitor robot with glowing emerald glass thermometer bulb on top) tilts its head innocently with wide curious glowing canary-yellow eyes and an empty clean aura above its head. Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots, palette #e3a94b / #ffe174 / #fff5cc / #241f3a / #842950 / #20584d / #a7353a / #553061. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
-        "sha256": "9b12ce50e02951779b7aa43f38a6427510ebed67fe2414177119e3dc819ba0e0",
-        "at": "2026-12-07T23:27:07.946604Z"
+        "prompt": "Redraw this one supplied Skill Grill comic panel as a polished replacement frame for the same scene. Widescreen 16:9 edge to edge landscape. Keep exactly the reference character designs, front proportions, simple flat 2D bold dark plum ink contour with halftone dots, warm golden office background and wooden table. The story is that the player is the tech lead holding the cards and these two coworkers wait for the player's decision. First-person perspective from my chair across the table. In the lower center foreground, my single left hand seen from my viewpoint rises from the bottom edge holding a small fan of THREE distinct rectangular game cards with cream borders, thick dark outlines and ONE big simple symbol centered on each colored face: a dark magnifying glass on gold, a white gear on teal, a yellow lightning bolt on plum. Keep all three card symbols easy to read at thumbnail size. Across the desk Denis on the left, same tousled dark hair, headphones and plum hoodie with yellow cords, looks directly at me with a cheeky raised brow and smile, suggesting the lightning card with a relaxed open palm gesture; blank red coffee mug on the desk. On the right the same adorable wine-and-cream retro robot with a green glowing bulb, same big yellow eyes, slightly tilts its head inquisitively towards the viewer and waits. Keep both faces fully unobstructed and large, isolated against warm yellow. Make the relationship crystal clear: I hold the cards, neither other character touches them. Eliminate the laptop and keyboard. Exactly one human visible across the table, one robot and my foreground hand. NO card labels, letters, numbers, speech bubbles, captions, text, writing, logos, panels within panels or watermarks.",
+        "sha256": "d63a48f5ec79822bb1d8970fe4feeea21264bf5cacd472eed457b518dd2d037b",
+        "at": "2026-12-15T19:42:12.767Z"
       },
-      "derivedFrom": "characters/matt-calm.webp"
+      "derivedFrom": "characters/denis-cocky.webp"
     },
     {
       "path": "cutscenes/strip_act1_open-p3.webp",
@@ -543,13 +543,13 @@
       },
       "source": {
         "kind": "generated",
-        "provider": "antigravity-image-generator",
+        "provider": "openai-imagegen",
         "license": "own",
-        "prompt": "Wide 16:9 2D Western indie pop-comic book panel illustration (high-stakes Friday afternoon deadline tension, dramatic crimson-amber lighting). On the studio wall behind, a large bold round analog clock glows urgent crimson red (#a7353a) with thick clock hands nearing the final hour (purely geometric tick marks, ZERO numbers). In the foreground, Lena (matching reference lena.png: dark chestnut wavy bob, emerald green blazer) looks intensely stressed while holding a clipboard showing three crisp graphic icons: a stylized crimson beetle-bug icon, a golden key/padlock icon, and a gear icon (pure icons, ZERO text). Bold #241f3a ink outlines, flat cel-shading, Ben-Day halftone dots. Not 3D, not photorealistic. STRICTLY ZERO TEXT, ZERO LETTERS, ZERO NUMBERS, ZERO SPEECH BUBBLES, ZERO CAPTIONS, ZERO WATERMARKS.",
-        "sha256": "0fb00b199cc543edde762899fd0416c07bed4d008f3dd162b92b8f36f66a121a",
-        "at": "2026-12-07T23:27:07.946604Z"
+        "prompt": "Edit this supplied 16:9 pop comic panel for the game Skill Grill. This is a precise correction to the illustration, keep the same image composition, same character Lena with her green jacket and same worried expression addressing the viewer, same ink outlines, halftone amber background and red analog deadline clock set to four o'clock. On the clipboard, replace ALL its icons with three entirely separate, bold and clean pictograms. At upper left draw a simple teal branching decision tree of three small connected square nodes. Upper right draw a golden padlock and key. Centered below the pair draw a miniature smartphone outline displaying a simple rectangular colored button. These represent decisions, access credentials and testing a mobile mockup. Icons must be large enough to read, visually balanced across the cream clipboard paper, dark plum outlines, spare geometric shapes. No beetle, insects or bug icons, gears, no text, no letters or numbers, no speech bubbles, no UI overlay. Match the flat 2D original and keep everything outside the clipboard the same. Widescreen landscape 16:9.",
+        "sha256": "eba97baf93400d00973e933b50ba7eae69bc9428df9b7ba1b6a1ae8c277db1a6",
+        "at": "2026-12-15T19:42:12.776Z"
       },
-      "derivedFrom": "characters/matt-calm.webp"
+      "derivedFrom": "characters/lena-urgent.webp"
     },
     {
       "path": "cutscenes/strip_friday_boss-p2.webp",

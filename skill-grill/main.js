@@ -1,9 +1,13 @@
+import { authSession, guestAttempt } from './thursday.js';
+import { checkoutSamples } from './project.js';
+import { askActOne, diagnosisTrace, releaseResult, openWorkshop, integrationResult, jobLine, guestConsole, decisionMap } from './workshop-ui.js';
 import GAME_RULES, {
   SKILLS,
   INTRODUCES,
   PERSONAS,
   TROPHIES,
   CAMPAIGN_RETRO_FILE_BY_ID,
+  DIAGNOSE_FIX_HOURS,
   getViewModel,
   getModePolicy,
   getHandoffCapK,
@@ -275,11 +279,14 @@ const ui = {
   reviewChoiceTitle: $('#review-choice-title'),
   reviewChoiceText: $('#review-choice-text'),
   reviewChoiceActions: $('#review-choice-actions'),
+  reviewHelpSummary: $('#review-choice-help summary'),
+  reviewHelpBody: $('#review-choice-help-body'),
   glossaryChoiceModal: $('#glossary-choice-modal'),
   glossaryLocaleBtn: $('#glossary-locale-btn'),
   glossaryChoicePortrait: $('#glossary-choice-portrait'),
   glossaryChoiceTitle: $('#glossary-choice-title'),
   glossaryChoiceText: $('#glossary-choice-text'),
+  glossaryImpact: $('#glossary-impact'),
   glossaryChoiceActions: $('#glossary-choice-actions'),
   glossaryChoiceHelpBody: $('#glossary-choice-help-body'),
   wayfinderChoiceModal: $('#wayfinder-choice-modal'),
@@ -469,6 +476,7 @@ const RUN_RECORD_KEY = 'skill-grill-run-record-v1';
 const DAILY_HISTORY_KEY = 'skill-grill-daily-history-v1';
 const LESSONS_KEY = 'skill-grill-viewed-lessons-v1';
 const MASTERY_KEY = 'skill-grill-mastery-v1';
+const REPLAY_KEY = 'skill-grill-replay-v1';
 const CODEX_SEEN_KEY = 'skill-grill-codex-seen-v1';
 const RESET_GEN_KEY = 'skill-grill-reset-gen-v1';
 
@@ -486,6 +494,7 @@ const PROGRESS_STORAGE_KEYS = new Set([
   LESSONS_KEY,
   MASTERY_KEY,
   CODEX_SEEN_KEY,
+  REPLAY_KEY,
 ]);
 
 function readResetGeneration() {
@@ -1144,7 +1153,7 @@ function resolveMobileFocusInfo(view) {
       if (chip) {
         if (isCampaignRetro) {
           cmd = chip.envFile ? `${chip.envFile} · ${chip.name}` : `/retro · ${chip.name}`;
-          desc = chip.effect || '';
+          desc = view.project && mission.scenarioId === 'wh-flaky-bug' ? chip.principle + ' ' + chip.effect : chip.effect || '';
           return {
             id: act.id,
             cmd,
@@ -1233,6 +1242,7 @@ function renderMobileConfirmDock(view) {
   }
 
   ui.mobileConfirmDock.classList.add('is-active');
+  ui.mobileConfirmDock.classList.toggle('show-clear-preview',Boolean(resolved.forecast?.clearSummary));
   if (ui.mcdIdle) ui.mcdIdle.hidden = true;
   if (ui.mcdActive) ui.mcdActive.hidden = false;
   if (ui.mcdCmd) ui.mcdCmd.textContent = resolved.cmd;
@@ -1250,6 +1260,7 @@ function renderMobileConfirmDock(view) {
     ui.mcdDesc.textContent = resolved.id === 'clear' && resolved.forecast?.lossWarning
       ? resolved.forecast.lossWarning : (resolved.desc || '');
   }
+  renderClearSummary(ui.mcdActive, ui.mcdForecast, ui.mcdDesc, resolved.forecast?.clearSummary);
   if (ui.mobileConfirmPlay) {
     ui.mobileConfirmPlay.textContent = resolved.unaffordable
       ? t('mobileConfirmNoHours')
@@ -2151,8 +2162,8 @@ const GUIDE_V2_HTML_MAP = Object.freeze({
 
 function syncGuideForPolicy(policy) {
   if (!ui.guide) return;
-  const isV2 = !policy || policy.id === 'ship_week_v2';
-  lastGuidePolicyId = isV2 ? 'ship_week_v2' : 'roguelite_v1';
+  const isV2 = !policy || policy.focusedTable;
+  lastGuidePolicyId = policy?.id || 'ship_week_v2';
   ui.guide.dataset.modePolicy = lastGuidePolicyId;
   ui.guide.querySelectorAll('[data-i18n]').forEach((el) => {
     const baseKey = el.getAttribute('data-i18n');
@@ -2161,6 +2172,27 @@ function syncGuideForPolicy(policy) {
   });
   ui.guide.querySelectorAll('[data-i18n-html]').forEach((el) => {
     const baseKey = el.getAttribute('data-i18n-html');
+    if (['guideRouteMultiPath','guideRulesS3Li8','guideRulesS4Li4','guideConflict'].includes(baseKey) && policy?.projectHistory) {
+      const key = {guideRouteMultiPath:'graphChoose',guideRulesS3Li8:'graphRun',guideRulesS4Li4:'graphTime',guideConflict:'graphRisk'}[baseKey];
+      el.textContent = t(key);
+      return;
+    }
+    if (baseKey === 'guideRulesS3Li11' && policy?.projectHistory) {
+      el.textContent = t('billCodex');
+      return;
+    }
+    if (baseKey === 'guideRouteBugPath' && policy?.projectHistory) {
+      el.innerHTML = '<code>/diagnosing-bugs</code> · ' + escapeHtml(t('projectDiagnostic'));
+      return;
+    }
+    if (baseKey === 'guideRulesS5Li3' && policy?.projectHistory) {
+      el.innerHTML = '<code>/handoff</code> · ' + escapeHtml(t('kitWhen')) + ' ' + escapeHtml(t('kitSession'));
+      return;
+    }
+    if (['guideRulesS2Li4','guideCheckCost'].includes(baseKey)) {
+      el.innerHTML = policy?.projectHistory ? `<b>${escapeHtml(t('workBudget'))}</b> · ${escapeHtml(t('workPhases'))}` : t(baseKey);
+      return;
+    }
     if (!baseKey || !GUIDE_V2_HTML_MAP[baseKey]) return;
     el.innerHTML = t(isV2 ? GUIDE_V2_HTML_MAP[baseKey] : baseKey);
   });
@@ -3707,6 +3739,14 @@ function buildComicPanels(stripId, archetypeId = 'architect') {
     ...p,
     imgUrl: `assets/cutscenes/${stripId}-p${p.num}.webp`,
   }));
+  if (stripId === 'strip_victory_epilogue' && kernel.S?.mission.release?.decision?.outcome) {
+    const end=getViewModel(kernel.S,currentLocale).campaign.ending;
+    const art=['lena-pitch','bot-smart','denis-respect','matt-approve'];
+    return {stripId,title:end.title,day:stripDict.day,panels:end.comic.map(({speaker,text},i)=>({
+      num:i+1,imgUrl:'assets/characters/'+art[i]+'.webp',caption:t('speaker_'+speaker),
+      bubbles:[{speaker,text,tail:'center'}],
+    }))};
+  }
   if (stripId === 'strip_victory_epilogue' && stripDict.endings) {
     const endKey = stripDict.endings[archetypeId] ? archetypeId : 'architect';
     const ep = stripDict.endings[endKey];
@@ -4024,7 +4064,9 @@ function renderComicOverlay() {
   const cur = activeComic.currentIdx;
   ui.comicCounter.textContent = t('comicPanelOf', { n: cur + 1, total });
   ui.comicPrev.disabled = cur <= 0;
-  ui.comicNext.textContent = cur >= total - 1 ? t('comicFinish') : t('comicNext');
+  const startWeek = activeComic.stripId === 'strip_act1_open' && !activeComic.fromGallery && !activeComic.isRewatch;
+  const summary = activeComic.stripId === 'strip_victory_epilogue' && !activeComic.fromGallery && kernel.S?.mission.release?.decision;
+  ui.comicNext.textContent = cur < total - 1 ? t('comicNext') : t(summary ? 'comicSummary' : startWeek ? 'comicStartWeek' : 'comicFinish');
 
   ui.comicPanels.innerHTML = '';
   ui.comicPanels.dataset.count = String(total);
@@ -4817,7 +4859,7 @@ function orchestrateMoveVfx({
       }
     }
     vfxEngine.spawnArcProjectile(fromPt, repoPt, { color: '#3be0b2', style: 'minibot', durationMs: 300, lift: 84 });
-    vfxEngine.spawnArcProjectile(fromPt, { x: repoPt.x + 26, y: repoPt.y - 8 }, { color: '#ffe174', style: 'minibot', durationMs: 340, lift: 52 });
+    if (!view.project) vfxEngine.spawnArcProjectile(fromPt, { x: repoPt.x + 26, y: repoPt.y - 8 }, { color: '#ffe174', style: 'minibot', durationMs: 340, lift: 52 });
     vfxEngine.spawnArcProjectile(fromPt, landedStackPt, {
       color: '#ffe174',
       label: '/implement',
@@ -5087,14 +5129,82 @@ function predictActionContextPreview(S, actId) {
   return predictActionContextPreviewWithRules(GAME_RULES, S, actId, currentLocale);
 }
 
-function buildActionForecast(actId) {
+function formatBudgetForecast(f, {includeBalance=true} = {}) {
+  const parts = includeBalance ? [t('workAfter', {left: formatUnit(currentLocale, 'hour', f.hoursAfter)})] : [];
+  if (includeBalance && f.conditionalRework) {
+    parts.push(t('couponIfMismatch',{left:formatUnit(currentLocale,'hour',f.hoursAfter-f.conditionalRework)}));
+  } else if (f.rework) parts.push(t('workRework', {left: formatUnit(currentLocale, 'hour', f.hoursAfterRework)}));
+  if (f.requirements.length) parts.push(t('workNeed', {cmd: f.requirements.map(id => SKILLS[id].shortCmd).join(' + ')}));
+  return parts.join(' · ');
+}
+
+// The desk and the touch confirmation share the same facts. Keep the plain
+// text forecast for inspectors, keyboard hints and earlier campaign versions.
+function renderClearSummary(container, title, detail, summary) {
+  container.classList.toggle('has-clear-summary', Boolean(summary));
+  if (!summary) return;
+  const { curK, nextK, price, left, unsaved, files, note, next } = summary;
+  title.innerHTML = `<span class="clear-metrics">
+    <span>${escapeHtml(t('clearStackAfter'))}<b>${curK}k → ${nextK}k</b></span>
+    <span><b>${escapeHtml(price)}</b>${escapeHtml(left)}</span>
+  </span>`;
+  const rows = [];
+  if (unsaved.length) {
+    rows.push(`<span class="clear-loss"><b>${escapeHtml(t('clearGone'))}</b>
+      <span>${unsaved.map(block => escapeHtml(block.label)).join(' · ')}</span></span>`);
+  }
+  const saved = files.map(file => `<code>${escapeHtml(file)}</code>`).join(' ');
+  rows.push(`<span class="clear-kept"><b>${escapeHtml(t(files.length ? 'clearKept' : 'forecastClearRepoEmpty'))}</b>
+    ${saved ? `<span>${saved}</span>` : ''}</span>`);
+  if (note) rows.push(`<span class="clear-next">${escapeHtml(note)}${next ? ` <code>${escapeHtml(next)}</code>` : ''}</span>`);
+  detail.innerHTML = rows.join('');
+}
+
+function buildActionForecast(actId,target) {
   if (!kernel.S || !actId || CASCADE_MODEL_INVOKED_IDS.has(actId)) return null;
   const preview = predictActionContextPreview(kernel.S, actId);
   if (!preview) return null;
-  const hoursPart = preview.hourCost > 0
+  let hoursPart = preview.hourCost > 0
     ? `−${formatUnit(currentLocale, 'hour', preview.hourCost)}`
     : t('freeCost');
 
+  const policy = getModePolicy(kernel.S);
+  const f = policy.projectHistory ? GAME_RULES.campaignForecast(kernel.S, actId, target) : null;
+  let clearSummary;
+  if (actId === 'clear' && preview.declarative && !kernel.S.mission.retroWindow) {
+    const {mission,project,shelf,stack,hoursLeft} = kernel.S;
+    const checkout = project && mission.scenarioId === 'pay-checkout-setup' && mission.grilled && !mission.ticketsDone;
+    const next = checkout && shelf.spec ? '/to-tickets' : '';
+    const brief = project?.materials.find(item => item.id === mission.briefId);
+    // Long Stack labels include the full interview or report after the heading.
+    // The player can still open the original block to read its contents.
+    const unsaved = preview.unsavedWorkingBlocks.map(({id,label}) => ({
+      label: stack.some(block=>block.id===id && block.kind==='summary-triage') ? t('inboxSummary')
+        : label.length > 48 ? label.split(' · ',1)[0] : label,
+    }));
+    const noise = stack.reduce((k,b)=>k + (b.noise ? b.tokensK : 0),0);
+    if (noise) unsaved.push({label:t('stackTagNoise')+' '+formatTokens(noise)});
+    const left = f ? formatBudgetForecast(f) : t('workAfter',{left:formatUnit(currentLocale,'hour',hoursLeft-preview.hourCost)});
+    let note = '';
+    if (checkout) note = next ? t('clearNext') : t('payLost');
+    else if (project && mission.tutorial && brief?.tokensK) note = t('clearReadBrief',{k:brief.tokensK});
+    else if (project) note = sessionChange('clear');
+    clearSummary = {curK:preview.curK, nextK:preview.nextK, price:hoursPart, left, unsaved,
+      files:preview.preservedFiles, next, note};
+  }
+  if (f) {
+    hoursPart += ' · ' + formatBudgetForecast(f);
+    if (f.ticket) hoursPart += ' · ' + f.ticket;
+    if (f.inputs.length) hoursPart += ' · ' + t('projectMissing') + ' · ' + f.inputs.map(x => t(x.msgKey) + ' +' + x.tokensK + 'k').join(' · ');
+    if (f.followUp?.build) hoursPart += ' · ' + t('contractLater',{
+      k:f.followUp.nextK,risk:f.followUp.reviewRisk,
+      success:f.hours+f.followUp.hours,
+      failure:f.hours+f.followUp.hours+f.followUp.rework,
+    });
+    else if (f.followUp) hoursPart += ' · ' + t(kernel.S.mission.num===9 ? 'archiveLater':'projectLater',{k:f.followUp.nextK,cost:formatUnit(currentLocale,'hour',f.hours+f.followUp.hours),risk:f.followUp.reviewRisk});
+    if (actId === 'subagent') hoursPart += ' · ' + t(GAME_RULES.canNightSubagentPrecheck(kernel.S) ? 'projectChecked' : 'projectChoice');
+    if (kernel.S.project && ['clear','compact','handoff'].includes(actId)) hoursPart += ' · ' + sessionChange(actId);
+  }
   // Clean R14 declarative forecast (ship_week_v2): pure arithmetic + factual world warnings, ZERO rolledBack/ok/verdict leaks!
   if (preview.declarative) {
     const zoneLabelClean = preview.zone === 'dumb'
@@ -5114,6 +5224,7 @@ function buildActionForecast(actId) {
       ].filter(Boolean).join(' ');
       return {
         zone: 'neutral',
+        clearSummary,
         text: `${preview.curK}k → 0k · ${hoursPart}`,
         lossWarning,
         guardrailNote,
@@ -5156,9 +5267,14 @@ function buildActionForecast(actId) {
 
     const addK = Number.isFinite(preview.nominalAddK) ? preview.nominalAddK : Math.max(0, preview.deltaK);
     const deltaStr = addK > 0 ? ` (+${addK}k)` : '';
-    const parts = [`${preview.curK}k → ${preview.nextK}k${deltaStr}`, hoursPart, zoneLabelClean];
+    const amount = preview.rawNextK > preview.riskMax
+      ? t('overloadCost',{cur:preview.curK,add:addK,raw:preview.rawNextK,limit:preview.riskMax,end:preview.nextK})
+      : `${preview.curK}k → ${preview.nextK}k${deltaStr}`;
+    const parts = [amount, hoursPart, zoneLabelClean];
     if (preview.reviewRisk > 0) {
-      parts.push(t('forecastReviewRisk', { risk: preview.reviewRisk }));
+      parts.push(actId === 'diagnose'
+        ? t('diagnoseRiskForecast', { risk: preview.reviewRisk, hours: formatUnit(currentLocale, 'hour', DIAGNOSE_FIX_HOURS) })
+        : t('forecastReviewRisk', { risk: preview.reviewRisk }));
     }
     let lossWarning = '';
     if (preview.zone === 'dumb') {
@@ -5169,7 +5285,7 @@ function buildActionForecast(actId) {
       const factorList = Array.isArray(preview.d4FactorLabels) && preview.d4FactorLabels.length > 0
         ? preview.d4FactorLabels.join(', ')
         : preview.d4Factors.join(', ');
-      lossWarning = t('forecastD4ConflictWarn', { n: preview.d4Factors.length, factors: factorList });
+      lossWarning = kernel.S.mission.graph ? factorList : t('forecastD4ConflictWarn', { n: preview.d4Factors.length, factors: factorList });
     }
     return {
       zone: preview.zone,
@@ -5482,6 +5598,9 @@ function buildPrepDisclosurePayload(view) {
 function buildDebtDisclosurePayload(view) {
   const debt = view && view.mission && view.mission.debtInfo;
   if (!debt) return null;
+  if (view.mission.reusesIsolation && debt.trailDebt) return {title:t('billDebt'),rows:[{text:t('churnCheck')}]};
+  if (view.mission.billing && debt.trailDebt) return {title:t('billDebt'),rows:[{text:t('billAccess')}]};
+  if (view.mission.auth) return {title:t('authTitle'),rows:[{text:t('authCodex')}]};
   if (debt.cleared && !debt.activeMud && !debt.trailDebt) {
     return {
       title: `✓ ${t('shelfDebtCleared')}`,
@@ -5573,6 +5692,9 @@ function buildCleanRunDisclosurePayload() {
 function buildScaleDisclosurePayload(view) {
   const m = view && view.mission;
   if (!m) return null;
+  if (m.billing) return {title:'BILLING-70',rows:[{text:t('billGoal')}]};
+  if (m.auth) return { title:'AUTH-42 · '+t('authTitle'),rows:[{text:t('authCriteria')}] };
+  if (view.project && !m.ticketsTotal && m.scenarioId === 'pay-checkout-setup') return {title:t('payIdea'),rows:[{text:t('projectBrief')}]};
   const title = m.offRepo
     ? t('core_scale_off_repo')
     : (m.bugOnly
@@ -5636,9 +5758,10 @@ function buildStatDisclosurePayload(statId, view) {
     const inRunMapNow = Boolean(view.run && view.run.active && view.run.phase === 'map' && view.status === 'playing');
     const badge = inRunMapNow ? t('hoursMapPlaceholder') : `${res.hoursLeft}/${res.hoursLimit}`;
     return {
-      title: t('meterHours'),
+      title: t(view.policy.projectHistory ? 'workBudget' : 'meterHours'),
       badge,
       rows: [
+        ...(view.policy.projectHistory ? [{ text: t('workPhases') }] : []),
         { text: t('discStatHoursScope') },
         { text: t('discStatHoursLoss') },
       ],
@@ -5714,10 +5837,11 @@ function illustratedNotes(notes) {
 function buildMemoryGuide(view) {
   const tips = {
     continue: t('memoryKeep'), clear: t('memoryClear'), handoff: t('memoryHandoff'),
-    subagent: t('memorySubagent'), compact: t('memoryCompact'),
+    subagent: view.project ? t(view.assignments.length ? 'projectWhen' : 'projectNoJob') : t('memorySubagent'), compact: t('memoryCompact'),
   };
   const notes = getPhaseBoundaryTree(currentLocale, view.policy)
-    .filter(step => step.id === 'continue' || view.actions.boundaries.some(action => action.id === step.id))
+    .filter(step => step.id === 'continue' || (view.project && view.campaign.stageNum >= 3 && step.id === 'subagent')
+      || view.actions.boundaries.some(action => action.id === step.id))
     .map(({ id, cmd }) => ({
       art: getCodexCardArtPath(id, view.shift.id),
       title: id === 'continue' ? t('memoryContinue') : cmd,
@@ -5965,7 +6089,7 @@ function showCardInfo(rawActId, anchor, { pin = false } = {}) {
   const metaSkill = SKILLS[actId];
   const cmd = metaSkill ? metaSkill.cmd : t(`act_${actId}_cmd`);
   let ru = t(`act_${actId}_ru`);
-  if ((isWfPick || actId === 'handoff' || actId === 'clear') && kernel.S) {
+  if ((isWfPick || actId === 'handoff' || actId === 'clear' || actId === 'diagnose') && kernel.S) {
     const viewNow = getViewModel(kernel.S, currentLocale);
     const branchAct = (viewNow.actions.focused || []).find((a) => a.id === rawActId)
       || (viewNow.actions.all || []).find((a) => a.id === rawActId);
@@ -6586,6 +6710,15 @@ function completeAcceptedStep(payload, uiCtx = null) {
     }
   }
 
+  if (uiCtx && S.project && S.ok && !S.rolledBack && ['triage','diagnose'].includes(actId)) {
+    const sceneId = actId === 'triage' ? 'hooks-mail' : 'hooks-reproduction';
+    if (S.project.scenes.some(x=>x.id===sceneId) && !S.project.seen.includes(sceneId)) S.project.seen.push(sceneId);
+  }
+  if (uiCtx && S.project && S.stage !== prevStage && !activeComic && view.lastStageDebrief?.stageNum === 1) {
+    for (const scene of S.project.scenes) {
+      if (['checkout-clicks','checkout-orchestration'].includes(scene.id) && !S.project.seen.includes(scene.id)) S.project.seen.push(scene.id);
+    }
+  }
   persistActiveState();
   syncJitCuesOnView(view, { reset: false });
 
@@ -6672,11 +6805,59 @@ function completeAcceptedStep(payload, uiCtx = null) {
   }
 }
 
+// Presentation preferences never participate in the save, clock or RNG.
+function rememberReplay(key,value) {
+  saveJson(REPLAY_KEY,{...loadPlainObject(REPLAY_KEY),[key]:value});
+}
+
+function resultReplayKey() {
+  const last=kernel.S.lastStageDebrief;
+  const task=kernel.S.project?.materials.find(item=>item.stage===last.stageNum)?.task;
+  return 'result/'+last.stageNum+'/'+(task || last.entries[0]?.stageTitle?.key || '');
+}
+
 function stepAction(actIdOrObj, extra = null) {
   if (activeModal !== null || activeComic !== null || activeTour !== null || G.status() !== 'playing') return;
   if (isResetGenerationStale()) return;
   const actId = typeof actIdOrObj === 'string' ? actIdOrObj : (actIdOrObj && actIdOrObj.id);
   if (!actId) return;
+  if (!actIdOrObj.target && getModePolicy(kernel.S).projectHistory && openWorkshop(kernel.S,actId,t,stepAction,buildActionForecast,G.legalActions)) {
+    hideCardInfo();
+    clearStackHoverPreview();
+    return;
+  }
+  if (kernel.S.project && kernel.S.mission.num <= 3 && !actIdOrObj.target && ['grill','triage','diagnose'].includes(actId)) {
+    const action = G.legalActions().find(a => a.id === actId);
+    if (action?.targets?.length) {
+      hideCardInfo();
+      renderMobileConfirmDock(getViewModel(kernel.S,currentLocale));
+      const key=kernel.S.mission.scenarioId+'/'+actId;
+      askActOne(action,t,choice=>{
+        const turn=kernel.S.turn;
+        stepAction(choice);
+        if (kernel.S.turn>turn && kernel.S.ok) rememberReplay(key,choice.target);
+      },kernel.S,buildActionForecast,loadPlainObject(REPLAY_KEY)[key]);
+      return;
+    }
+  }
+  if (actId === 'subagent' && getModePolicy(kernel.S).projectHistory && !actIdOrObj.target) {
+    const options = GAME_RULES.assignmentOptions(kernel.S);
+    if (options.length > 1) {
+      const dialog = $('#project-journal');
+      const body = $('#project-body');
+      $('#project-title').textContent = t('projectSelect');
+      body.replaceChildren();
+      for (const job of options) {
+        const button = document.createElement('button');
+        button.className = 'ga-button';
+        button.textContent = t(job.labelKey) + ' · ' + job.tokensK + 'k v' + job.sourceVersion + ' · ' + buildActionForecast('subagent',job.target).text;
+        button.onclick = () => { dialog.close(); stepAction({id:actId,target:job.target}); };
+        body.append(button);
+      }
+      dialog.showModal();
+      return;
+    }
+  }
   // Record the launch point before the drawer or touch confirmation dock closes.
   const sourceActionEl = [...document.querySelectorAll(`[data-ga-action="${CSS.escape(actId)}"]`)].find(isElementRendered);
   const sourcePt = sourceActionEl ? getElCenter(sourceActionEl) : null;
@@ -6756,6 +6937,9 @@ function stepAction(actIdOrObj, extra = null) {
   if (migrationNoticeVisible) migrationNoticeVisible = false;
   try {
     G.step(payload);
+    if (actId.startsWith('wayfinder') && kernel.S.mission.release?.map && kernel.S.ok && G.status() === 'playing') {
+      openProjectDetails('RELEASE-100 · /wayfinder');
+    }
   } finally {
     activeUiStepContext = null;
     mobileCommitInFlight = false;
@@ -6772,6 +6956,7 @@ function buildDebriefListItemHtml(e, { showStageBadge = false } = {}) {
   const stageBadgeHtml = showStageBadge
     ? `<span class="db-stage-badge">${escapeHtml(e.stageNum ? t('debriefStageBadge', { n: e.stageNum }) : t('debriefArchiveBadge'))}</span>`
     : '';
+  const extra = e.forecast && formatBudgetForecast(e.forecast, {includeBalance:false});
   const hoursLostHtml = (!e.ok && e.hoursLost > 0)
     ? `<span class="db-hours-lost">(−${escapeHtml(formatUnit(currentLocale, 'hour', e.hoursLost))})</span>`
     : '';
@@ -6781,7 +6966,10 @@ function buildDebriefListItemHtml(e, { showStageBadge = false } = {}) {
   return (
     `<span class="db-mark">${e.ok ? '✓' : '✗'}</span>`
     + `<div>${stageBadgeHtml}<span class="db-cmd">${escapeHtml(cmd)}</span>`
-    + hoursLostHtml
+    + (e.forecast ? `<div class="db-consequence">${escapeHtml(t('workSpent', {
+        cost: formatUnit(currentLocale,'hour',e.spentHours),
+        left: formatUnit(currentLocale,'hour',e.forecast.hoursAfter + e.forecast.hours - e.spentHours)
+      }))} · ${e.forecast.reviewRisk}%${extra ? ' · '+escapeHtml(extra) : ''}</div>` : hoursLostHtml)
     + (recCmd ? ` · <span class="db-better">${escapeHtml(t('debriefBetter'))} ${escapeHtml(recCmd)}</span>` : '')
     + (e.usedDirectHint ? ` <span class="db-hint-tag">(${escapeHtml(t('debriefWithMattHint'))})</span>` : '')
     + (e.rolledBack ? ` <span class="db-undone">(${escapeHtml(t('debriefUndone'))})</span>` : '')
@@ -6822,6 +7010,15 @@ function finishStrip(last) {
   </div>`;
 }
 
+function renderGuest(parent,access,onScene) {
+  return guestConsole(parent,access,t,() => {
+    if (!guestAttempt(kernel.S)) return false;
+    persistCampaign();
+    onScene?.();
+    return true;
+  },kernel.S.project.churn);
+}
+
 function renderStageResult(view) {
   const { lastStageDebrief: last, campaign, mission, resources } = view;
   const { entries, stageNum, hoursLeft, hoursLimit } = last;
@@ -6829,7 +7026,11 @@ function renderStageResult(view) {
   const stat = (key, value) => `<div><dt>${escapeHtml(t(key))}</dt><dd>${escapeHtml(String(value))}</dd></div>`;
   const wheel = [3, 2, 1, 0].map(i =>
     `<span data-value="${Math.max(0, hoursLeft - i)}"></span>`).join('');
-  const logOpen = ui.debriefBody.querySelector('details')?.open;
+  const logOpen = ui.debriefBody.querySelector('.result-history')?.open;
+  const replay = loadPlainObject(REPLAY_KEY)[resultReplayKey()] === true;
+  const storyOpen = ui.debriefBody.querySelector('.result-story')?.open;
+  const retroRecord = stageNum === 3 && view.project?.materials.findLast(item => item.stage === 3 && item.action === 'retro');
+  const diagnosis = retroRecord && view.project.materials.findLast(item=>item.name === 'diagnosis');
   ui.debriefTitle.textContent = `✓ ${t('stamp_stage_transition', { n: stageNum })}`;
   ui.debriefBody.innerHTML = `
     <div class="result-progress" aria-hidden="true">
@@ -6840,6 +7041,37 @@ function renderStageResult(view) {
       <div><h3>${escapeHtml(entries[0].stageTitle)}</h3><p>${escapeHtml(last.result)}</p></div>
     </div>
     ${finishStrip(last)}
+    ${stageNum === 1 && view.project?.materials.some(item => item.task === 'pay-checkout-setup' && item.name === 'PR') ? `
+      <div class="result-dialogue">
+        <p><strong>${escapeHtml(t('speaker_lena'))}</strong> — ${escapeHtml(t('payThree'))}</p>
+        <p><strong>${escapeHtml(t('speaker_bot'))}</strong> — ${escapeHtml(t('payOne'))} <b>×3 → 🧾 ×1</b></p>
+        <button type="button" disabled class="ga-button">🔒 /implement-spec</button>
+        <span>${escapeHtml(t('payLater'))}</span>
+      </div>` : ''}
+    ${stageNum === 2 && view.project?.materials.some(item => item.name === 'HOOKS-202' && item.status === 'verified') ? `
+      <div class="result-dialogue">
+        <p>${escapeHtml(t('inboxResult'))}</p>
+        <p>✓ HOOKS-201 · ${escapeHtml(t('inboxQueue'))}</p>
+        <p>✓ HOOKS-202 · ${escapeHtml(t('inboxRetry'))}</p>
+        <p>${escapeHtml(t('inboxConcurrent'))}</p>
+      </div>` : ''}
+    ${diagnosis ? `
+      <div class="result-dialogue">
+        <p><strong>/diagnosing-bugs · ${escapeHtml(t(diagnosis.reader === 'helper' ? 'projectHelper' : 'speaker_bot'))}</strong></p>
+        <p>${escapeHtml(diagnosis.detail)}</p>
+        <p>✓ regression.test · ${escapeHtml(t(diagnosis.task==='wh-flaky-bug' ? 'raceGreen' : 'raceRecheck'))}</p>
+        <p><strong>${escapeHtml(retroRecord.name)}</strong> · ${escapeHtml(retroRecord.detail)}</p>
+      </div>` : ''}
+    ${integrationResult(view,stageNum,t,escapeHtml)}
+    ${stageNum===9 && view.project ? (view.project.scenes.find(scene=>scene.id==='release-plans')?.lines || [])
+      .map(line=>'<p><strong>'+escapeHtml(line.speaker)+'</strong> — '+escapeHtml(line.text)+'</p>').join('') : ''}
+    ${stageNum===8 && view.project ? (view.project.scenes.find(scene=>scene.id==='next-friday')?.lines || [])
+      .map(line=>'<p><strong>'+escapeHtml(line.speaker)+'</strong> — '+escapeHtml(line.text)+'</p>').join('') : ''}
+    ${last.couponVerified ? `
+      <div class="result-dialogue">
+        <p><strong>${escapeHtml(t('speaker_lena'))}</strong> — ${escapeHtml(t('couponCheckQuestion'))}</p>
+        <p><strong>${escapeHtml(t('speaker_denis'))}</strong> — ${escapeHtml(t('bark_coupon_coffee'))}</p>
+      </div>` : ''}
     <dl class="result-stats">
       ${stat('stageResultMoves', last.count)}
       ${stat('stageResultMistakes', mistakes)}
@@ -6853,6 +7085,49 @@ function renderStageResult(view) {
       <strong>${escapeHtml(t('debriefStageBadge', { n: campaign.stageNum }))} · ${escapeHtml(resources.hoursLabel)}</strong>
       <h3>${escapeHtml(mission.title)}</h3>
     </div>`;
+  if (stageNum===1 && campaign.stageNum===2 && kernel.S.project) {
+    const samples=document.createElement('fieldset');
+    samples.className='checkout-samples';
+    const heading=document.createElement('legend');
+    heading.textContent=t('checkoutKeep');
+    samples.append(heading);
+    const project=kernel.S.project;
+    for (const [id,n] of Object.entries(checkoutSamples)) {
+      const option=document.createElement('button');
+      option.type='button';
+      option.dataset.sample=id;
+      option.textContent=t(id==='triage'?'checkout_triage':'checkout_diagnose',{n});
+      option.setAttribute('aria-pressed',String(project.checkoutSample===id));
+      option.onclick=()=>{
+        if (project!==kernel.S.project || kernel.S.mission.num!==2) return;
+        if (project.checkoutSample===id) delete project.checkoutSample;
+        else project.checkoutSample=id;
+        for (const button of samples.querySelectorAll('button')) {
+          button.setAttribute('aria-pressed',String(button.dataset.sample===project.checkoutSample));
+        }
+        levelEntrySnapshot=G.snapshot();
+        persistCampaign();
+      };
+      samples.append(option);
+    }
+    ui.debriefBody.querySelector('.result-stats').before(samples);
+  }
+  if ([6,8].includes(stageNum) && (view.project?.access || view.project?.churn)) {
+    const guest = renderGuest(ui.debriefBody,view.project.access || kernel.S.project.reportAccess);
+    ui.debriefBody.querySelector('.result-next').before(guest);
+  }
+  if (replay) {
+    const parts = ui.debriefBody.querySelectorAll(':scope > :is(.result-dialogue,.graph-result,p)');
+    if (parts.length) {
+      const story=document.createElement('details');
+      story.className='result-story';
+      story.open=Boolean(storyOpen);
+      const summary=document.createElement('summary');
+      summary.textContent=t('againResult');
+      parts[0].before(story);
+      story.append(summary,...parts);
+    }
+  }
   renderPortraitInto(ui.debriefBody.querySelector('.portrait-frame'), 'bot', 'smart');
   ui.debriefClose.textContent = t('stageResultNext', { n: campaign.stageNum });
 }
@@ -7490,6 +7765,7 @@ function setModal(next, { skipSync = false, navigating = false } = {}) {
   }
   const startNextStage = (prev === 'debrief' || leavingDebrief) && debriefModalSource === 'transition' && next === null;
   if (startNextStage) {
+    if (kernel.S.lastStageDebrief) rememberReplay(resultReplayKey(),true);
     clearVfxTimers();
     soundEngine.cancelScheduledCues('turn');
     debriefModalSource = 'stage';
@@ -7554,7 +7830,7 @@ function renderLevelsModal(view) {
     h.textContent = `${t(`act_${act.id}_title`)} — ${t(`act_${act.id}_subtitle`)}`;
     ui.levelsGrid.appendChild(h);
 
-    const slots = STAGE_SLOTS.filter((s) => s.act === act.act);
+    const slots = GAME_RULES.config.campaignStageSlots.filter((s) => s.act === act.act);
     for (const slot of slots) {
       const isCurrent = !inOtherMode && slot.num === view.campaign.stageNum;
       const isCleared = clearedStages.has(slot.num);
@@ -8187,7 +8463,7 @@ function renderCodexModal() {
   ui.codexSearch.placeholder = t('codexSearch');
   const search = ui.codexSearch.value.trim().toLowerCase();
   if (ui.codexModeFootnote) {
-    const showFootnote = isStandaloneCodex || codexPolicy.id === 'ship_week_v2';
+    const showFootnote = isStandaloneCodex || codexPolicy.focusedTable;
     ui.codexModeFootnote.hidden = !showFootnote;
     if (showFootnote) ui.codexModeFootnote.textContent = codex.labels.sideModeFootnote;
   }
@@ -8455,6 +8731,26 @@ function renderTomorrowPlanInto(container, plan) {
     recsWrap.appendChild(buildRecCardEl(primaryRec));
   }
   container.appendChild(recsWrap);
+  if (plan.workflow) {
+    const details=document.createElement('details');
+    details.id='demo-workflow';
+    const summary=document.createElement('summary');
+    summary.textContent=t('demoWorkflow');
+    details.append(summary);
+    for (const used of [true,false]) {
+      if (!used) {
+        const label=document.createElement('h4');
+        label.textContent=t('demoAlternatives');
+        details.append(label);
+      }
+      for (const row of plan.workflow.filter(x=>x.used===used)) {
+        const item=document.createElement('p');
+        item.textContent=[row.stage,row.source,row.cmd,row.situation,row.result].filter(Boolean).join(' · ');
+        details.append(item);
+      }
+    }
+    container.append(details);
+  }
 
   taskInput.addEventListener('input', () => {
     tomorrowTaskDraft = taskInput.value;
@@ -8960,7 +9256,7 @@ function syncDOM(precomputedView = null) {
       : '')
     + `<button type="button" class="measure measure-hours info-disclosure-btn" data-stat-id="hours" data-ga-level="${hoursLevel}" aria-expanded="false" aria-controls="card-info">`
     + (!hasDesk && isFocusedTablePolicy ? deskProp(friday, urgent) : '')
-    + `<div class="measure-head"><span class="measure-name">${escapeHtml(t(isFocusedTablePolicy ? 'meterHoursStage' : 'meterHours'))}</span><span class="measure-val">${escapeHtml(hoursDisplayVal)}</span></div>`
+    + `<div class="measure-head"><span class="measure-name">${escapeHtml(t(modePolicy.projectHistory ? 'workBudget' : isFocusedTablePolicy ? 'meterHoursStage' : 'meterHours'))}</span><span class="measure-val">${escapeHtml(hoursDisplayVal)}</span></div>`
     + `</button>`
     + (showRepoHealth
       ? `<button type="button" class="measure info-disclosure-btn" data-stat-id="health" data-ga-level="${healthLevel}" aria-expanded="false" aria-controls="card-info">`
@@ -9056,11 +9352,11 @@ function syncDOM(precomputedView = null) {
     const showScale = !inRunMapNow && !mission.retroWindow;
     ui.missionScalePill.hidden = !showScale;
     if (showScale) {
-      setDisclosurePillText(ui.missionScalePill, mission.offRepo
+      setDisclosurePillText(ui.missionScalePill, mission.taskCode || (view.project && mission.scenarioId === 'pay-checkout-setup' && !mission.ticketsTotal ? t('payIdea') : mission.offRepo
         ? t('core_scale_off_repo')
         : (mission.bugOnly
           ? t('core_scale_bug')
-          : (mission.multiTicket ? t('core_scale_multi', { n: mission.ticketsTotal || 2 }) : t('core_scale_single'))));
+          : (mission.multiTicket ? t('core_scale_multi', { n: mission.ticketsTotal || 2 }) : t('core_scale_single')))));
     }
   }
   if (ui.missionCheckShiftPill) {
@@ -9160,7 +9456,12 @@ function syncDOM(precomputedView = null) {
     setTextIfChanged(ui.missionDomain, mission.domainLabel);
     setTextIfChanged(ui.missionSpeaker, t(`speaker_${intro.speaker}`));
     setTextIfChanged(ui.missionTitle, mission.title);
-    setTextIfChanged(ui.missionText, intro.text);
+    const external = view.assignments?.find(job => job.sourceId);
+    const read = external ? t('projectRead',{source:external.label,k:external.tokensK}) + ' · ' : '';
+    const opening = view.project && mission.scenarioId === 'pay-checkout-setup' && !S.mission.grilled && !S.shelf.docsAgents;
+    $('#bot-opening').hidden=!opening;
+    const inbox = view.project && mission.scenarioId === 'wh-storm-triage';
+    setTextIfChanged(ui.missionText,opening ? t('payOpening') : inbox ? t(S.mission.triaged ? 'inboxResult' : 'inboxBrief') : read + (view.project && mission.scenarioId === 'wh-flaky-bug' ? t('raceBrief') : intro.text));
 
     if (isDaily && daily.modifier) {
       refreshDailyStreakForToday();
@@ -9222,7 +9523,7 @@ function syncDOM(precomputedView = null) {
 
   // Tutorial & Weekly Trail notes
   const notes = [];
-  if (mission.tutorial && !mission.retroWindow && mission.tutorialShieldUsed) {
+  if (mission.tutorial && !mission.retroWindow && mission.tutorialShieldUsed && !feedback.rolledBack) {
     notes.push(`<span class="note-pill trail-warn">${escapeHtml(t(showRepoHealth ? 'tutorialShieldUsedNote' : 'tutorialShieldUsedNoteV2'))}</span>`);
   }
   const hasAct2NoBadgesJit = !isBoss && !inRunMapNow && view.status === 'playing' && activeJitCues.includes('act2_no_badges');
@@ -9264,7 +9565,7 @@ function syncDOM(precomputedView = null) {
           item.dataset.jitCue = cueId;
           item.innerHTML =
             `<span class="jit-cue-tag">💡 ${escapeHtml(t(`jit_${cueId}_tag`, jitParams))}</span>`
-            + `<span class="jit-cue-text">${escapeHtml(t(!hasRankAndScore && cueId === 'first_risk_zone' ? 'riskCampaign' : `jit_${cueId}`, jitParams))}</span>`;
+            + `<span class="jit-cue-text">${escapeHtml(t(modePolicy.projectHistory && cueId === 'first_clear_prompt' ? 'workNight' : !hasRankAndScore && cueId === 'first_risk_zone' ? 'riskCampaign' : `jit_${cueId}`, jitParams))}</span>`;
           const closeBtn = document.createElement('button');
           closeBtn.type = 'button';
           closeBtn.className = 'jit-cue-close';
@@ -9282,6 +9583,10 @@ function syncDOM(precomputedView = null) {
   }
 
   // 3. Feedback / Consequences Strip (#news) — single feedback source across desktop & mobile
+  ui.news.toggleAttribute('data-story-line', !hintData && isFocusedTablePolicy && (
+    feedback.notice === 'stageTransitionClean' || feedback.notice === 'bugFixedRetro'
+    || (mission.tutorial && feedback.notice === 'grillDocsDone')
+  ));
   if (hintData) {
     ui.news.removeAttribute('data-ga-confirmed');
     ui.news.dataset.tone = 'hint';
@@ -9301,7 +9606,9 @@ function syncDOM(precomputedView = null) {
   } else if (activeMattPokeIndex !== null && !isBoss) {
     renderMattPokeIntoNews(activeMattPokeIndex);
   } else {
+    const transitioned = S.project && feedback.notice === 'stageTransitionClean';
     const isIntroDuplicate = !mission.retroWindow && (
+      transitioned ||
       feedback.notice === 'opening'
       || feedback.notice === 'levelJumped'
       || (mission.intro && feedback.consequence && feedback.consequence === mission.intro.text)
@@ -9311,7 +9618,12 @@ function syncDOM(precomputedView = null) {
       ui.news.dataset.tone = 'neutral';
       ui.news.dataset.rolledBack = 'false';
       renderPortraitInto(ui.newsPortrait, 'matt', 'calm');
-      if (isDaily) {
+      if (transitioned) {
+        const inbox=mission.scenarioId==='wh-storm-triage';
+        ui.newsStamp.textContent = t('stageStampShort',{n:campaign.stageNum});
+        ui.newsBark.textContent = t(inbox?'inboxMail':'stageStartBark');
+        ui.newsConsequence.textContent = inbox?t('inboxOpener'):'';
+      } else if (isDaily) {
         ui.newsStamp.textContent = t('dailyBadge', { n: daily.dayNumber });
         ui.newsBark.textContent = t('notice_daily_start_bark');
         ui.newsConsequence.textContent = t('notice_daily_start_consequence', {
@@ -9343,7 +9655,7 @@ function syncDOM(precomputedView = null) {
       }
       renderCascadeChips(ui.newsCascade, []);
     } else {
-      const bark = feedback.bark || { speaker: 'matt', emotion: 'calm', text: '' };
+      const bark = feedback.bark || { speaker: 'matt', emotion: feedback.notice === 'retroUpgraded' ? 'approve' : 'calm', text: '' };
       const isShield = Boolean(feedback.rolledBack);
       const tone = computeFeedbackTone(feedback);
       const mattEmotion = bark.speaker === 'matt'
@@ -9366,6 +9678,38 @@ function syncDOM(precomputedView = null) {
       ui.newsConsequence.textContent = resolvedConseq;
       renderCascadeChips(ui.newsCascade, feedback.cascade);
     }
+  }
+
+  const proof = $('#diagnosis-proof');
+  const diagnosis = mission.retroWindow && view.project?.materials.findLast(item=>item.name==='diagnosis' && item.task===mission.scenarioId);
+  proof.hidden = !diagnosis;
+  if (diagnosis) {
+    proof.replaceChildren();
+    const race = diagnosis.task === 'wh-flaky-bug';
+    if (race) {
+      proof.append('E42 ∥ E42');
+      for (const [cls,mark,key] of [['failed','× ','traceTwo'],['passed','→ ✓ ','traceOne']]) {
+        const badge = document.createElement('span');
+        badge.className = cls;
+        badge.textContent = mark+t(key);
+        proof.append(badge);
+      }
+      if (S.lastAction==='diagnose' && !hintData) {
+        ui.newsBark.textContent = t('speaker_denis')+' — '+t('raceDenis')+' '+t('speaker_bot')+' — '+t('raceTwice');
+        ui.newsConsequence.textContent = t('traceCause');
+      }
+    } else proof.append('✓ regression.test');
+    proof.append(' ⓘ');
+    proof.title = t('raceTrace');
+    proof.setAttribute('aria-label',t('raceTrace')+' · '+proof.innerText);
+    proof.onclick = () => {
+      $('#project-title').textContent = t('raceTrace');
+      const box = $('#project-body');
+      box.replaceChildren();
+      diagnosisTrace(box,view.project,diagnosis,t);
+      journal.showModal();
+      journal.scrollTop=0;
+    };
   }
 
   // 3a. Compact on-demand R18 debrief button inside transition strip after a non-/retro stage with mistakes/bounces/Tornado/L2
@@ -9498,13 +9842,14 @@ function syncDOM(precomputedView = null) {
       ui.stackBlocks.appendChild(btn);
     }
   }
-  // Teach the difference between working notes and files before the first reset.
-  const clearForecast = isFocusedTablePolicy && mission.tutorial && !mission.retroWindow
+  // Practice uses its own costs and shelf, even without a week journal.
+  const clearForecast = isFocusedTablePolicy && !mission.retroWindow && S.contextK > 0 && view.actions.all.some(a=>a.id === 'clear')
     ? buildActionForecast('clear') : null;
   ui.stackClearPreview.hidden = !clearForecast?.lossWarning;
   if (!ui.stackClearPreview.hidden) {
     ui.stackClearTitle.textContent = `/clear · ${clearForecast.text}`;
     ui.stackClearDetail.textContent = clearForecast.lossWarning;
+    renderClearSummary(ui.stackClearPreview, ui.stackClearTitle, ui.stackClearDetail, clearForecast.clearSummary);
   }
   syncFlaskProportions();
 
@@ -9533,7 +9878,10 @@ function syncDOM(precomputedView = null) {
   const trailDebt = Boolean(view.trail && view.trail.unresolvedDebt > 0 && !debtCleared);
   const taxK = resources.debtTaxK || 6;
 
-  if (activeMud) {
+  if ((mission.billing || mission.reusesIsolation) && trailDebt) {
+    ui.shelfDebtBadge.hidden = false;
+    setDisclosurePillText(ui.shelfDebtBadge,t('billDebt'));
+  } else if (activeMud) {
     ui.shelfDebtBadge.hidden = false;
     ui.shelfDebtBadge.classList.toggle('clean', false);
     setDisclosurePillText(ui.shelfDebtBadge, t('shelfDebtBadge', { k: taxK }));
@@ -10224,13 +10572,23 @@ function renderReviewChoiceModal(view) {
   if (!shouldShow) return;
 
   renderPortraitInto(ui.reviewChoicePortrait, pc.speaker || 'matt', pc.emotion || 'skeptic');
-  ui.reviewVectorPill.textContent = `/code-review [${pc.vectorLabel || pc.vector}]`;
+  const isV2Review = view.policy?.focusedTable;
+  const isDiagnosis = isV2Review && pc.sourceAction === 'diagnose';
+  const isCoupon = pc.id === 'glossary_mismatch' || pc.glossaryMismatch;
+  ui.reviewVectorPill.textContent = isDiagnosis
+    ? t('diagnoseReviewLabel')
+    : `/code-review [${pc.vectorLabel || pc.vector}]`;
   ui.reviewChoiceTitle.textContent = pc.title || t('review_choice_default_title');
   ui.reviewChoiceText.textContent = pc.text || '';
-  const reviewHelpBody = document.getElementById('review-choice-help-body');
-  if (reviewHelpBody) {
-    const isV2Review = Boolean(view.policy && view.policy.id === 'ship_week_v2');
-    reviewHelpBody.textContent = t(isV2Review ? 'reviewChoiceHelpBodyV2' : 'reviewChoiceHelpBody');
+  if (isDiagnosis) {
+    ui.reviewHelpSummary.textContent = `ⓘ ${t('diagnoseReviewHelp')}`;
+    ui.reviewHelpBody.textContent = view.project ? t('projectDiagnosisReview') : t('diagnoseReviewTip', { stack: view.resources.tokensLabel, limit: formatTokens(view.resources.smartMax) });
+  } else if (isCoupon) {
+    ui.reviewHelpSummary.textContent = t('reviewCouponHelp');
+    ui.reviewHelpBody.textContent = t('reviewCouponTip');
+  } else {
+    ui.reviewHelpSummary.textContent = t(isV2Review ? 'reviewHelpTitleV2' : 'choiceModalHelpSummary');
+    ui.reviewHelpBody.textContent = t(isV2Review ? 'reviewChoiceHelpBodyV2' : 'reviewChoiceHelpBody');
   }
 
   const tddShieldReady = (view.synergies || []).some((s) => s.id === 'tdd_seams' && s.usesLeft > 0);
@@ -10252,8 +10610,12 @@ function renderReviewChoiceModal(view) {
   if (canAffordFix && !isFatalFix) fixBtn.dataset.primary = '';
   fixBtn.disabled = !canAffordFix;
   fixBtn.dataset.gaAction = 'review_fix';
-  const isV2Review = Boolean(view.policy && view.policy.id === 'ship_week_v2');
   const fixHoursAfterNum = pc.fixHoursAfter ?? Math.max(0, view.resources.hoursLeft - fixHours);
+  const fixTitle = pc.glossaryMismatch ? 'reviewFixBoth'
+    : isCoupon ? 'reviewFixCoupon' : isV2Review ? 'reviewConfirmFix' : 'reviewChoiceFix';
+  const nextStep = pc.opensRetro ? 'reviewNextRetro'
+    : pc.sourceMeta?.multiTicketTicketOnly ? 'reviewFixTicket' : 'reviewChoiceFixSubV2';
+  const fixSummary = isV2Review ? t(nextStep, { hours: fixHoursAfterLabel }) : t('reviewChoiceFixSub');
   const fixSubText = !canAffordFix
     ? t('reviewChoiceFixNoHours')
     : (isFatalFix
@@ -10266,11 +10628,11 @@ function renderReviewChoiceModal(view) {
           : t('reviewChoiceFixFanoutOnly', { hours: fixHoursAfterLabel }))
         : (fixHpLoss > 0
           ? t('reviewChoiceFixSubWithHp', { hp: fixHpLoss, reason: fixHpReason })
-          : t(isV2Review ? 'reviewChoiceFixSubV2' : 'reviewChoiceFixSub'))));
+          : fixSummary)));
   const fixCostLabel = fixHours === 0 ? t('freeCost') : `−${formatUnit(currentLocale, 'hour', fixHours)}`;
   fixBtn.innerHTML =
     `<div class="review-opt-top"><span class="review-opt-cost">${escapeHtml(fixCostLabel)}</span><span class="hk-pill">1</span></div>`
-    + `<span class="review-opt-title">${escapeHtml(t('reviewChoiceFix'))}</span>`
+    + `<span class="review-opt-title">${escapeHtml(t(fixTitle))}</span>`
     + `<span class="review-opt-sub">${escapeHtml(fixSubText)}</span>`;
   fixBtn.addEventListener('click', () => {
     if (canAffordFix) stepAction('review_fix');
@@ -10299,6 +10661,15 @@ function renderReviewChoiceModal(view) {
     ui.reviewChoiceActions.append(fixBtn, pushBtn);
   } else {
     ui.reviewChoiceActions.append(fixBtn);
+    if (view.mission.release) for (const id of ['limit-demo','record-blocker']) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='ga-button review-opt-btn';
+      button.dataset.gaAction=id;
+      button.textContent=t('act_'+id+'_ru');
+      button.onclick=()=>stepAction(id);
+      ui.reviewChoiceActions.append(button);
+    }
   }
 }
 
@@ -10319,8 +10690,10 @@ function renderGlossaryChoiceModal(view) {
   renderPortraitInto(ui.glossaryChoicePortrait, gc.speaker || 'matt', gc.emotion || 'explain');
   ui.glossaryChoiceTitle.textContent = gc.title || '';
   ui.glossaryChoiceText.textContent = gc.prompt || '';
+  ui.glossaryImpact.hidden = !gc.impact;
+  ui.glossaryImpact.textContent = gc.impact || '';
   if (ui.glossaryChoiceHelpBody) {
-    ui.glossaryChoiceHelpBody.textContent = t(isNeutralV2 ? 'glossaryChoiceHelpBodyV2' : 'glossaryChoiceHelpBody');
+    ui.glossaryChoiceHelpBody.textContent = t(view.policy.projectHistory ? 'couponRead' : isNeutralV2 ? 'glossaryChoiceHelpBodyV2' : 'glossaryChoiceHelpBody');
   }
   ui.glossaryChoiceActions.innerHTML = '';
 
@@ -10374,7 +10747,7 @@ function renderWayfinderChoiceModal(view) {
     btn.innerHTML =
       `<div class="review-opt-top"><span class="review-opt-cost wf-opt-type">[${escapeHtml(typeLabel)}]</span><span class="hk-pill">${idx + 1}</span></div>`
       + `<span class="review-opt-title">${escapeHtml(opt.title)}</span>`
-      + (opt.fogHint ? `<span class="review-opt-sub">${escapeHtml(opt.fogHint)}</span>` : '');
+      + `<span class="review-opt-sub">${escapeHtml(opt.fogHint || t('wfNoBonus'))}</span>`;
     btn.addEventListener('click', () => stepAction(opt.id));
     ui.wayfinderChoiceActions.appendChild(btn);
   });
@@ -10438,6 +10811,10 @@ function renderDeck(view) {
     dilemmaActionIds.add(d.right);
   }
   const newlyIntroduced = new Set(INTRODUCES[campaign.stageNum] || []);
+  if (view.project) {
+    newlyIntroduced.delete('implement-spec');
+    if (campaign.stageNum === 4) newlyIntroduced.add('implement-spec');
+  }
   const isCompactOrTouch = isTouchPrimary() || window.innerWidth <= 780;
   const playedSet = new Set(Array.isArray(kernel.S && kernel.S.playedSkills) ? kernel.S.playedSkills : []);
 
@@ -10652,6 +11029,7 @@ function renderDeck(view) {
     }
     if (isWfBranchCard && act.branchTypeLabel) {
       badges.push(`<span class="c-pill pill-wf-branch">${escapeHtml(act.branchTypeLabel)}</span>`);
+      if (act.hasFogLink) badges.push(`<span class="c-pill pill-wf-branch">${escapeHtml(t('wfBonus'))}</span>`);
     }
     if (isUnaffordable) {
       badges.push(`<span class="c-pill pill-tornado">${escapeHtml(t('cardUnaffordable'))}</span>`);
@@ -10681,7 +11059,10 @@ function renderDeck(view) {
       );
     }
     if (!willTornado && act.reviewRisk > 0) {
-      badges.push(`<span class="c-pill pill-risk">⚠ ${escapeHtml(t('riskReviewBadge', { n: act.reviewRisk }))}</span>`);
+      const warning = act.id === 'diagnose' && isFocusedTable
+        ? t('diagnoseRiskBadge', { risk: act.reviewRisk, n: DIAGNOSE_FIX_HOURS })
+        : t('riskReviewBadge', { n: act.reviewRisk });
+      badges.push(`<span class="c-pill pill-risk">⚠ ${escapeHtml(warning)}</span>`);
     } else if (
       !willTornado
       && !mission.retroWindow
@@ -11772,8 +12153,8 @@ function renderEndModal(view) {
       ],
       {
         factual: true,
-        stampSub: t('endStampShippedSub'),
-        stampCode: 'SHIPPED',
+        stampSub: t(campaign.ending?.stampKey || 'endStampShippedSub'),
+        stampCode: campaign.ending?.outcome==='stopped'?'HOLD':'SHIPPED',
       },
     );
     const peakTileVal = peakStage ? t('tallyPeakStageVal', { peak: peakK, s: peakStage }) : `${peakK}k`;
@@ -11781,7 +12162,7 @@ function renderEndModal(view) {
       `<div class="tally-item">${escapeHtml(t('tallyPeakStack'))}<strong>${escapeHtml(peakTileVal)}</strong></div>`
       + `<div class="tally-item">${escapeHtml(t('tallyRiskAndTornado'))}<strong>${escapeHtml(`${riskBuilds} · ${tornadoHits}`)}</strong></div>`
       + `<div class="tally-item">${escapeHtml(t('tallyGuardrails'))}<strong>${escapeHtml(t('tallyGuardrailsVal', { installed: installedCount, n: intercepts }))}</strong></div>`
-      + `<div class="tally-item">${escapeHtml(t('tallyMattHints'))}<strong>${escapeHtml(`L1: ${weekL1} · L2: ${weekL2}`)}</strong></div>`;
+      + `<div class="tally-item">${escapeHtml(t('tallyMattHints'))}<strong>${escapeHtml(t('tallyMattUsage', { hints: weekL1, direct: weekL2 }))}</strong></div>`;
     renderDebriefInto(ui.endDebrief, S, { source: 'end-campaign-win' });
   } else {
     setEndHeadSummary(
@@ -11802,6 +12183,13 @@ function renderEndModal(view) {
       + `<div class="tally-item">${escapeHtml(t('tallyReviewBounces'))}<strong>${escapeHtml(String(stageBounces))}</strong></div>`
       + `<div class="tally-item">${escapeHtml(t('tallyGuardrails'))}<strong>${escapeHtml(`${installedCount}/5`)}</strong></div>`;
     renderDebriefInto(ui.endDebrief, S, { source: 'end-stage-defeat' });
+  }
+
+  if (campaign.ending) {
+    const end=campaign.ending;
+    ui.endTitle.textContent=end.title;
+    ui.endSeal.textContent=t(end.stampKey);
+    ui.endCause.textContent=end.next+(won?'':' '+ui.endCause.textContent);
   }
 
   // Footer .end-actions (zero inner scroll):
@@ -12405,6 +12793,7 @@ function resetAllProgress() {
     LESSONS_KEY,
     MASTERY_KEY,
     CODEX_SEEN_KEY,
+    REPLAY_KEY,
   ];
   const nextGen = Math.max(localResetGeneration, readResetGeneration()) + 1;
   localResetGeneration = nextGen;
@@ -12660,6 +13049,204 @@ window.addEventListener('resize', () => {
 window.addEventListener('scroll', () => {
   if (activeTour) positionTourElements();
 }, true);
+
+const journal = $('#project-journal');
+for (const el of [ui.missionScalePill,ui.missionDetails]) el.addEventListener('click', event => {
+  const mission=kernel.S?.mission;
+  if (!mission?.auth && !mission?.billing && !(mission?.release && (el===ui.missionScalePill || !ui.missionScalePill.offsetWidth))) return;
+  event.stopImmediatePropagation();
+  openProjectDetails();
+}, true);
+$('#project-close').onclick = () => journal.close();
+function openProjectDetails(title) {
+  hideCardInfo();
+  const view = getViewModel(kernel.S, currentLocale);
+  $('#project-title').textContent = title || (view.project?.readiness ? t('relReady') : view.mission.taskCode || view.mission.title);
+  const box = $('#project-body');
+  const add = (tag, text, parent = box) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  box.replaceChildren();
+  add('strong',view.campaign.day + ' · ' + t('workBudget') + ' · ' + view.resources.hoursLabel);
+  if (!view.project) {
+    add('p',t('projectOld'));
+    return journal.showModal();
+  }
+  const {materials,scenes}=view.project;
+  const byId=new Map(materials.map(item=>[item.id,item]));
+  const name=item=>item.label+' v'+item.version;
+  const reference=id=>{
+    const item=byId.get(id);
+    return item ? item.title+' · '+name(item)+' · '+item.authorName : t('relMissing');
+  };
+  if (view.mission.release?.candidate) releaseResult(box,view.mission.release,view.project.materials,t);
+  if (view.mission.release?.mapView) {
+    decisionMap(box,view.mission.release.mapView,t,reference,action=>{
+      journal.close();
+      if (activeModal==='pause') setModal(null);
+      stepAction(action);
+    });
+  }
+  if (view.project.readiness) {
+    const board=add('section','');
+    board.id='readiness';
+    add('h3',t('relReady'),board);
+    if (view.mission.release) {
+      const r=view.mission.release;
+      add('p',t('relEpic'),board);
+      add('p',t(r.api?'relFacts':'relBrief'),board);
+      for (const item of view.project.materials.filter(x=>x.answers && x.stage===10)) add('p',item.detail,board);
+      if (r.pending || !r.permissions.audience) add('b',t(r.pending?'relWaiting':'relUnknown'),board);
+    }
+    for (const result of view.project.readiness) {
+      const row=add('details','',board);
+      add('summary',result.stage+' · '+result.title,row);
+      if (result.limit) add('b',result.limit,row);
+      if (!result.records.length) add('p',t('relMissing'),row);
+      for (const item of result.records) {
+        add('strong',[item.label+' v'+item.version,item.authorName,item.stateLabel || item.statusLabel].join(' · '),row);
+        add('p',item.detail,row);
+        if (item.source) add('small',t('projectSource')+' · '+reference(item.source),row);
+        if (item.checks.length) add('p',item.checks.join(' · '),row);
+        if (item.limits.length) add('p',item.limits.join(' · '),row);
+      }
+      add('p',result.checkedOn || t('relCheck'),row);
+    }
+  }
+  if (view.mission.billing?.id) {
+    decisionMap(box,view.mission.billing,t,reference,action => {
+      journal.close();
+      if (activeModal === 'pause') setModal(null);
+      stepAction(action);
+    });
+  }
+  if (view.mission.taskCode === 'ANALYTICS-108') add('p',t('churnNeed'));
+  if (view.project.access || view.project.churn) renderGuest(box,view.project.access || kernel.S.project.reportAccess,()=>{
+    addScenes(getViewModel(kernel.S,currentLocale).project.scenes);
+    search.oninput();
+  });
+  if (view.mission.auth) {
+    const auth = view.mission.auth;
+    add('h3','AUTH-42 · '+t('authTitle'));
+    add('strong',t('speaker_denis')+' · '+t('authReady'));
+    add('p',t('authCriteria'));
+    add('p',t(auth.research ? 'authFacts' : 'authQuestion'));
+    if (auth.report) {
+      add('strong','arch-report.html · '+t('authAlternatives'));
+      for (const site of view.project.materials.find(x => x.id === auth.report).sites) {
+        const row = add('details','');
+        add('summary',site+'.js',row);
+        add('p',t('auth_'+site),row);
+      }
+      add('p',t('authCompare'));
+      if (auth.adr) add('p',t('authADR'));
+    }
+  }
+  add('p',t('projectInspect'));
+  const search = add('input','');
+  search.type = 'search';
+  search.id = 'project-search';
+  search.placeholder = t('projectSearch');
+  search.setAttribute('aria-label',search.placeholder);
+  const empty = add('p',t('projectNoMatch'));
+  empty.setAttribute('role','status');
+  empty.hidden = true;
+  const archive = add('div','');
+  archive.className = 'project-archive';
+  const stack = add('details','',archive);
+  add('summary',t('projectStack') + ' · ' + view.resources.tokensLabel,stack);
+  for (const b of view.stack) add('p',b.label + ' · ' + b.tokensK + 'k',stack);
+  for (const [loc,key] of Object.entries({link:'projectLinks',repo:'shelfTitle',tracker:'projectTracker',history:'projectTitle'})) {
+    const group = add('section','',archive);
+    add('h3', t(key),group);
+    const records = materials.filter(item => item.location === loc).reverse();
+    if (!records.length) add('p',t('projectEmpty'),group);
+    for (const item of records) {
+      const row = add('details','',group);
+      const source = byId.get(item.source);
+      const summary = add('summary','',row);
+      add('code',name(item),summary);
+      add('small',t('debriefStageBadge',{n:item.stage}) + ' · ' + item.authorName + ' · ' + item.statusLabel + (item.tokensK ? ' · ' + item.tokensK + 'k' : ''),summary);
+      add('b', item.title, row);
+      if (item.order) {
+        diagnosisTrace(row,view.project,item,t);
+      }
+      if (item.job) add('p',jobLine(item.job,t),row);
+      if (item.jobs) for (const job of item.jobs) add('p',jobLine(job,t),row);
+      if (item.needs?.length) add('p',t('graphWait')+' '+item.needs.join(' + '),row);
+      for (const ref of item.references || []) add('p',reference(ref),row);
+      if (item.reports) add('p',item.reports.join(' · '),row);
+      if (item.stateLabel) add('b', ' · '+item.stateLabel, row);
+      if (!item.order) add('p', item.detail, row);
+      if (source) add('p',t('projectSource') + ' · ' + name(source) + ' · ' + source.authorName,row);
+      if (item.checks.length) add('p',item.checks.join(' → '),row);
+      if (item.limits.length) add('p','⚠ ' + item.limits.join(' · '),row);
+    }
+  }
+  const sceneGroup=add('section','',archive);
+  add('h3',t('projectDialogs'),sceneGroup);
+  const displayed=new Set();
+  function addScenes(list) {
+    for (const scene of list) {
+      if (displayed.has(scene.id)) continue;
+      displayed.add(scene.id);
+      const row = add('details','',sceneGroup);
+      add('summary',t('debriefStageBadge',{n:scene.stage}),row);
+      for (const line of scene.lines) add('p',line.speaker + ' · ' + line.text,row);
+    }
+  }
+  addScenes(scenes);
+  sceneGroup.hidden=!scenes.length;
+  const compare = add('details','',archive);
+  add('summary',t('projectCompare'),compare);
+  add('p',t('projectContinue') + ' · ' + view.resources.tokensLabel,compare);
+  for (const id of ['clear','compact','handoff']) {
+    const forecast = view.actions.all.some(a => a.id === id) && buildActionForecast(id);
+    add('b','/' + id,compare);
+    add('p',forecast ? forecast.text : t('projectUnavailable'),compare);
+    if (forecast?.lossWarning) add('p',forecast.lossWarning,compare);
+  }
+  if (!view.assignments.length) add('p', t('projectNoJob'),compare);
+  // Filter only the reading archive, leaving any current task controls intact.
+  const normalize = value => value.toLowerCase().replace(/\s+/g,' ').trim();
+  search.oninput = () => {
+    const query = normalize(search.value);
+    const entries = [...archive.querySelectorAll(':scope > details, :scope > section > details')];
+    for (const row of entries) row.hidden = !normalize(row.textContent).includes(query);
+    for (const group of archive.querySelectorAll('section')) {
+      group.hidden = (group===sceneGroup || !!query) && !group.querySelector(':scope > details:not([hidden])');
+    }
+    empty.hidden = entries.some(row=>!row.hidden);
+  };
+  journal.showModal();
+  journal.scrollTop = 0;
+}
+
+function sessionChange(id) {
+  const S = kernel.S;
+  if (S.mission.auth && id === 'clear' && !authSession(S,id)) return t(S.mission.auth.adr ? 'authReadPolicy' : 'authReadTask');
+  if (S.mission.questionnaire?.answer && id === 'handoff') return t('churnExclude');
+  if (id === 'clear' && S.mission.questionnaire?.answer && S.mission.wizardDone && !S.mission.grilled) return t('surveyRestore');
+  if (S.mission.billing?.map && id === 'clear') return t('billRestore');
+  if (authSession(S,id)) return t(authSession(S,id));
+  if (id === 'clear' && S.mission.num === 2 && S.mission.triaged && S.stack.some(x=>x.kind==='summary-triage')) return t('inboxDone');
+  if (id === 'clear' && S.mission.scenarioId === 'pay-checkout-setup' && S.mission.grilled && !S.mission.ticketsDone) return t(S.shelf.spec ? 'paySaved' : 'payLost');
+  if (['clear','compact'].includes(id)) {
+    const {restoreInputs}=GAME_RULES.campaignForecast(S,id);
+    if (restoreInputs) {
+      const missing=restoreInputs.map(x=>t(x.msgKey)+' +'+x.tokensK+'k');
+      return [t(id==='compact'?'projectCompact':'projectReset'),t('projectMissing'),...missing].join(' · ');
+    }
+  }
+  if (id === 'clear') return t('projectClear',{k:S.project.materials.find(x => x.id === S.mission.briefId)?.tokensK || 0});
+  if (id === 'compact') return t('projectCompact');
+  if (id !== 'handoff') return '';
+  const dir = GAME_RULES.getHandoffPreview(S).dir;
+  return t({out:'projectOut',back:'projectBack',external:'projectExternal',none:'projectNone'}[dir]);
+}
 
 const weekDesk = $('#week-desk');
 const openWeekDesk = createDesk(weekDesk, t, escapeHtml, () => soundEngine.playClick());
@@ -12918,6 +13505,7 @@ if (ui.cardInfo) {
 
 window.addEventListener('keydown', (e) => {
   // The native desk dialog owns Tab and Escape. Keep the global mute shortcut.
+  if ($('#project-journal').open || $('#workshop')?.open) return;
   if (weekDesk.open && !['m', 'M', 'ь', 'Ь'].includes(e.key)) return;
   if (ui.objects && ui.objects.classList.contains('is-retro-defer')) {
     ui.objects.classList.remove('is-retro-defer');
