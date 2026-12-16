@@ -762,6 +762,15 @@ export function decisionMap(parent,map,t,reference,pick) {
 }
 
 // Keep one native dialog while each paid answer still goes through G.step.
+// A file click opens the graph without selecting or charging for a move.
+export function openBillingMap(S,t,step,forecast,legalActions) {
+  const {dialog,title,body} = makeWorkshop(t,'wayfinder');
+  const price = element(dialog,'p');
+  const submit = button(dialog,'workshop-submit','',null);
+  migrationMap({S,t,step,forecast,legalActions,dialog,title,body,price,submit});
+  dialog.showModal();
+}
+
 // Only the current preview is local. Reopening uses the saved question graph.
 function migrationMap({S,id,dialog,title,body,price,submit,t,step,forecast,legalActions}) {
   dialog.classList.add('migration');

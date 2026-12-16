@@ -42,7 +42,7 @@ export function enterProject(S) {
     S.project = { materials:[], scenes:[], seen:[] };
     // A campaign starting after the board meeting needs its decision, but
     // no invented player moves, scores or proof of earlier implementations.
-    if (S.campaignStart > 5) {
+    if (m.num > 5) {
       const approval = appendMaterial(S,m,{name:'PILOT', author:'lena', status:'agreed', detailKey:'pitchApproved'});
       S.project.pilot = {id:approval.id,board:'limited'};
     }

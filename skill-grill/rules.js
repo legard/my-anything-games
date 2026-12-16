@@ -7024,7 +7024,7 @@ function applyBossAction(S, id) {
 
 // --- Core State Initialization ---
 
-function startState(seed, tier, random, startStageIndex = 0, options = {}) {
+function campaignBase(seed, tier, random, startStageIndex = 0, options = {}) {
   const tierCfg = TIER_CONFIG[tier] || TIER_CONFIG[2];
   const campaignRunCount = Math.max(0, Number(options.campaignRunCount) || 0);
   const recentScenarios = Array.isArray(options.recentScenarios) ? options.recentScenarios.slice() : [];
@@ -7199,6 +7199,11 @@ function startState(seed, tier, random, startStageIndex = 0, options = {}) {
     },
   };
 
+  return S;
+}
+
+function startState(seed, tier, random, startStageIndex = 0, options = {}) {
+  const S = campaignBase(seed,tier,random,startStageIndex,options);
   if (getModePolicy(S).projectHistory) { enterProject(S); enterThursday(S); enterRelease(S); }
   syncMirrors(S);
   syncHandSlots(S);
@@ -12565,7 +12570,7 @@ function normalizeMigratedRunLog(rawLog) {
   return out;
 }
 
-function migrateCampaignState(rawState, sourceVersion = 3) {
+function migrateCampaignState(rawState, sourceVersion, forPlay) {
   if (
     !rawState
     || typeof rawState !== 'object'
@@ -12591,7 +12596,10 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
     return out;
   };
 
-  if (sourceVersion < 5) {
+  // The storage envelope and the campaign rules have independent versions.
+  // Replays keep their original rules. Continuing a week uses today's stages.
+  const oldRules = rawState.campaignVersion == null || rawState.campaignVersion === 2;
+  if (sourceVersion < 5 || (forPlay && oldRules)) {
     const seed = Number.isFinite(Number(rawState.seed)) ? Number(rawState.seed) : 42;
     const tier = Number.isFinite(Number(rawState.tier)) ? Number(rawState.tier) : 2;
     const campaignRunCount = Math.max(0, Math.floor(Number(rawState.campaignRunCount) || 0));
@@ -12608,28 +12616,14 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
       step += 1;
       return deterministicFloat(seed, oldStageNum, step, 53);
     };
-    const tierCfg = TIER_CONFIG[tier] || TIER_CONFIG[2];
-    const recentScenarios = Array.isArray(rawState.playedScenarios) ? rawState.playedScenarios.slice() : [];
-    const queue = buildCampaignQueue(tierCfg, detRand, {
-      campaignRunCount,
-      recentScenarios,
-    });
-    const idx = clamp(oldStageNum - 1, 0, queue.length - 1);
-    const current = queue[idx];
-    const remaining = queue.slice(idx + 1);
-
-    const st = startState(seed, tier, detRand, 0, {
-      campaignVersion: 2,
-      campaignRunCount,
-      recentScenarios,
-    });
-    st.mode = 'campaign';
-    delete st.practiceMode;
-    st.stage = idx;
-    st.stagesCleared = idx;
-    st.totalStages = queue.length;
-    st.campaignTotal = queue.length;
-    st.future = remaining;
+    const idx = oldStageNum - 1;
+    const st = campaignBase(seed, tier, detRand, idx);
+    const current = st.mission;
+    st.mission = null;
+    st.campaignRunCount = campaignRunCount;
+    st.campaignStart = clamp(Math.floor(Number(rawState.campaignStart) || 1),1,oldStageNum);
+    st.stagesCleared = oldStageNum - st.campaignStart;
+    st.totalStages = st.campaignTotal - st.campaignStart + 1;
 
     // Preserve durable Repo Files & compatible subset of 5 campaign Env Guardrails
     const keptChips = remapLegacyRetroList(rawState.shelf.retroChips)
@@ -12679,7 +12673,7 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
     st.trail.guardrailIntercepts = 0;
     st.trail.guardrailInterceptCounts = {};
 
-    // Cleanly re-enter saved stage under Ship Week v2 rules
+    // Enter once, after restoring the permanent repo files and guardrails.
     enterMissionStage(st, current, false);
     st.turn = 0;
     st.stepSeq = 0;
@@ -12722,6 +12716,16 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
       ? Math.max(1, Math.floor(Number(oldTrail.riskBuilds) || 0))
       : 0;
 
+    if (sourceVersion === 5) {
+      for (const key of ['symptomHintsUsed','stageRetries','goodMoves','badMoves']) {
+        st[key] = Math.max(0,Math.floor(Number(rawState[key]) || 0));
+      }
+      for (const key of ['retriedStages','failedAttemptPatterns']) {
+        if (Array.isArray(rawState[key])) st[key] = clone(rawState[key]);
+      }
+      st.trail.guardrailIntercepts = Math.max(0,Number(oldTrail.guardrailIntercepts) || 0);
+      st.trail.guardrailInterceptCounts = clone(oldTrail.guardrailInterceptCounts || {});
+    }
     syncMirrors(st, { trackSmartExceed: false, trackContextStats: false });
     syncHandSlots(st);
     return {
@@ -12774,15 +12778,28 @@ function migrateCampaignState(rawState, sourceVersion = 3) {
   };
 }
 
-export function migrateSavedCampaign(data) {
+export function migrateSavedCampaign(data, { forPlay = true } = {}) {
   if (!data || typeof data !== 'object' || (data.version !== 3 && data.version !== 4 && data.version !== 5)) return null;
-  const migrated = migrateCampaignState(data.state, data.version);
+  const migrated = migrateCampaignState(data.state, data.version, forPlay);
   if (!migrated) return null;
   let migratedEntry = null;
   if (migrated.stageRebuilt) {
     migratedEntry = clone(migrated.state);
+    // Both versions begin BILLING-70 with the audit. Other branch answers
+    // have changed meaning, so never infer them from the old ticket count.
+    const st = migrated.state;
+    if (forPlay && st.mission.billing && data.state.mission.scenarioId === st.mission.scenarioId
+        && Array.isArray(data.state.shelf.wayfinderMap?.tickets)
+        && data.state.shelf.wayfinderMap.tickets.some(ticket => ticket?.id === 'wf-res' && ticket.resolved)) {
+      applyWithTeaching(st, {id:'wayfinder',target:'audit'});
+      st.turn++;
+      if (data.state.lastAction === 'clear' && !data.state.stack.length) {
+        applyWithTeaching(st, {id:'clear'});
+        st.turn++;
+      }
+    }
   } else if (data.levelEntrySnapshot && typeof data.levelEntrySnapshot === 'object') {
-    const entryRes = migrateCampaignState(data.levelEntrySnapshot, data.version);
+    const entryRes = migrateCampaignState(data.levelEntrySnapshot, data.version, forPlay);
     migratedEntry = entryRes ? entryRes.state : null;
   }
   return {

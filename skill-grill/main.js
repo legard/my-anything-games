@@ -1,6 +1,6 @@
 import { authSession, guestAttempt } from './thursday.js';
 import { checkoutSamples } from './project.js';
-import { askActOne, diagnosisTrace, releaseResult, openWorkshop, integrationResult, jobLine, guestConsole, decisionMap } from './workshop-ui.js';
+import { askActOne, diagnosisTrace, releaseResult, openWorkshop, openBillingMap, integrationResult, jobLine, guestConsole, decisionMap } from './workshop-ui.js';
 import GAME_RULES, {
   SKILLS,
   INTRODUCES,
@@ -466,6 +466,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // Storage keys (v3 for Round 05 «Скилл-Гриль»)
 const META_KEY = 'skill-grill-meta-v1';
 const CAMPAIGN_SAVE_KEY = 'skill-grill-campaign-v3';
+const CAMPAIGN_BACKUP_KEY = CAMPAIGN_SAVE_KEY + '-before-upgrade';
 const RUN_SAVE_KEY = 'skill-grill-run-v1';
 const DAILY_SAVE_KEY = 'skill-grill-daily-v1';
 const ACTIVE_MODE_KEY = 'skill-grill-active-mode-v1';
@@ -2807,7 +2808,7 @@ function loadSavedCampaign() {
   if (!isPlainObject(data) || (data.version !== 3 && data.version !== 4 && data.version !== 5)) return null;
   let migrated = null;
   try {
-    migrated = GAME_RULES.migrateSavedCampaign(data);
+    migrated = GAME_RULES.migrateSavedCampaign(data, {forPlay:true});
   } catch {
     clearSavedCampaign();
     return null;
@@ -3526,6 +3527,12 @@ function resumeSavedCampaign() {
     migrationNoticeVisible = Boolean(saved.migratedFromLegacy && saved.showMigrationNotice);
     G.restore(saved.state);
     if (saved.migratedFromLegacy) {
+      // Keep the old snapshot until an explicit progress reset. The normal
+      // session revision check still fences stale tabs on the active slot.
+      if (rawBeforeLoad) {
+        try { localStorage.setItem(CAMPAIGN_BACKUP_KEY,rawBeforeLoad); }
+        catch { showStorageQuotaWarning(); }
+      }
       persistCampaign();
     }
     saveActiveMode('campaign');
@@ -9985,6 +9992,7 @@ function syncDOM(precomputedView = null) {
       card.setAttribute('aria-expanded', 'false');
       card.setAttribute('aria-controls', 'card-info');
       if (item.id === 'wayfinder-map') card.classList.add('is-wayfinder');
+      const interactiveMap = item.id === 'wayfinder-map' && S.mission.billing?.map;
 
       const tabLabel = item.scope === 'tracker' ? t('projectTracker') : isBomb
         ? t('shelfTabBomb')
@@ -10036,16 +10044,28 @@ function syncDOM(precomputedView = null) {
         + `<span class="shelf-sticker" aria-hidden="true"><img src="${escapeHtml(art)}" alt="">`
         + `<span class="shelf-status-dot">${shelfStatusGlyph(item)}</span></span>`
         + `<div class="shelf-copy"><span class="shelf-code">${escapeHtml(item.code)}</span>`
-        + `<div class="shelf-label">${escapeHtml(item.label)}${progress}</div></div>`
+        + `<div class="shelf-label">${escapeHtml(item.label)}${progress}${interactiveMap ? ' · '+escapeHtml(t('openBillingMap')) : ''}</div></div>`
         + `<span class="shelf-preview-cue" aria-label="${escapeHtml(t('shelfPreviewCue'))}" role="img">`
         + `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">`
         + `<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></div>`
         + extraHtml;
-      bindDisclosureTrigger(
-        card,
-        () => buildShelfItemDisclosurePayload(item),
-        { type: 'shelf-item', id: item.id },
-      );
+      if (interactiveMap) {
+        card.removeAttribute('aria-expanded');
+        card.removeAttribute('aria-controls');
+        card.setAttribute('aria-haspopup','dialog');
+        card.setAttribute('aria-label','wayfinder:map · '+item.label+' · '+t('openBillingMap'));
+        card.addEventListener('click', () => {
+          hideCardInfo();
+          soundEngine.playClick();
+          openBillingMap(kernel.S,t,stepAction,buildActionForecast,G.legalActions);
+        });
+      } else {
+        bindDisclosureTrigger(
+          card,
+          () => buildShelfItemDisclosurePayload(item),
+          { type: 'shelf-item', id: item.id },
+        );
+      }
       ui.shelfItems.appendChild(card);
     });
   }
@@ -10232,7 +10252,7 @@ function syncDOM(precomputedView = null) {
     const showMigBar = Boolean(migrationNoticeVisible && isMainCampaignState(S) && view.status === 'playing');
     ui.migrationNoticeBar.hidden = !showMigBar;
     if (showMigBar && ui.migrationNoticeText) {
-      ui.migrationNoticeText.textContent = t('migrationNoticeText');
+      ui.migrationNoticeText.textContent = t(S.mission.billing?.map ? 'migrationMapNotice' : 'migrationNoticeText');
     }
   }
   const isStageResult = activeModal === 'debrief' && debriefModalSource === 'transition' && Boolean(view.lastStageDebrief);
@@ -12729,6 +12749,7 @@ function resetAllProgress() {
   const progressKeys = [
     META_KEY,
     CAMPAIGN_SAVE_KEY,
+    CAMPAIGN_BACKUP_KEY,
     RUN_SAVE_KEY,
     DAILY_SAVE_KEY,
     ACTIVE_MODE_KEY,
@@ -13283,7 +13304,7 @@ $('#skip-cards').addEventListener('click', () => {
   $('#hand-cards .playing-card:not(:disabled)')?.focus();
 });
 
-const BUILD_ID = '0.3.0-rc.20261216.1';
+const BUILD_ID = '0.3.0-rc.20261216.2';
 $('#copy-diagnostics').addEventListener('click', async () => {
   const S = kernel.S;
   const report = JSON.stringify({

@@ -4981,6 +4981,8 @@
   "autonomy_no_hints": "Без подсказок Мэтта",
   "autonomy_l1_only": "Сам (наводок: {k})",
   "autonomy_l2_used": "Прямых ходов Мэтта: {n}",
+  "openBillingMap": "Открыть карту",
+  "migrationMapNotice": "Кампания обновлена. Аудит и прошлые этапы сохранены. Открой wayfinder:map в файлах репо, чтобы выбрать вопрос.",
   "migrationNoticeText": "Неделя до прода обновилась — текущий этап начат с нуля по новым правилам, прогресс прошлых этапов сохранён.",
   "endStampShippedSub": "В ПРОДЕ",
   "endStampStageMain": "ЭТАП\u00a0{n}",

@@ -4981,6 +4981,8 @@
   "autonomy_no_hints": "No Matt hints",
   "autonomy_l1_only": "Solo (nudges: {k})",
   "autonomy_l2_used": "Matt direct moves: {n}",
+  "openBillingMap": "Open map",
+  "migrationMapNotice": "Campaign updated. Your audit and earlier stages are saved. Open wayfinder:map in Repo Files to pick a question.",
   "migrationNoticeText": "Ship Week updated — current stage restarted under the new rules, earlier stage progress is preserved.",
   "endStampShippedSub": "SHIPPED",
   "endStampStageMain": "STAGE {n}",
