@@ -73,7 +73,7 @@ export function recordAudit(S,m,id) {
   m.intro.textKey = audit ? 'authReport' : 'authVerified';
   S.lastConsequence = {key:entry.detailKey};
   if (audit && archiveScene(S,'six-copies',[
-    {author:'denis',key:'authOne'},{author:'bot',key:'authSix'},
+    {author:'denis',emotion:'cocky',key:'authOne'},{author:'bot',emotion:'smart',right:true,key:'authSix'},
   ],{shown:true})) {
     S.lastConsequence = {key:'authAuditJoke'};
     S.lastBark = {speaker:'bot',emotion:'smart',msgKey:'authSix'};
@@ -120,7 +120,7 @@ export function verifyGuest(S) {
 export function guestAttempt(S) {
   if (!S.mission.auth && S.lastStageDebrief?.stageNum !== 6) return false;
   return archiveScene(S,'guest-99',[
-    {author:'denis',key:'auth99'},{author:'lena',key:'authWhy'},{author:'denis',key:'authInterest'},
+    {author:'denis',emotion:'cocky',key:'auth99'},{author:'lena',emotion:'skeptic',right:true,key:'authWhy'},{author:'denis',emotion:'rush',key:'authInterest'},
   ],{shown:true,stage:6});
 }
 

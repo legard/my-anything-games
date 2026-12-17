@@ -69,7 +69,7 @@ export function recordCouponTrial(S, target) {
   });
   m.cart = {...m.cart,trial:trial.id, decision:decision.id, examples:trial.examples};
   if (compare) archiveScene(S,'third-coupon',[
-    {author:'denis',key:'couponDenis'}, {author:'lena',key:'couponLena'},
+    {author:'denis',emotion:'cocky',key:'couponDenis'}, {author:'lena',emotion:'skeptic',right:true,key:'couponLena'},
   ],{shown:true});
 }
 
@@ -259,6 +259,8 @@ export function connectDemo(S) {
   });
   S.project.analyticsAccess = {id:setup.id,environment:setup.environment,permissions:setup.permissions};
   archiveScene(S,'bot-back',[
-    {author:'denis',key:'wizardDenis'}, {author:'bot',key:'wizardBot'}, {author:'matt',key:'wizardMatt'},
+    {author:'denis',emotion:'cocky',key:'wizardDenis'},
+    {author:'bot',visual:'bot-back',right:true,key:'wizardBot'},
+    {author:'matt',emotion:'approve',key:'wizardMatt'},
   ],{shown:true});
 }

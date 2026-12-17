@@ -53,8 +53,8 @@ export function verifyRefund(m,{jobs,failed,add,latest,scene}) {
   if (failed) {
     m.returnedReceipt = test.id;
     scene('receipt-mismatch',[
-      {author:'bot',key:'refundLocal'},{author:'bot',key:'refundMismatch'},
-      {author:'denis',key:'refundCount'},
+      {author:'bot',emotion:'focus',key:'refundLocal'},{author:'bot',emotion:'strained',key:'refundMismatch'},
+      {author:'denis',emotion:'panic',right:true,key:'refundCount'},
     ]);
     return;
   }
@@ -73,7 +73,7 @@ export function verifyRefund(m,{jobs,failed,add,latest,scene}) {
     scene('receipt-fixed',[{author:'matt',key:'refundWritten'},{author:'denis',key:'refundByTest'}]);
   } else if (m.receipt.disputed && m.contractCheck) {
     scene('receipt-saved',[
-      {author:'denis',key:'refundSaved'},{author:'bot',key:'refundSim'},{author:'denis',key:'refundFinePrint'},
+      {author:'denis',emotion:'cocky',key:'refundSaved'},{author:'bot',emotion:'smart',right:true,key:'refundSim'},{author:'denis',emotion:'rush',key:'refundFinePrint'},
     ]);
   } else {
     scene('receipt-zeros',[{author:'denis',key:'refundZeros'}]);

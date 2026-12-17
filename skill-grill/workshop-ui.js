@@ -1,4 +1,5 @@
 import { projectSavings } from './project.js';
+import {releaseMapView} from './release.js';
 import {recovery} from './demo.js';
 import {matchesSource} from './sources.js';
 import { schedule } from './build-graph.js';
@@ -52,9 +53,10 @@ export function openWorkshop(S, id, t, step, forecast, legalActions) {
   const {targets:options,workshop}=actions.find(a=>a.id===id) || {};
   if (!workshop) return false;
   if (!options) return false;
+  const route = S.mission.billing || (S.mission.release?.map && (id.startsWith('wayfinder_pick_') || id==='to-spec'));
   const analytics = isAnalytics(S);
   const art = id==='begin-demo' ? 'pr'
-    : S.mission.billing ? 'wayfinder'
+    : route ? 'wayfinder'
     : workshop==='graph' || analytics || id==='prototype' ? id : null;
   const {dialog,title,body} = makeWorkshop(t,art);
   const price = element(dialog,'p',forecast(id)?.text);
@@ -86,11 +88,11 @@ export function openWorkshop(S, id, t, step, forecast, legalActions) {
     element(body,'p',t('relWaiting'));
     submit.hidden=true;
     for (const {target,key} of options) button(body,'rel-'+target,t(key),()=>confirm(target));
-  } else if (workshop==='release') releaseChoice(ui);
+  } else if (route) wayfinderMap(ui);
+  else if (workshop==='release') releaseChoice(ui);
   else if (workshop==='receipt') refundTerms(ui);
   else if (workshop==='graph') buildPlan(ui);
   else if (analytics) analyticsWorkshop(ui);
-  else if (S.mission.billing) migrationMap(ui);
   else if (S.mission.auth && id === 'grill') {
     title.textContent = 'AUTH-42 · AccessGuard';
     element(body,'strong',t('authCompare'));
@@ -151,6 +153,8 @@ function cartDrawer(ui) {
   element(title,'small',t('basketPreview'));
   cardBudget(ui);
   const output=element(body,'output',null,'trial-order');
+  const comparePrompt=element(body,'p',null,'trial-compare-prompt');
+  comparePrompt.className='coupon-compare-prompt';
   const actions=element(body,'div',null,'trial-coupons');
   const notes=element(body,'aside',null,'trial-notes');
   notes.setAttribute('aria-live','polite');
@@ -173,8 +177,8 @@ function cartDrawer(ui) {
     const code={welcome:'WELCOME100',stack:'WELCOME100 + SAVE200',replace:'SAVE200',invalid:'SAVE200'}[op];
     basket(output,t,amounts[op] || 1000,code);
     notes.replaceChildren();
-    if (op==='stack') {
-      compared=true;
+    if (op==='stack') compared=true;
+    if (compared && (op==='stack' || op==='replace')) {
       element(notes,'span',t('speaker_denis')+' · '+t('couponDenis'));
       element(notes,'span',t('speaker_lena')+' · '+t('couponLena'));
     }
@@ -189,6 +193,10 @@ function cartDrawer(ui) {
       if (op!=='remove') element(notes,'span',t('basketOptional'));
       if (compared) element(notes,'code','700 ₽ → 800 ₽');
     }
+    const promptKey = !op ? 'couponCompareInit' : op === 'welcome' ? 'couponCompareNow' : op === 'stack' ? 'couponCompareFinish' : '';
+    comparePrompt.hidden = !promptKey;
+    if (promptKey) comparePrompt.textContent = t(promptKey);
+    actions.dataset.step = op === 'welcome' ? 'compare' : (op || 'init');
     const next={welcome:['stack','replace'],stack:['replace'],replace:['invalid','remove'],invalid:['remove'],remove:[]}[op] || ['welcome'];
     for (const el of actions.children) el.hidden=!next.includes(el.dataset.op);
     actions.hidden=!next.length;
@@ -437,26 +445,16 @@ function questionnaire({t,body,submit}) {
   update();
 }
 
-function wizard({S,t,body,submit}) {
+function wizard({t,body,submit}) {
   element(body,'strong',t('wizardDemo'));
   element(body,'p',t('wizardPrivate'));
   submit.hidden = true;
   button(body,'wizard-demo',t('wizardChoose')+' →',()=>{
     body.replaceChildren();
     element(body,'strong',t('wizardScope'));
-    if (!S.project.seen.includes('bot-back')) {
-      const scene = element(body,'div');
-      scene.className = 'wizard-scene';
-      element(scene,'div',null,'bot-back').setAttribute('aria-hidden','true');
-      const lines = element(scene,'div');
-      for (const [actor,line] of [['speaker_denis','wizardDenis'],['speaker_bot','wizardBot'],['speaker_matt','wizardMatt']]) {
-        const speech = element(lines,'span');
-        element(speech,'b',t(actor)+' · ');
-        speech.append(t(line));
-      }
-    }
-    // The explicit approval commits the move. Connection check 3/3 appears
-    // in the normal turn result, including when the survey reply arrives.
+    element(body,'p',t('wizardScopeNote'));
+    // The explicit approval commits the move; the bot-back Office Scene plays
+    // once via #scene-modal after submit (respecting replay skip and ?fast=1).
     submit.textContent = t('wizardAllow');
     submit.hidden = false;
     submit.focus();
@@ -629,6 +627,8 @@ export function guestConsole(parent,access,t,attempt,churn) {
   const intro = element(heading,'div');
   element(intro,'b','AUTH-42 · '+t('authOpen'));
   element(intro,'span',t(churn ? 'authTryReport' : 'authTry'));
+  const cta = element(heading,'em',t('authOpenCta'));
+  cta.className = 'guest-cta';
 
   box.ontoggle = () => {
     if (box.open) box.scrollIntoView({block:'nearest'});
@@ -730,52 +730,76 @@ export function guestConsole(parent,access,t,attempt,churn) {
   return box;
 }
 
-export function decisionMap(parent,map,t,reference,pick) {
-  element(parent,'h3',t(map.release?'relMap':'billGoal'));
-  element(parent,'p','wayfinder:map · '+t(map.release?'relLinks':'billIntro'));
-  const grid = element(parent,'section',null,'billing-map');
-  const marks = {
-    answered:'✓ '+t('bill_answered'),blocked:'🔒 '+t('bill_blocked'),open:'? '+t('bill_open'),
-    fog:'☁ '+t('bill_fog'),deferred:'↗ '+t('bill_deferred'),
-  };
-  const byId = new Map(map.nodes.map(x => [x.id,x]));
-  const open = [];
-  for (const node of map.nodes) {
-    const row = element(grid,'article');
-    row.dataset.state = node.state;
-    row.dataset.node = node.id || 'fog';
-    const label = marks[node.state];
-    element(row,'b',label+(node.id ? ' · Q-'+node.id : ''));
-    if (node.requires.length) element(row,'small',node.requires.map(k => 'Q-'+k+' → '+byId.get(k).title).join(' · '));
-    if (node.action && pick) {
-      button(row,'map-'+node.id,node.title,() => pick(node.action));
-      open.push(node.title);
-    } else if (node.answer) {
-      const details = element(row,'details');
-      element(details,'summary',node.title);
-      element(details,'p',node.answer);
-      if (node.source) element(details,'small',reference(node.source));
-    } else element(row,'p',node.title);
+function routeTile(lane,node,t,choose) {
+  const tile = element(lane,'li');
+  tile.dataset.state = node.state;
+  tile.dataset.node = node.id || 'fog';
+  const mark = {answered:'✓',open:'?',blocked:'⊘',fog:'☁'}[node.state];
+  if (node.action) {
+    const pick = button(tile,'route-'+node.id,'',()=>choose(node.action,true));
+    element(pick,'small',mark+' '+t('bill_open'));
+    element(pick,'span',node.title);
+  } else if (node.answer) {
+    const info = element(tile,'details');
+    element(info,'summary',mark+' '+node.title);
+    element(info,'p',node.answer);
+  } else {
+    const hint=node.state==='fog' ? (node.requires.length===2?'routeBoth':'bill_fog') : 'bill_blocked';
+    element(tile,'small',mark+' '+t(hint));
+    element(tile,'span',node.title);
   }
-  const status = element(parent,'p',open.length ? t('bill_open')+' · '+open.join(' · ') : t(map.release?'relPlanning':'billReady'));
-  status.setAttribute('role','status');
+}
+
+function billingLanes(map,nodes,t,choose) {
+  const root = element(map,'details');
+  element(root,'summary','✓ '+t('billQ_audit'));
+  element(root,'p',t('billAudit'));
+  // Group descendants by the first question after the audit.
+  const lanes = new Map();
+  for (const node of nodes) {
+    if (node.id==='audit' || node.state==='deferred') continue;
+    const parent = node.requires[0];
+    const lane = parent==='audit' ? element(map,'ol') : lanes.get(parent);
+    if (node.id) lanes.set(node.id,lane);
+    routeTile(lane,node,t,choose);
+  }
+  const later = element(map,'details');
+  element(later,'summary','↗ '+t('bill_deferred'));
+  for (const node of nodes.filter(x=>x.state==='deferred')) element(later,'p',node.title);
+}
+
+// The final decision joins two branches. Prior work is evidence, never
+// an extra prerequisite when the player starts directly at RELEASE-100.
+function releaseLanes(map,nodes,t,choose) {
+  const inputs=element(map,'ol');
+  inputs.className='route-inputs';
+  const forks=element(map,'ol');
+  forks.className='route-forks';
+  const join=element(map,'ol');
+  join.className='route-join';
+  for (const node of nodes) {
+    const lane=node.requires.length===0 ? inputs : node.requires.length===1 ? forks : join;
+    routeTile(lane,node,t,choose);
+  }
 }
 
 // Keep one native dialog while each paid answer still goes through G.step.
 // A file click opens the graph without selecting or charging for a move.
-export function openBillingMap(S,t,step,forecast,legalActions) {
+export function openWayfinderMap(S,t,step,forecast,legalActions) {
   const {dialog,title,body} = makeWorkshop(t,'wayfinder');
   const price = element(dialog,'p');
   const submit = button(dialog,'workshop-submit','',null);
-  migrationMap({S,t,step,forecast,legalActions,dialog,title,body,price,submit});
+  wayfinderMap({S,t,step,forecast,legalActions,dialog,title,body,price,submit});
   dialog.showModal();
 }
 
 // Only the current preview is local. Reopening uses the saved question graph.
-function migrationMap({S,id,dialog,title,body,price,submit,t,step,forecast,legalActions}) {
+function wayfinderMap({S,id,dialog,title,body,price,submit,t,step,forecast,legalActions}) {
   dialog.classList.add('migration');
   body.id = 'route-board';
   const map = element(body,'section',null,'migration-map');
+  const release = S.mission.release;
+  if (release) map.className='release-map';
   const panel = element(body,'section',null,'route-choice');
   panel.setAttribute('aria-live','polite');
   panel.tabIndex = -1;
@@ -784,66 +808,50 @@ function migrationMap({S,id,dialog,title,body,price,submit,t,step,forecast,legal
   function draw(selected,last) {
     actions = legalActions();
     const m = S.mission;
-    const nodes = billingView(m,t).nodes;
+    const nodes = release ? releaseMapView(S,t).nodes : billingView(m,t).nodes;
+    const mapped = release?.map || m.billing?.map;
     const done = nodes.filter(x=>x.state==='answered').length;
     const open = nodes.filter(x=>x.action);
-    title.textContent = 'BILLING-70 · /wayfinder';
-    element(title,'small',m.billing.map ? t('routeProgress',{done,n:open.length}) : t('billQ_audit'));
-    close.textContent = t(m.billing.map ? 'closeBtn' : 'workshopCancel');
+    title.textContent = (release?'RELEASE-100':'BILLING-70')+' · /wayfinder';
+    const progress=m.wayfound ? t('routeComplete') : t('routeProgress',{done,n:open.length});
+    element(title,'small',mapped ? progress : t('billQ_audit'));
+    close.textContent = t(mapped ? 'closeBtn' : 'workshopCancel');
     map.replaceChildren();
-    if (!m.billing.map) {
+    if (!mapped) {
       const intro = element(map,'article');
       element(intro,'strong',t('billBrief'));
       element(intro,'p',t('billSource'));
     } else {
-      const root = element(map,'details');
-      element(root,'summary','✓ '+t('billQ_audit'));
-      element(root,'p',t('billAudit'));
-      // Group descendants by the first question after the audit. A hidden
-      // branch has only its public topic and must never get a target.
-      const lanes = new Map();
-      for (const node of nodes) {
-        if (node.id==='audit' || node.state==='deferred') continue;
-        const parent = node.requires[0];
-        const lane = parent==='audit' ? element(map,'ol') : lanes.get(parent);
-        if (node.id) lanes.set(node.id,lane);
-        const tile = element(lane,'li');
-        tile.dataset.state = node.state;
-        tile.dataset.node = node.id || 'fog';
-        const mark = {answered:'✓',open:'?',blocked:'⊘',fog:'☁'}[node.state];
-        if (node.action) {
-          const pick = button(tile,'route-'+node.id,'',()=>choose(node.action,true));
-          element(pick,'small',mark+' '+t('bill_open'));
-          element(pick,'span',node.title);
-        } else if (node.answer) {
-          const info = element(tile,'details');
-          element(info,'summary',mark+' '+node.title);
-          element(info,'p',node.answer);
-        } else {
-          element(tile,'small',mark+' '+t(node.state==='fog'?'bill_fog':'bill_blocked'));
-          element(tile,'span',node.title);
+      if (release) {
+        releaseLanes(map,nodes,t,choose);
+        if (release.scope && actions.some(a=>a.id==='wayfinder_pick_audience')) {
+          button(map,'route-revise',t('routeRevise'),()=>choose('wayfinder_pick_audience',true));
         }
-      }
-      const later = element(map,'details');
-      element(later,'summary','↗ '+t('bill_deferred'));
-      for (const node of nodes.filter(x=>x.state==='deferred')) element(later,'p',node.title);
+      } else billingLanes(map,nodes,t,choose);
       if (S.contextK && actions.some(a=>a.id==='clear')) {
         button(map,'route-clear','/clear · '+S.contextK+'k → 0k',()=>choose('clear',true));
       }
     }
-    if (m.wayfound) selected='to-spec';
+    if (!selected && m.wayfound && actions.some(a=>a.id==='to-spec')) selected='to-spec';
     if (selected) choose(selected,false);
     else {
       panel.replaceChildren();
-      if (last) {
-        element(panel,'strong',last==='clear'?t('billRestore'):t(m.billing.answers[last].answerKey));
+      if (last && last!=='audience') {
+        element(panel,'strong',last==='clear'?t('billRestore'):nodes.find(node=>node.id===last)?.answer);
         if (last==='scope' && m.billing.history==='recent') {
           const aside = element(panel,'aside');
           aside.className = 'billing-roll';
           for (const key of ['billFive','billRoll','billBack']) element(aside,'p',t(key));
         }
       }
-      element(panel,'p',t('billExplore'));
+      if (release && m.wayfound) {
+        element(panel,'strong',t('relPlanning'));
+        element(panel,'p',t('relScope_'+release.scope));
+      } else {
+        if (release && !last) element(panel,'strong',t('relPlanning'));
+        if (!release || (!last && open.length===2)) element(panel,'p',t(release?'routeExplore':'billExplore'));
+        if (release && !last && S.project.pilot?.board==='limited') element(panel,'p',t('pitchApproved')).className='route-board-note';
+      }
       price.className='route-resources';
       price.textContent=t('planHours',{n:S.hoursLeft})+' · '+t('projectStack')+' '+S.contextK+'k';
       submit.hidden=true;
@@ -858,7 +866,7 @@ function migrationMap({S,id,dialog,title,body,price,submit,t,step,forecast,legal
     const offer = actions.find(a=>a.id===action);
     if (!offer) return;
     const name = action.replace('wayfinder_pick_','');
-    for (const btn of map.querySelectorAll('button')) btn.setAttribute('aria-pressed',String(btn.id==='route-'+name));
+    for (const btn of map.querySelectorAll('button')) btn.setAttribute('aria-pressed',String(btn.id==='route-'+name || (name==='audience' && btn.id==='route-revise')));
     panel.replaceChildren();
     submit.hidden=false;
     submit.disabled=false;
@@ -874,6 +882,37 @@ function migrationMap({S,id,dialog,title,body,price,submit,t,step,forecast,legal
       element(panel,'strong',t('billRestore'));
       element(panel,'p',preview.lossWarning);
       submit.textContent='/clear';
+    } else if (release && action==='to-spec') {
+      releaseSpec(panel,release,t);
+      submit.textContent='/to-spec · SPEC.md';
+    } else if (release) {
+      element(panel,'strong',t('relQ_'+name));
+      if (name==='audience') {
+        element(panel,'p',t('relThreshold'));
+        if (release.permissions.warning==='unconfirmed') element(panel,'p',t('relAnswer_draft')).className='plan-warning';
+        const labels={demo:'routeScope_demo',pilot:'routeScope_pilot',expand:'routeScope_expand'};
+        for (const option of offer.targets) {
+          const input=checkbox(panel,'rel-'+option.target,t(labels[option.target]),'radio');
+          input.name='audience';
+          input.onchange=()=>{
+            target=option.target;
+            effect.textContent=t(option.key);
+            submit.disabled=false;
+          };
+        }
+        submit.disabled=true;
+        const effect=element(panel,'p');
+        const rules=element(panel,'details');
+        element(rules,'summary',t('routeGate'));
+        for (const key of ['relGate','relMonitor']) element(rules,'p',t(key));
+      } else if (name==='visibility') {
+        element(panel,'p',t('relVisibility'));
+        const policy=S.project.access?.policy;
+        element(panel,'b',t(!policy?'relMissing':policy==='local'?'relLocal':'relShared'));
+      } else {
+        element(panel,'p',t('relDenisExtra'));
+        element(panel,'p',t('relConfirm'));
+      }
     } else if (action==='to-spec') {
       element(panel,'strong',t('billReady'));
       element(panel,'p',t(S.mission.billing.answers.scope.answerKey));
@@ -924,7 +963,7 @@ function migrationMap({S,id,dialog,title,body,price,submit,t,step,forecast,legal
         return;
       }
       step({id:action,target});
-      if (!S.ok || !S.mission.billing || !legalActions().length) return dialog.close('commit');
+      if (!S.ok || (!S.mission.billing && !S.mission.release) || !legalActions().length) return dialog.close('commit');
       draw(null,action==='wayfinder'?'audit':name);
     };
   }
@@ -972,7 +1011,16 @@ function compareChurn({S,t,body,submit},cost) {
   element(reference,'p',t(answer.detailKey));
 }
 
-function releaseChoice({S,id,title,body,t,options,submit,confirm}) {
+function releaseSpec(body,r,t) {
+  element(body,'strong',t('relScope_'+r.scope));
+  if (r.affected.length) element(body,'p',t('relRights'));
+  const details=element(body,'details');
+  element(details,'summary',t('routeSpec'));
+  for (const key of ['relFacts','relSpec','relVisibility']) element(details,'p',t(key));
+  if (r.scope!=='demo') element(details,'p',t('relMonitor'));
+}
+
+function releaseChoice({S,id,title,body,t,submit}) {
   title.textContent='RELEASE-100 · '+t('relPlanning');
   const r=S.mission.release;
   if (id==='begin-demo') {
@@ -993,32 +1041,9 @@ function releaseChoice({S,id,title,body,t,options,submit,confirm}) {
     submit.textContent=t('relGrantAsk');
     return;
   }
-  if (id==='to-spec') {
-    title.textContent='RELEASE-100 · SPEC.md';
-    for (const key of ['relScope_'+r.scope,'relFacts','relSpec','relVisibility']) element(body,'p',t(key));
-    if (r.affected.length) element(body,'strong',t('relRights'));
-    if (r.scope!=='demo') element(body,'p',t('relMonitor'));
-    submit.textContent='/to-spec';
-    return;
-  }
-  if (id==='wayfinder_pick_visibility') {
-    element(body,'p',t('relVisibility'));
-    const policy=S.project.access?.policy;
-    element(body,'b',t(!policy?'relMissing':policy==='local'?'relLocal':'relShared'));
-    submit.textContent=t('relQ_visibility');
-    return;
-  }
-  if (id==='wayfinder_pick_audience') {
-    for (const key of ['relThreshold','relGate','relMonitor']) element(body,'p',t(key));
-    if (S.mission.release.permissions.warning==='unconfirmed') element(body,'strong',t('relAnswer_draft'));
-    submit.hidden=true;
-    for (const {target,key} of options) button(body,'rel-'+target,t(key),()=>confirm(target));
-    return;
-  }
   element(body,'p',t('relDenisExtra'));
   element(body,'strong',t('relConfirm'));
-  submit.textContent=t('relQ_confirmation');
-  if (id!=='prototype') return;
+  submit.textContent=t('routeConfirm');
   submit.disabled=true;
   element(body,'p','WELCOME100 → SAVE200 · 900 ₽ → 800 ₽');
   const output=element(body,'output');

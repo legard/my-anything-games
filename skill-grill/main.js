@@ -1,6 +1,6 @@
 import { authSession, guestAttempt } from './thursday.js';
 import { checkoutSamples } from './project.js';
-import { askActOne, diagnosisTrace, releaseResult, openWorkshop, openBillingMap, integrationResult, jobLine, guestConsole, decisionMap } from './workshop-ui.js';
+import { askActOne, diagnosisTrace, releaseResult, openWorkshop, openWayfinderMap, integrationResult, jobLine, guestConsole } from './workshop-ui.js';
 import GAME_RULES, {
   SKILLS,
   INTRODUCES,
@@ -115,6 +115,8 @@ const ui = {
   missionDomain: $('#mission-domain'),
   missionSpeaker: $('#mission-speaker'),
   missionScalePill: $('#mission-scale-pill'),
+  missionBriefBtn: $('#mission-brief-btn'),
+  missionSceneBtn: $('#mission-scene-btn'),
   missionCheckShiftPill: $('#mission-check-shift-pill'),
   missionPersonaPill: $('#mission-persona-pill'),
   missionRankPill: $('#mission-rank-pill'),
@@ -406,6 +408,15 @@ const ui = {
   debriefTitle: $('#debrief-title'),
   debriefBody: $('#debrief-body'),
   debriefClose: $('#debrief-close'),
+
+  sceneModal: $('#scene-modal'),
+  sceneKicker: $('#scene-kicker'),
+  sceneTitle: $('#scene-title'),
+  sceneBody: $('#scene-body'),
+  sceneFootHint: $('#scene-foot-hint'),
+  sceneOkBtn: $('#scene-ok-btn'),
+  sceneCloseX: $('#scene-close-x'),
+  sceneLocaleBtn: $('#scene-locale-btn'),
 
   confirmModal: $('#confirm-modal'),
   confirmTitle: $('#confirm-title'),
@@ -1166,8 +1177,13 @@ function resolveMobileFocusInfo(view) {
         cmd = `/retro · ${chip.name}`;
         const rawEffect = chip.effect || '';
         const isCursed = chip.rarity === 'cursed' || Boolean(chip.cursed);
-        const splitMatch = isCursed ? rawEffect.match(/^(.+?),\s+(but|но)\s+(.+)$/i) : null;
-        desc = splitMatch ? `⚠ ${splitMatch[3]} · ${splitMatch[1]}` : rawEffect;
+        const splitMatch = isCursed
+          ? (
+            rawEffect.match(/^(.+?),\s+(but|но)\s+(.+)$/i)
+            || rawEffect.match(/^(.+?)(?:,\s+|\s+and\s+)((?:builds|сборка)\s+.+)$/i)
+          )
+          : null;
+        desc = splitMatch ? `⚠ ${splitMatch[splitMatch.length - 1]} · ${splitMatch[1]}` : rawEffect;
         return {
           id: act.id,
           cmd,
@@ -1901,6 +1917,9 @@ let currentLocale = resolveLocale();
 let userExplicitLocaleChoice = false;
 let dict = {};
 let activeModal = null; // null | 'pause' | 'guide' | 'levels' | 'comics' | 'debrief' | 'confirm'
+let journalMode = null; // null | 'dossier' | 'picker' | 'proof'
+let journalActiveTab = 'dossier'; // 'dossier' | 'week'
+let journalOpener = null;
 let debriefModalSource = 'stage'; // 'stage' | 'last-stage' | 'transition' | 'full-week'
 let debriefFullWeekMode = 'issues'; // 'issues' | 'all'
 let migrationNoticeVisible = false;
@@ -2013,6 +2032,7 @@ function syncJitCuesOnView(view, { reset = false } = {}) {
 
 // Active comic strip overlay state
 let activeComic = null; // { stripId, archetype, panels, currentIdx, isRewatch }
+let activeSceneState = null; // { id, stage, isManual, returnToJournal }
 
 // Active 4-step interactive spotlight tour state
 let activeTour = null; // { steps, currentIdx }
@@ -2309,6 +2329,9 @@ async function switchLocale(targetLocale, { persist = true } = {}) {
     }
   }
   if (kernel.S) syncDOM();
+  if (journal && journal.open && journalMode === 'dossier' && kernel.S) {
+    openProjectDetails({ preserveTab: true });
+  }
   if (activeModal === 'guide') updateGuideScrollHint();
   if (activeTour) positionTourElements();
   if (prevPinnedInfo && !activeModal && !activeComic && !activeTour) {
@@ -2806,6 +2829,10 @@ function isSameCampaignIdentity(a, b) {
 function loadSavedCampaign() {
   const data = loadJson(CAMPAIGN_SAVE_KEY, null);
   if (!isPlainObject(data) || (data.version !== 3 && data.version !== 4 && data.version !== 5)) return null;
+  if (isPlainObject(data.state) && data.state.practiceMode) {
+    clearSavedCampaign();
+    return null;
+  }
   let migrated = null;
   try {
     migrated = GAME_RULES.migrateSavedCampaign(data, {forPlay:true});
@@ -3372,6 +3399,7 @@ function getMattPokeStage(idx) {
 function renderMattPokeIntoNews(idx) {
   const safeIdx = Math.max(0, Math.min(MATT_POKE_KEYS.length - 1, idx));
   const stageIdx = getMattPokeStage(safeIdx);
+  ui.news.classList.remove('is-stage-summary');
   ui.news.removeAttribute('data-ga-confirmed');
   ui.news.dataset.tone = 'tradeoff';
   ui.news.dataset.rolledBack = 'false';
@@ -3454,7 +3482,7 @@ function startFreeRun(customSeed = null, personaId = null, { allowDuelPersona = 
   maybeOpenSideModeBridge('run');
 }
 
-function startFreshCampaign(seed, { incrementRun = false, skipRecordPlayed = false, allowAutosave = true, stageIndex = null } = {}) {
+function startFreshCampaign(seed, { incrementRun = false, skipRecordPlayed = false, allowAutosave = true, stageIndex = null, fromLevelsMenu = false } = {}) {
   campaignAutosaveBlocked = !allowAutosave;
   activeDuelChallenge = null;
   isolatedSession = false;
@@ -3476,6 +3504,7 @@ function startFreshCampaign(seed, { incrementRun = false, skipRecordPlayed = fal
   } else clearSessionBaseline();
   activeModal = null;
   activeComic = null;
+  activeSceneState = null;
   resetRunUIState();
 
   const s = (seed >>> 0) || 1;
@@ -3497,6 +3526,7 @@ function startFreshCampaign(seed, { incrementRun = false, skipRecordPlayed = fal
   levelEntrySnapshot = G.snapshot();
   persistCampaign();
   if (stageIndex === null) maybeOpenStripForCurrentState();
+  if (fromLevelsMenu && !activeComic) maybeOpenSceneForCurrentState({ allowLevelQuery: true });
 }
 
 function resumeSavedCampaign() {
@@ -3612,15 +3642,18 @@ function resumeLastActiveMode() {
   return false;
 }
 
-function chooseCampaignStage(stageIndex, seed) {
+function chooseCampaignStage(stageIndex, seed, { fromLevelsMenu = false } = {}) {
   const saved = loadSavedCampaign();
   if (saved?.state.mission.num === stageIndex + 1 && saved.state.campaignVersion === 3) {
     if (isMainCampaignState(kernel.S) && !campaignAutosaveBlocked && !isolatedSession && kernel.S.mission.num === stageIndex + 1 && G.status() === 'playing') {
       setModal(null);
     } else resumeSavedCampaign();
+    if (fromLevelsMenu && kernel.S && kernel.S.turn === 0 && !activeComic) {
+      maybeOpenSceneForCurrentState({ allowLevelQuery: true });
+    }
     return;
   }
-  requestFreshCampaign(seed, {stageIndex, skipRecordPlayed: true});
+  requestFreshCampaign(seed, {stageIndex, skipRecordPlayed: true, fromLevelsMenu});
 }
 
 function hasCampaignProgressState(S) {
@@ -4039,6 +4072,137 @@ function maybeOpenStripForCurrentState() {
   const arch = view.campaign.epilogue ? view.campaign.epilogue.id : 'architect';
   openComicStrip(strip.id, { archetypeId: arch, isRewatch: false, autoOpened: true });
 }
+
+// =========================================================
+// OFFICE SCENE MODAL (СЦЕНКА · TICKET 06)
+// =========================================================
+function findSceneInView(view, { stageNum = null, sceneId = null, sceneIds = [] } = {}) {
+  const scenes = view && view.project && Array.isArray(view.project.scenes) ? view.project.scenes : [];
+  if (!scenes.length) return null;
+  if (sceneId) {
+    const exact = scenes.find((sc) => sc.id === sceneId);
+    if (exact) return exact;
+  }
+  if (Array.isArray(sceneIds) && sceneIds.length) {
+    for (const id of sceneIds) {
+      const hit = scenes.find((sc) => sc.id === id);
+      if (hit) return hit;
+    }
+  }
+  if (stageNum != null) {
+    const opener = scenes.find((sc) => sc.stage === stageNum && sc.isOpener);
+    if (opener) return opener;
+    const anyForStage = scenes.find((sc) => sc.stage === stageNum);
+    if (anyForStage) return anyForStage;
+  }
+  return view.project.openerScene || null;
+}
+
+function renderSceneModal(view) {
+  if (!ui.sceneModal || !activeSceneState || !view) return;
+  const scene = findSceneInView(view, { stageNum: activeSceneState.stage, sceneId: activeSceneState.id });
+  if (!scene) {
+    activeSceneState = null;
+    if (activeModal === 'scene') setModal(null);
+    return;
+  }
+  ui.sceneModal.dataset.sceneId = scene.id;
+  if (ui.sceneKicker) ui.sceneKicker.textContent = scene.kicker || '';
+  if (ui.sceneTitle) ui.sceneTitle.textContent = scene.title || '';
+  if (ui.sceneLocaleBtn) {
+    ui.sceneLocaleBtn.textContent = currentLocale === 'ru' ? 'EN' : 'RU';
+    ui.sceneLocaleBtn.setAttribute('aria-label', t('langSwitchTitle'));
+  }
+  if (ui.sceneFootHint) ui.sceneFootHint.textContent = t('sceneFootHint');
+  if (ui.sceneOkBtn) ui.sceneOkBtn.textContent = scene.cta || t('sceneCtaBoard');
+  if (ui.sceneBody) {
+    ui.sceneBody.innerHTML = (scene.lines || []).map((line) => {
+      let avatarHtml = '';
+      if (line.visual === 'bot-back') {
+        avatarHtml = `<div class="dl-avatar is-bot-back" data-scene-visual="bot-back" aria-hidden="true"><span class="dl-bot-back-head"></span><span class="dl-bot-back-label">${escapeHtml(t('sceneBotBackLabel'))}</span></div>`;
+      } else if (line.avatar) {
+        avatarHtml = `<div class="dl-avatar" aria-hidden="true"><img src="${escapeHtml(line.avatar)}" alt="" width="58" height="58"></div>`;
+      } else {
+        avatarHtml = `<div class="dl-avatar is-initials" aria-hidden="true">${escapeHtml(line.initials || '•')}</div>`;
+      }
+      return `
+        <div class="dialogue-line${line.right ? ' is-right' : ''}" data-speaker="${escapeHtml(line.author || '')}">
+          ${avatarHtml}
+          <div class="dl-bubble">
+            <div class="dl-speaker">${escapeHtml(line.speaker || '')}</div>
+            <p class="dl-text">${escapeHtml(line.text || '')}</p>
+          </div>
+        </div>`;
+    }).join('');
+  }
+}
+
+function openSceneModal(scene, { isManual = false, opener = null, returnToJournal = null } = {}) {
+  if (!scene || !scene.id || !ui.sceneModal) return false;
+  activeSceneState = {
+    id: scene.id,
+    stage: scene.stage,
+    isManual: Boolean(isManual),
+    returnToJournal: returnToJournal || null,
+  };
+  setModal('scene');
+  if (opener instanceof HTMLElement && !returnToJournal) {
+    lastFocusedEl = opener;
+    lastFocusedMeta = captureControlDescriptor(opener);
+  }
+  return true;
+}
+
+function closeSceneModal() {
+  if (activeModal !== 'scene') return;
+  setModal(null);
+}
+
+function canAutoOpenScene({ allowLevelQuery = false } = {}) {
+  const S = kernel.S;
+  if (!S || !getModePolicy(S).projectHistory) return false;
+  if ((S.run && S.run.active) || (S.daily && S.daily.active) || (S.boss && S.boss.active)) return false;
+  if (G.status() !== 'playing') return false;
+  if (fastMode || (!allowLevelQuery && query.has('level'))) return false;
+  if (activeComic !== null || activeTour !== null || (activeModal !== null && activeModal !== 'scene')) return false;
+  return true;
+}
+
+function maybeOpenSceneForCurrentState({ allowLevelQuery = false } = {}) {
+  if (!canAutoOpenScene({ allowLevelQuery })) return false;
+  const view = getViewModel(kernel.S, currentLocale);
+  const scene = view.project && view.project.openerScene;
+  if (!scene || !scene.id) return false;
+  const replay = loadPlainObject(REPLAY_KEY);
+  if (replay[`scene/${scene.id}`] === true) return false;
+  return openSceneModal(scene, { isManual: false });
+}
+
+function maybeOpenPayoffScene(sceneId) {
+  if (!sceneId || !canAutoOpenScene({ allowLevelQuery: true })) return false;
+  const replay = loadPlainObject(REPLAY_KEY);
+  if (replay[`scene/${sceneId}`] === true) return false;
+  const view = getViewModel(kernel.S, currentLocale);
+  const scene = view.project?.scenes?.find((sc) => sc.id === sceneId);
+  if (!scene) return false;
+  return openSceneModal(scene, { isManual: false });
+}
+
+function openSceneReplay({ stageNum = null, sceneId = null, sceneIds = [], opener = null } = {}) {
+  if (!kernel.S || !getModePolicy(kernel.S).projectHistory) return false;
+  const view = getViewModel(kernel.S, currentLocale);
+  const scene = findSceneInView(view, { stageNum, sceneId, sceneIds });
+  if (!scene) return false;
+  let returnToJournal = null;
+  if (journal && journal.open && journalMode === 'dossier') {
+    returnToJournal = { tab: journalActiveTab, opener: journalOpener, stageNum };
+    journalOpener = null;
+    journal.close();
+  }
+  return openSceneModal(scene, { isManual: true, opener, returnToJournal });
+}
+
+window.__GA_REPLAY_SCENE__ = (detail) => openSceneReplay(detail || {});
 
 function renderComicOverlay() {
   if (!activeComic) {
@@ -5338,13 +5502,37 @@ function buildActionForecast(actId,target) {
   };
 }
 
-function positionCardInfo(anchor) {
+const DESKTOP_FLOAT_RIGHT_OF_STACK_TYPES = new Set(['stack-block', 'stat', 'phase-tree']);
+const DESKTOP_FLOAT_NEAR_PILL_TYPES = new Set([
+  'scale', 'brief', 'check-shift', 'persona', 'rank', 'caprice',
+  'noisy-spec', 'clean-run', 'ask-matt', 'ask-matt-info',
+  'prep', 'debt', 'dilemma', 'hand-queue',
+]);
+
+function getDesktopStackRightEdge() {
+  let right = 0;
+  for (const el of [ui.stackSpace, ui.botWorld]) {
+    if (!el || el.hidden) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.right > right) right = rect.right;
+  }
+  return right;
+}
+
+function positionCardInfo(anchor, anchorMeta = infoAnchorMeta) {
   ui.cardInfo.classList.remove('is-above-card');
-  if (isDesktopAnchoredInspector()) {
+  const metaType = anchorMeta && anchorMeta.type;
+  const floatRightOfStack = Boolean(metaType && DESKTOP_FLOAT_RIGHT_OF_STACK_TYPES.has(metaType));
+  const floatNearPill = Boolean(metaType && DESKTOP_FLOAT_NEAR_PILL_TYPES.has(metaType));
+  const useDesktopFloat = isDesktopAnchoredInspector() && (floatRightOfStack || floatNearPill);
+  ui.cardInfo.classList.toggle('is-stack-popover', metaType === 'stack-block');
+
+  if (isDesktopAnchoredInspector() && !useDesktopFloat) {
     ui.cardInfo.classList.add('is-anchored');
     ui.cardInfo.classList.remove('is-floating');
     ui.cardInfo.style.left = '';
     ui.cardInfo.style.top = '';
+    ui.cardInfo.style.maxWidth = '';
     if (!infoPinned && ui.objects.contains(anchor) && window.innerHeight > 460) {
       // Keep the hovered card and the More button reachable as the desk shrinks.
       const card = anchor.getBoundingClientRect();
@@ -5361,6 +5549,38 @@ function positionCardInfo(anchor) {
   ui.cardInfo.classList.remove('is-anchored');
   ui.cardInfo.classList.add('is-floating');
   const r = anchor.getBoundingClientRect();
+  if (useDesktopFloat) {
+    const stackRight = getDesktopStackRightEdge();
+    const minLeft = stackRight > 0 ? Math.ceil(stackRight) + 10 : (floatRightOfStack ? Math.ceil(r.right) + 10 : 8);
+    const availW = Math.max(220, window.innerWidth - minLeft - 10);
+    const maxW = metaType === 'phase-tree' ? Math.min(460, availW) : Math.min(392, availW);
+    ui.cardInfo.style.maxWidth = `${Math.round(maxW)}px`;
+    ui.cardInfo.style.left = `${minLeft}px`;
+    const realW = ui.cardInfo.offsetWidth;
+    const realH = ui.cardInfo.offsetHeight || 100;
+    let left;
+    let top;
+    if (floatRightOfStack) {
+      left = minLeft;
+      top = Math.max(8, Math.min(window.innerHeight - realH - 10, r.top - 8));
+    } else {
+      const missionEl = ui.missionCallout || document.getElementById('mission-callout');
+      const missionRect = missionEl && missionEl.contains(anchor) ? missionEl.getBoundingClientRect() : null;
+      const preferMaxRight = missionRect && (missionRect.right - minLeft >= realW)
+        ? missionRect.right
+        : window.innerWidth - 10;
+      left = Math.max(minLeft, Math.min(preferMaxRight - realW, r.left));
+      const below = r.bottom + 8;
+      const above = r.top - realH - 8;
+      top = below + realH <= window.innerHeight - 10
+        ? Math.max(8, below)
+        : Math.max(8, Math.min(window.innerHeight - realH - 10, above >= 8 ? above : below));
+    }
+    ui.cardInfo.style.left = `${Math.round(left)}px`;
+    ui.cardInfo.style.top = `${Math.round(top)}px`;
+    return;
+  }
+  ui.cardInfo.style.maxWidth = '';
   // Measure at the full available width before centering a wrapped tooltip.
   ui.cardInfo.style.left = '8px';
   const realW = ui.cardInfo.offsetWidth;
@@ -5440,7 +5660,26 @@ function buildShelfChipDisclosurePayload(syn) {
   };
 }
 
+function getGoalStatusMeta(item, { dossier = false } = {}) {
+  const status = item && (item.status === 'done' || item.status === 'active' || item.status === 'pending')
+    ? item.status
+    : (item && item.done ? 'done' : (item && item.active ? 'active' : 'pending'));
+  const glyph = status === 'done' ? '✓' : (status === 'active' ? '●' : '○');
+  const statusKey = dossier
+    ? (status === 'done' ? 'dossierGoalDone' : (status === 'active' ? 'dossierGoalActive' : 'dossierGoalPending'))
+    : (status === 'done' ? 'stageGoalStatusDone' : (status === 'active' ? 'stageGoalStatusActive' : 'stageGoalStatusPending'));
+  return { status, glyph, statusKey, label: t(statusKey) };
+}
+
 function buildShelfTrackDisclosurePayload(stp) {
+  if (stp && stp.status && !stp.code) {
+    const meta = getGoalStatusMeta(stp);
+    return {
+      title: `${meta.glyph} ${stp.label}`,
+      badge: meta.label,
+      rows: [{ text: stp.detail || meta.label }],
+    };
+  }
   return {
     title: `${stp.done ? '✓' : '○'} ${stp.code}`,
     rows: [{ text: stp.label }],
@@ -5570,6 +5809,20 @@ function buildRankDisclosurePayload(view) {
 }
 
 function buildPrepDisclosurePayload(view) {
+  const goals = view && view.mission && !view.mission.retroWindow ? view.mission.stageGoals : null;
+  if (goals && Array.isArray(goals.steps) && goals.steps.length) {
+    return {
+      title: goals.ariaLabel || t('stageGoalsAria'),
+      badge: `${goals.done}/${goals.total}`,
+      rows: goals.steps.map((stp) => {
+        const meta = getGoalStatusMeta(stp);
+        return {
+          label: `${meta.glyph} ${stp.label}`,
+          text: stp.detail || meta.label,
+        };
+      }),
+    };
+  }
   const prep = view && view.mission && view.mission.prepProgress;
   if (!prep || !prep.total) return null;
   const items = Array.isArray(view.mission.prepItems) ? view.mission.prepItems : [];
@@ -5788,18 +6041,24 @@ function buildRunMapGuardrailsDisclosurePayload(view) {
 
 function buildStackBlockDisclosurePayload(blk) {
   if (!blk) return null;
+  const policy = kernel.S ? getModePolicy(kernel.S) : null;
+  const isProjectCampaign = Boolean(policy && policy.projectHistory);
   let text = t('discBlockCleanText');
-  if (blk.compacted) text = t(getModePolicy(kernel.S).hasRepoHealth ? 'discBlockCompactedText' : 'compactCampaign');
-  else if (blk.kind === 'tornado') text = t('discBlockTornadoText');
-  else if (blk.jargon && !blk.clarified) text = t('discBlockJargonText');
-  else if (blk.clarified) text = t('discBlockClarifiedText');
+  if (blk.compacted) text = t(policy && policy.hasRepoHealth ? 'discBlockCompactedText' : 'compactCampaign');
+  else if (blk.kind === 'tornado') text = t(isProjectCampaign ? 'discBlockTornadoCampaignText' : 'discBlockTornadoText');
+  else if (blk.jargon && !blk.clarified) text = t(isProjectCampaign ? 'discBlockJargonCampaignText' : 'discBlockJargonText');
+  else if (blk.clarified) text = t(isProjectCampaign ? 'discBlockClarifiedCampaignText' : 'discBlockClarifiedText');
   else if (blk.noise) {
-    text = Number(blk.tokensK) >= 18 ? t('discBlockNoiseHeavyText') : t('discBlockNoiseLightText');
+    text = isProjectCampaign
+      ? t('discBlockNoiseCampaignText')
+      : (Number(blk.tokensK) >= 18 ? t('discBlockNoiseHeavyText') : t('discBlockNoiseLightText'));
   }
+  const story = typeof blk.story === 'string' ? blk.story.trim() : '';
   return {
     title: blk.label,
     badge: formatTokens(blk.tokensK),
-    rows: [{ text }],
+    story,
+    rows: [{ text, className: story ? 'ci-mech' : '' }],
   };
 }
 
@@ -5839,17 +6098,18 @@ function buildMemoryGuide(view) {
   return { title: t('phaseTreeModalTitle', { k: view.resources.tokensLabel }), notes };
 }
 
-function showCustomInfo({ title, badge = '', rows = [], snippet = '', notes, fileArt }, anchor, { pin = false, anchorMeta = null } = {}) {
+function showCustomInfo({ title, badge = '', story = '', rows = [], snippet = '', notes, fileArt }, anchor, { pin = false, anchorMeta = null } = {}) {
   if (!anchor || !ui.cardInfo) return;
   const thumb = fileArt && pin ? `<img class="ci-file-art" src="${escapeHtml(fileArt)}" alt="">` : '';
   const headHtml = `<div class="ci-head">${thumb}<span class="ci-cmd">${escapeHtml(title)}</span>${badge ? `<span class="ci-ru">${escapeHtml(badge)}</span>` : ''}</div>`;
+  const storyHtml = story ? `<div class="ci-story">${escapeHtml(story)}</div>` : '';
   const rowsHtml = (rows || [])
     .filter((row) => row && row.text)
-    .map((row) => `<div class="ci-row">${row.label ? `<b>${escapeHtml(row.label)}</b> ` : ''}${escapeHtml(row.text)}</div>`)
+    .map((row) => `<div class="ci-row${row.className ? ` ${escapeHtml(row.className)}` : ''}">${row.label ? `<b>${escapeHtml(row.label)}</b> ` : ''}${escapeHtml(row.text)}</div>`)
     .join('');
   const showSnippet = Boolean(snippet) && (pin || !isDesktopAnchoredInspector());
   const snippetHtml = showSnippet ? `<pre class="ci-snippet">${escapeHtml(snippet)}</pre>` : '';
-  openCardInfoPopover(headHtml + rowsHtml + (notes ? illustratedNotes(notes) : '') + snippetHtml, anchor, { pin, actId: null, anchorMeta, filePreview: showSnippet });
+  openCardInfoPopover(headHtml + storyHtml + rowsHtml + (notes ? illustratedNotes(notes) : '') + snippetHtml, anchor, { pin, actId: null, anchorMeta, filePreview: showSnippet });
 }
 
 function toggleCustomInfo(payload, anchor, anchorMeta) {
@@ -5917,7 +6177,7 @@ const DISCLOSURE_RESOLVERS = {
     return syn && anchor ? { anchor, payload: buildShelfChipDisclosurePayload(syn) } : null;
   },
   'shelf-track': (meta, view) => {
-    const track = (view.mission && (view.mission.stage10Milestones || view.mission.shelfTrack)) || null;
+    const track = (view.mission && (view.mission.stage10Milestones || view.mission.stageGoals || view.mission.shelfTrack)) || null;
     const steps = (track && track.steps) || [];
     const stp = steps.find((s) => s.id === meta.id);
     const anchor = ui.shelfTrack && ui.shelfTrack.querySelector(`.shelf-track-step[data-track-id="${CSS.escape(meta.id)}"]`);
@@ -6059,6 +6319,7 @@ function showCardInfo(rawActId, anchor, { pin = false } = {}) {
   const isWfPick = String(rawActId || '').startsWith('wayfinder_pick_');
   const actId = normalizeSkillId(isWfPick ? 'wayfinder' : rawActId);
   if (!dict[`learn_${actId}_when`]) return;
+  const lookupId = isWfPick ? String(rawActId) : actId;
   const isRetroOption = actId === 'retro-a' || actId === 'retro-b' || actId === 'retro-c';
   const retroOfferCount = isRetroOption && kernel.S
     ? (getViewModel(kernel.S, currentLocale).mission.retroChoices || []).length
@@ -6066,8 +6327,10 @@ function showCardInfo(rawActId, anchor, { pin = false } = {}) {
   const learnParams = isRetroOption
     ? { n: retroOfferCount || 2 }
     : (actId === 'compact' ? { minK: kernel.S ? getCompactMinK(kernel.S) : 75 } : {});
-  const whenKey = resolveLearnCopyKey(kernel.S, actId, 'when', currentLocale);
-  const notKey = resolveLearnCopyKey(kernel.S, actId, 'not', currentLocale);
+  const stageKey = kernel.S ? resolveLearnCopyKey(kernel.S, lookupId, 'stage', currentLocale) : null;
+  const whenKey = resolveLearnCopyKey(kernel.S, lookupId, 'when', currentLocale);
+  const notKey = resolveLearnCopyKey(kernel.S, lookupId, 'not', currentLocale);
+  const stageContext = stageKey && dict[stageKey] ? t(stageKey, learnParams) : '';
   const when = isRetroOption && retroOfferCount === 1
     ? t('learn_retro_single_when')
     : t(whenKey, learnParams);
@@ -6103,9 +6366,12 @@ function showCardInfo(rawActId, anchor, { pin = false } = {}) {
   const guardrailHtml = forecast && forecast.guardrailNote
     ? `<div class="ci-row ci-guardrail">🛡 ${escapeHtml(forecast.guardrailNote)}</div>`
     : '';
+  const primaryRowHtml = stageContext
+    ? `<div class="ci-row ci-stage"><b>${escapeHtml(t('cardInfoStage'))}</b> ${escapeHtml(stageContext)}</div>`
+    : `<div class="ci-row ci-when"><b>${escapeHtml(t('cardInfoWhen'))}</b> ${escapeHtml(when)}</div>`;
   const html =
     `<div class="ci-head">${forecastHtml}<span class="ci-cmd">${escapeHtml(cmd)}</span><span class="ci-ru">${escapeHtml(ru)}</span></div>`
-    + `<div class="ci-row ci-when"><b>${escapeHtml(t('cardInfoWhen'))}</b> ${escapeHtml(when)}</div>`
+    + primaryRowHtml
     + (notWhen ? `<div class="ci-row ci-not"><b>${escapeHtml(t('cardInfoNot'))}</b> ${escapeHtml(notWhen)}</div>` : '')
     + lossWarnHtml
     + guardrailHtml
@@ -6185,9 +6451,10 @@ function hideCardInfo({ restoreFocus = false } = {}) {
   ui.cardInfo.hidden = true;
   ui.cardInfo.setAttribute('role', 'tooltip');
   ui.cardInfo.removeAttribute('aria-label');
-  ui.cardInfo.classList.remove('is-pinned', 'is-anchored', 'is-floating');
+  ui.cardInfo.classList.remove('is-pinned', 'is-anchored', 'is-floating', 'is-stack-popover');
   ui.cardInfo.style.left = '';
   ui.cardInfo.style.top = '';
+  ui.cardInfo.style.maxWidth = '';
   infoOwner = null;
   infoPinned = false;
   infoActId = null;
@@ -6789,6 +7056,15 @@ function completeAcceptedStep(payload, uiCtx = null) {
     if (showStageResult || (view.status === 'won' && !view.boss?.active && !activeComic)) {
       playVictory(view, showStageResult);
     }
+    if (!showStageResult && S.ok && !S.rolledBack && S.project && !activeComic && activeModal === null) {
+      if (actId === 'wizard' && S.mission?.num === 8 && S.project.scenes.some((x) => x.id === 'bot-back')) {
+        maybeOpenPayoffScene('bot-back');
+      } else if (actId === 'arch' && S.mission?.num === 6 && S.project.scenes.some((x) => x.id === 'six-copies')) {
+        maybeOpenPayoffScene('six-copies');
+      } else if (actId === 'implement-spec' && S.mission?.num === 9 && !uiCtx.prevSceneIds?.has('receipt-mismatch') && S.project.scenes.some((x) => x.id === 'receipt-mismatch')) {
+        maybeOpenPayoffScene('receipt-mismatch');
+      }
+    }
   }
 }
 
@@ -6832,13 +7108,14 @@ function stepAction(actIdOrObj, extra = null) {
     if (options.length > 1) {
       const dialog = $('#project-journal');
       const body = $('#project-body');
+      setJournalChrome('picker', document.activeElement);
       $('#project-title').textContent = t('projectSelect');
       body.replaceChildren();
       for (const job of options) {
         const button = document.createElement('button');
         button.className = 'ga-button';
         button.textContent = t(job.labelKey) + ' · ' + job.tokensK + 'k v' + job.sourceVersion + ' · ' + buildActionForecast('subagent',job.target).text;
-        button.onclick = () => { dialog.close(); stepAction({id:actId,target:job.target}); };
+        button.onclick = () => { journalOpener = null; dialog.close(); stepAction({id:actId,target:job.target}); };
         body.append(button);
       }
       dialog.showModal();
@@ -6879,6 +7156,7 @@ function stepAction(actIdOrObj, extra = null) {
     (prevView.shelf || []).filter((it) => !it.id.startsWith('chip-')).map((it) => [it.id, it.status]),
   );
   const prevRetroIds = new Set((prevS.shelf && prevS.shelf.retroChips) || []);
+  const prevSceneIds = new Set((prevS.project && Array.isArray(prevS.project.scenes) ? prevS.project.scenes : []).map((sc) => sc.id));
   const prevBossPhase = prevS.boss && prevS.boss.active ? prevS.boss.phase : 0;
   const prevBossSuper = prevS.boss && prevS.boss.active ? prevS.boss.superCharge : 0;
 
@@ -6914,6 +7192,7 @@ function stepAction(actIdOrObj, extra = null) {
     prevTicketsDone: prevS.shelf.ticketsDoneCount,
     prevZone: prevS.zone.id,
     prevRetroIds,
+    prevSceneIds,
     prevBossPhase,
     prevBossSuper,
     sourcePt,
@@ -6924,8 +7203,8 @@ function stepAction(actIdOrObj, extra = null) {
   if (migrationNoticeVisible) migrationNoticeVisible = false;
   try {
     G.step(payload);
-    if (actId.startsWith('wayfinder') && kernel.S.mission.release?.map && kernel.S.ok && G.status() === 'playing') {
-      openProjectDetails('RELEASE-100 · /wayfinder');
+    if (actId === 'wayfinder' && kernel.S.mission.release?.map && kernel.S.ok && G.status() === 'playing') {
+      openWayfinderMap(kernel.S,t,stepAction,buildActionForecast,G.legalActions);
     }
   } finally {
     activeUiStepContext = null;
@@ -7032,8 +7311,10 @@ function renderStageResult(view) {
       <div class="result-dialogue">
         <p><strong>${escapeHtml(t('speaker_lena'))}</strong> — ${escapeHtml(t('payThree'))}</p>
         <p><strong>${escapeHtml(t('speaker_bot'))}</strong> — ${escapeHtml(t('payOne'))} <b>×3 → 🧾 ×1</b></p>
+        <p><strong>${escapeHtml(t('speaker_matt'))}</strong> — ${escapeHtml(t('payTwenty'))}</p>
+        <p><strong>${escapeHtml(t('speaker_denis'))}</strong> — ${escapeHtml(t('payTired'))}</p>
         <button type="button" disabled class="ga-button">🔒 /implement-spec</button>
-        <span>${escapeHtml(t('payLater'))}</span>
+        <p><strong>${escapeHtml(t('speaker_matt'))}</strong> — ${escapeHtml(t('payLater'))}</p>
       </div>` : ''}
     ${stageNum === 2 && view.project?.materials.some(item => item.name === 'HOOKS-202' && item.status === 'verified') ? `
       <div class="result-dialogue">
@@ -7050,14 +7331,15 @@ function renderStageResult(view) {
         <p><strong>${escapeHtml(retroRecord.name)}</strong> · ${escapeHtml(retroRecord.detail)}</p>
       </div>` : ''}
     ${integrationResult(view,stageNum,t,escapeHtml)}
-    ${stageNum===9 && view.project ? (view.project.scenes.find(scene=>scene.id==='release-plans')?.lines || [])
-      .map(line=>'<p><strong>'+escapeHtml(line.speaker)+'</strong> — '+escapeHtml(line.text)+'</p>').join('') : ''}
-    ${stageNum===8 && view.project ? (view.project.scenes.find(scene=>scene.id==='next-friday')?.lines || [])
-      .map(line=>'<p><strong>'+escapeHtml(line.speaker)+'</strong> — '+escapeHtml(line.text)+'</p>').join('') : ''}
     ${last.couponVerified ? `
       <div class="result-dialogue">
         <p><strong>${escapeHtml(t('speaker_lena'))}</strong> — ${escapeHtml(t('couponCheckQuestion'))}</p>
         <p><strong>${escapeHtml(t('speaker_denis'))}</strong> — ${escapeHtml(t('bark_coupon_coffee'))}</p>
+      </div>` : ''}
+    ${last.closeBark && last.closeBark.text ? `
+      <div class="result-close-bark" data-speaker="${escapeHtml(last.closeBark.speaker)}">
+        <div class="rcb-portrait" aria-hidden="true"></div>
+        <p><strong>${escapeHtml(last.closeBark.speakerName || t('speaker_' + last.closeBark.speaker))}</strong> — ${escapeHtml(last.closeBark.text)}</p>
       </div>` : ''}
     <dl class="result-stats">
       ${stat('stageResultMoves', last.count)}
@@ -7104,7 +7386,7 @@ function renderStageResult(view) {
     ui.debriefBody.querySelector('.result-next').before(guest);
   }
   if (replay) {
-    const parts = ui.debriefBody.querySelectorAll(':scope > :is(.result-dialogue,.graph-result,p)');
+    const parts = ui.debriefBody.querySelectorAll(':scope > :is(.result-dialogue,.result-close-bark,.graph-result,p)');
     if (parts.length) {
       const story=document.createElement('details');
       story.className='result-story';
@@ -7114,6 +7396,10 @@ function renderStageResult(view) {
       parts[0].before(story);
       story.append(summary,...parts);
     }
+  }
+  const rcbPortrait = ui.debriefBody.querySelector('.result-close-bark .rcb-portrait');
+  if (rcbPortrait && last.closeBark) {
+    renderPortraitInto(rcbPortrait, last.closeBark.speaker, last.closeBark.emotion || 'calm');
   }
   renderPortraitInto(ui.debriefBody.querySelector('.portrait-frame'), 'bot', 'smart');
   ui.debriefClose.textContent = t('stageResultNext', { n: campaign.stageNum });
@@ -7411,6 +7697,7 @@ function getActiveDialogEl() {
       codex: ui.codexModal,
       trophies: ui.trophiesModal,
       debrief: ui.debriefModal,
+      scene: ui.sceneModal,
       confirm: ui.confirmModal,
       'side-mode-bridge': ui.sideModeBridgeModal,
     };
@@ -7480,6 +7767,7 @@ function syncDialogFocusAndInert() {
     ui.codexModal,
     ui.trophiesModal,
     ui.debriefModal,
+    ui.sceneModal,
     ui.confirmModal,
     ui.sideModeBridgeModal,
   ];
@@ -7767,6 +8055,14 @@ function setModal(next, { skipSync = false, navigating = false } = {}) {
     markSideModeBridgeSeen(activeSideModeBridgeMode);
     activeSideModeBridgeMode = null;
   }
+  let sceneReturnJournal = null;
+  if (prev === 'scene' && next !== 'scene') {
+    if (activeSceneState && activeSceneState.id) {
+      rememberReplay(`scene/${activeSceneState.id}`, true);
+    }
+    sceneReturnJournal = activeSceneState ? activeSceneState.returnToJournal : null;
+    activeSceneState = null;
+  }
   hideCardInfo();
   hideMobileToast();
   if (next !== null) closeMobileSheet({ clearRetro: false, restoreFocus: false });
@@ -7783,9 +8079,18 @@ function setModal(next, { skipSync = false, navigating = false } = {}) {
     saveMeta({ unseenTrophies: [] });
   }
   if (!skipSync) syncDOM();
+  if (sceneReturnJournal && next === null) {
+    const ret = sceneReturnJournal;
+    setTimeout(() => {
+      if (activeModal === null && !activeComic && kernel.S) {
+        openProjectDetails({ tab: ret.tab, opener: ret.opener });
+      }
+    }, 0);
+  }
   if (startNextStage) {
     maybeOpenStripForCurrentState();
-    if (!activeComic) playTeamPose(ui.missionPortrait);
+    if (!activeComic) maybeOpenSceneForCurrentState({ allowLevelQuery: true });
+    if (!activeComic && activeModal !== 'scene') playTeamPose(ui.missionPortrait);
   }
   if (activeModal === 'guide') {
     if (kernel.S) syncGuideForPolicy(getModePolicy(kernel.S));
@@ -7851,7 +8156,7 @@ function renderLevelsModal(view) {
       btn.addEventListener('click', () => {
         soundEngine.playClick();
         guardIsolatedLeave(() => {
-          chooseCampaignStage(slot.num - 1, (kernel.S ? kernel.S.seed : initialSeed) + slot.num);
+          chooseCampaignStage(slot.num - 1, (kernel.S ? kernel.S.seed : initialSeed) + slot.num, { fromLevelsMenu: true });
         });
       });
       ui.levelsGrid.appendChild(btn);
@@ -9161,7 +9466,7 @@ function syncDOM(precomputedView = null) {
   const showRepoHealth = Boolean(modePolicy && modePolicy.hasRepoHealth);
   const hasRankAndScore = Boolean(modePolicy && modePolicy.hasRankAndScore);
   const isFocusedTablePolicy = Boolean(modePolicy && modePolicy.focusedTable);
-  const hasDesk = isMainCampaignState(S) && !activeDuelChallenge;
+  const hasDesk = isMainCampaignState(S) && !(S.campaignStart > 1) && !activeDuelChallenge;
   $('#menu-desk').hidden = !hasDesk;
   $('#end-desk').hidden = !hasDesk || view.status !== 'won';
   if (!hasDesk && weekDesk.open) weekDesk.close();
@@ -9344,6 +9649,23 @@ function syncDOM(precomputedView = null) {
           : (mission.multiTicket ? t('core_scale_multi', { n: mission.ticketsTotal || 2 }) : t('core_scale_single')))));
     }
   }
+  if (ui.missionBriefBtn) {
+    const showBriefBtn = Boolean(modePolicy.projectHistory && !inRunMapNow && !isBoss);
+    ui.missionBriefBtn.hidden = !showBriefBtn;
+    if (showBriefBtn) {
+      setDisclosurePillText(ui.missionBriefBtn, t('missionBriefBtn'));
+      ui.missionBriefBtn.setAttribute('aria-label', t('missionBriefBtnAria'));
+    }
+  }
+  if (ui.missionSceneBtn) {
+    const showSceneBtn = Boolean(modePolicy.projectHistory && !inRunMapNow && !isBoss && view.project?.openerScene);
+    ui.missionSceneBtn.hidden = !showSceneBtn;
+    if (showSceneBtn) {
+      setDisclosurePillText(ui.missionSceneBtn, t('missionSceneBtn'));
+      ui.missionSceneBtn.setAttribute('aria-label', t('missionSceneBtnAria'));
+      ui.missionSceneBtn.title = t('missionSceneBtnAria');
+    }
+  }
   if (ui.missionCheckShiftPill) {
     const showCheckShift = Boolean(mission.checkShift && !inRunMapNow && !mission.retroWindow);
     ui.missionCheckShiftPill.hidden = !showCheckShift;
@@ -9446,7 +9768,7 @@ function syncDOM(precomputedView = null) {
     const opening = view.project && mission.scenarioId === 'pay-checkout-setup' && !S.mission.grilled && !S.shelf.docsAgents;
     $('#bot-opening').hidden=!opening;
     const inbox = view.project && mission.scenarioId === 'wh-storm-triage';
-    setTextIfChanged(ui.missionText,opening ? t('payOpening') : inbox ? t(S.mission.triaged ? 'inboxResult' : 'inboxBrief') : read + (view.project && mission.scenarioId === 'wh-flaky-bug' ? t('raceBrief') : intro.text));
+    setTextIfChanged(ui.missionText, inbox ? t(S.mission.triaged ? 'inboxResult' : 'inboxBrief') : read + (view.project && mission.scenarioId === 'wh-flaky-bug' ? t('raceBrief') : intro.text));
 
     if (isDaily && daily.modifier) {
       refreshDailyStreakForToday();
@@ -9573,6 +9895,7 @@ function syncDOM(precomputedView = null) {
     || (mission.tutorial && feedback.notice === 'grillDocsDone')
   ));
   if (hintData) {
+    ui.news.classList.remove('is-stage-summary');
     ui.news.removeAttribute('data-ga-confirmed');
     ui.news.dataset.tone = 'hint';
     ui.news.dataset.rolledBack = 'false';
@@ -9603,43 +9926,61 @@ function syncDOM(precomputedView = null) {
       ui.news.dataset.tone = 'neutral';
       ui.news.dataset.rolledBack = 'false';
       renderPortraitInto(ui.newsPortrait, 'matt', 'calm');
-      if (transitioned) {
-        const inbox=mission.scenarioId==='wh-storm-triage';
-        ui.newsStamp.textContent = t('stageStampShort',{n:campaign.stageNum});
-        ui.newsBark.textContent = t(inbox?'inboxMail':'stageStartBark');
-        ui.newsConsequence.textContent = inbox?t('inboxOpener'):'';
-      } else if (isDaily) {
-        ui.newsStamp.textContent = t('dailyBadge', { n: daily.dayNumber });
-        ui.newsBark.textContent = t('notice_daily_start_bark');
-        ui.newsConsequence.textContent = t('notice_daily_start_consequence', {
-          cur: dailyStageNum,
-          total: daily.totalStages,
-          mod: daily.modifier ? daily.modifier.title : '',
-        });
-      } else if (run.active) {
-        ui.newsStamp.textContent = run.isOvertime
-          ? t('runBadgeOvertime', { n: run.day })
-          : t('runBadgeDay', { n: run.day });
-        if (run.phase === 'map') {
-          ui.newsBark.textContent = t('notice_run_map_bark');
-          ui.newsConsequence.textContent = t('notice_run_map_consequence');
-        } else {
-          ui.newsBark.textContent = t('stageStartBark');
-          ui.newsConsequence.textContent = run.isOvertime
-            ? t('notice_run_overtime_start', { day: run.day })
-            : t('notice_run_day_start', { day: run.day });
-        }
-      } else if (mission.tutorial && isFocusedTablePolicy) {
-        ui.newsStamp.textContent = t('firstMoveStamp');
-        ui.newsBark.textContent = t('firstMoveBark');
-        ui.newsConsequence.textContent = t('firstMoveGoal');
+      if (modePolicy.projectHistory && mission.stageSummary && !isDaily && !run.active) {
+        ui.news.classList.add('is-stage-summary');
+        ui.newsStamp.textContent = transitioned
+          ? t('stageStampShort', { n: campaign.stageNum })
+          : (mission.tutorial && isFocusedTablePolicy)
+            ? t('firstMoveStamp')
+            : ((shift && shift.id === 'night') ? t('shiftGuideNight') : t('shiftGuideDay'));
+        ui.newsBark.textContent = t('stageSummaryKicker');
+        setHtmlIfChanged(
+          ui.newsConsequence,
+          `<span class="news-summary-row is-situation"><strong class="news-summary-label">${escapeHtml(t('stageSummarySituationLabel'))}</strong> ${escapeHtml(mission.stageSummary.situation)}</span>`
+          + `<br class="news-summary-break">`
+          + `<span class="news-summary-row is-goal"><strong class="news-summary-label">${escapeHtml(t('stageSummaryGoalLabel'))}</strong> ${escapeHtml(mission.stageSummary.goal)}</span>`,
+        );
       } else {
-        ui.newsStamp.textContent = (shift && shift.id === 'night') ? t('shiftGuideNight') : t('shiftGuideDay');
-        ui.newsBark.textContent = t('stageStartBark');
-        ui.newsConsequence.textContent = t('stageStartConsequence', { n: campaign.stageNum });
+        ui.news.classList.remove('is-stage-summary');
+        if (transitioned) {
+          const inbox=mission.scenarioId==='wh-storm-triage';
+          ui.newsStamp.textContent = t('stageStampShort',{n:campaign.stageNum});
+          ui.newsBark.textContent = t(inbox?'inboxMail':'stageStartBark');
+          ui.newsConsequence.textContent = inbox?t('inboxOpener'):'';
+        } else if (isDaily) {
+          ui.newsStamp.textContent = t('dailyBadge', { n: daily.dayNumber });
+          ui.newsBark.textContent = t('notice_daily_start_bark');
+          ui.newsConsequence.textContent = t('notice_daily_start_consequence', {
+            cur: dailyStageNum,
+            total: daily.totalStages,
+            mod: daily.modifier ? daily.modifier.title : '',
+          });
+        } else if (run.active) {
+          ui.newsStamp.textContent = run.isOvertime
+            ? t('runBadgeOvertime', { n: run.day })
+            : t('runBadgeDay', { n: run.day });
+          if (run.phase === 'map') {
+            ui.newsBark.textContent = t('notice_run_map_bark');
+            ui.newsConsequence.textContent = t('notice_run_map_consequence');
+          } else {
+            ui.newsBark.textContent = t('stageStartBark');
+            ui.newsConsequence.textContent = run.isOvertime
+              ? t('notice_run_overtime_start', { day: run.day })
+              : t('notice_run_day_start', { day: run.day });
+          }
+        } else if (mission.tutorial && isFocusedTablePolicy) {
+          ui.newsStamp.textContent = t('firstMoveStamp');
+          ui.newsBark.textContent = t('firstMoveBark');
+          ui.newsConsequence.textContent = t('firstMoveGoal');
+        } else {
+          ui.newsStamp.textContent = (shift && shift.id === 'night') ? t('shiftGuideNight') : t('shiftGuideDay');
+          ui.newsBark.textContent = t('stageStartBark');
+          ui.newsConsequence.textContent = t('stageStartConsequence', { n: campaign.stageNum });
+        }
       }
       renderCascadeChips(ui.newsCascade, []);
     } else {
+      ui.news.classList.remove('is-stage-summary');
       const bark = feedback.bark || { speaker: 'matt', emotion: feedback.notice === 'retroUpgraded' ? 'approve' : 'calm', text: '' };
       const isShield = Boolean(feedback.rolledBack);
       const tone = computeFeedbackTone(feedback);
@@ -9688,6 +10029,7 @@ function syncDOM(precomputedView = null) {
     proof.title = t('raceTrace');
     proof.setAttribute('aria-label',t('raceTrace')+' · '+proof.innerText);
     proof.onclick = () => {
+      setJournalChrome('proof', proof);
       $('#project-title').textContent = t('raceTrace');
       const box = $('#project-body');
       box.replaceChildren();
@@ -9847,6 +10189,13 @@ function syncDOM(precomputedView = null) {
       ui.shelfPrepBadge.hidden = false;
       ui.shelfPrepBadge.classList.toggle('is-done', allDone);
       setDisclosurePillText(ui.shelfPrepBadge, mission.stage10Milestones.badgeLabel);
+    } else if (!mission.retroWindow && mission.stageGoals && mission.stageGoals.badgeLabel) {
+      const goalsDone = mission.stageGoals.done >= mission.stageGoals.total;
+      ui.shelfPrepBadge.hidden = false;
+      ui.shelfPrepBadge.classList.toggle('is-done', goalsDone);
+      setDisclosurePillText(ui.shelfPrepBadge, goalsDone
+        ? `✓ ${mission.stageGoals.badgeLabel}`
+        : mission.stageGoals.badgeLabel);
     } else if (!mission.retroWindow && prep.total > 0) {
       const prepDone = prep.done >= prep.total;
       ui.shelfPrepBadge.hidden = false;
@@ -9885,9 +10234,14 @@ function syncDOM(precomputedView = null) {
 
   if (ui.shelfTrack) {
     const isMilestonesTrack = Boolean(mission.stage10Milestones && Array.isArray(mission.stage10Milestones.steps));
-    const track = isMilestonesTrack ? mission.stage10Milestones : mission.shelfTrack;
-    const prepTrack = Boolean(track && !isMilestonesTrack && isFocusedTablePolicy);
+    const isStageGoalsTrack = Boolean(!isMilestonesTrack && mission.stageGoals && Array.isArray(mission.stageGoals.steps));
+    const track = isMilestonesTrack
+      ? mission.stage10Milestones
+      : (isStageGoalsTrack ? mission.stageGoals : mission.shelfTrack);
+    const prepTrack = Boolean(track && !isMilestonesTrack && !isStageGoalsTrack && isFocusedTablePolicy);
     ui.shelfTrack.classList.toggle('is-prep-track', prepTrack);
+    ui.shelfTrack.classList.toggle('is-stage-goals', isStageGoalsTrack);
+    ui.shelfTrack.classList.toggle('goals-rail', isStageGoalsTrack);
     ui.shelfTrack.classList.toggle('is-stage10-milestones', isMilestonesTrack);
     if (track && Array.isArray(track.steps) && track.steps.length) {
       ui.shelfTrack.hidden = false;
@@ -9915,16 +10269,19 @@ function syncDOM(precomputedView = null) {
           sep.textContent = prepTrack && idx === 1 ? '+' : '→';
           row.appendChild(sep);
         }
-        const glyph = stp.done ? '✓' : (stp.active ? '●' : '○');
+        const goalMeta = getGoalStatusMeta(stp);
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `shelf-track-step info-disclosure-btn ${stp.done ? 'is-done' : (stp.active ? 'is-active' : 'is-pending')}`;
+        btn.className = `shelf-track-step info-disclosure-btn is-${goalMeta.status}`;
         btn.dataset.trackId = stp.id;
         const prepLabel = prepTrack && idx < 2 ? t(idx === 0 ? 'prepTracker' : 'prepRules') : '';
-        btn.setAttribute('aria-label', [prepLabel, stp.code, stp.label].filter(Boolean).join(' — '));
+        const statusWord = isStageGoalsTrack ? goalMeta.label : '';
+        btn.setAttribute('aria-label', [prepLabel, stp.code, stp.label, statusWord].filter(Boolean).join(' — '));
         btn.setAttribute('aria-expanded', 'false');
-        const displayLabel = isMilestonesTrack ? `${stp.code}. ${stp.label}` : stp.code;
-        btn.innerHTML = `<span class="shelf-track-dot" aria-hidden="true">${glyph}</span>`
+        const displayLabel = isMilestonesTrack
+          ? `${stp.code}. ${stp.label}`
+          : (isStageGoalsTrack ? stp.label : stp.code);
+        btn.innerHTML = `<span class="shelf-track-dot" aria-hidden="true">${goalMeta.glyph}</span>`
           + (prepLabel ? `<span class="prep-name">${escapeHtml(prepLabel)}</span>` : '')
           + `<span class="shelf-track-code">${escapeHtml(displayLabel)}</span>`;
         bindDisclosureTrigger(
@@ -9992,7 +10349,7 @@ function syncDOM(precomputedView = null) {
       card.setAttribute('aria-expanded', 'false');
       card.setAttribute('aria-controls', 'card-info');
       if (item.id === 'wayfinder-map') card.classList.add('is-wayfinder');
-      const interactiveMap = item.id === 'wayfinder-map' && S.mission.billing?.map;
+      const interactiveMap = item.id === 'wayfinder-map' && (S.mission.billing?.map || S.mission.release?.map);
 
       const tabLabel = item.scope === 'tracker' ? t('projectTracker') : isBomb
         ? t('shelfTabBomb')
@@ -10044,7 +10401,7 @@ function syncDOM(precomputedView = null) {
         + `<span class="shelf-sticker" aria-hidden="true"><img src="${escapeHtml(art)}" alt="">`
         + `<span class="shelf-status-dot">${shelfStatusGlyph(item)}</span></span>`
         + `<div class="shelf-copy"><span class="shelf-code">${escapeHtml(item.code)}</span>`
-        + `<div class="shelf-label">${escapeHtml(item.label)}${progress}${interactiveMap ? ' · '+escapeHtml(t('openBillingMap')) : ''}</div></div>`
+        + `<div class="shelf-label">${escapeHtml(item.label)}${progress}${interactiveMap ? ' · '+escapeHtml(t('openWayfinderMap')) : ''}</div></div>`
         + `<span class="shelf-preview-cue" aria-label="${escapeHtml(t('shelfPreviewCue'))}" role="img">`
         + `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">`
         + `<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></div>`
@@ -10053,11 +10410,11 @@ function syncDOM(precomputedView = null) {
         card.removeAttribute('aria-expanded');
         card.removeAttribute('aria-controls');
         card.setAttribute('aria-haspopup','dialog');
-        card.setAttribute('aria-label','wayfinder:map · '+item.label+' · '+t('openBillingMap'));
+        card.setAttribute('aria-label','wayfinder:map · '+item.label+' · '+t('openWayfinderMap'));
         card.addEventListener('click', () => {
           hideCardInfo();
           soundEngine.playClick();
-          openBillingMap(kernel.S,t,stepAction,buildActionForecast,G.legalActions);
+          openWayfinderMap(kernel.S,t,stepAction,buildActionForecast,G.legalActions);
         });
       } else {
         bindDisclosureTrigger(
@@ -10239,6 +10596,7 @@ function syncDOM(precomputedView = null) {
     $('#diagnostic-result').textContent = '';
   }
   ui.debriefModal.hidden = activeModal !== 'debrief';
+  if (ui.sceneModal) ui.sceneModal.hidden = activeModal !== 'scene';
   ui.confirmModal.hidden = activeModal !== 'confirm';
   if (ui.sideModeBridgeModal) ui.sideModeBridgeModal.hidden = activeModal !== 'side-mode-bridge';
 
@@ -10248,6 +10606,7 @@ function syncDOM(precomputedView = null) {
   if (activeModal === 'codex') renderCodexModal();
   if (activeModal === 'trophies') renderTrophiesModal();
   if (activeModal === 'side-mode-bridge') renderSideModeBridgeModal();
+  if (activeModal === 'scene') renderSceneModal(view);
   if (ui.migrationNoticeBar) {
     const showMigBar = Boolean(migrationNoticeVisible && isMainCampaignState(S) && view.status === 'playing');
     ui.migrationNoticeBar.hidden = !showMigBar;
@@ -11103,7 +11462,8 @@ function renderDeck(view) {
       : '';
     const effectKey = INTRO_EFFECTS[baseActId];
     const introEffect = mission.tutorial && effectKey && mission.prepProgress?.done === 0
-      ? `<div class="c-intro-effect">${escapeHtml(t(effectKey))}</div>` : '';
+      ? `<div class="c-intro-effect">${escapeHtml(t(effectKey))}</div>`
+      : (act.cardEffect ? `<div class="c-stage-effect">${escapeHtml(act.cardEffect)}</div>` : '');
     const cardBodyHtml = isFocusedTable
       ? (badges.length ? `<div class="c-badges">${badges.join('')}</div>` : '')
         + `<div class="c-ru is-focus-verb">${escapeHtml(ruText)}</div>`
@@ -13018,17 +13378,208 @@ window.addEventListener('scroll', () => {
 }, true);
 
 const journal = $('#project-journal');
-for (const el of [ui.missionScalePill,ui.missionDetails]) el.addEventListener('click', event => {
-  const mission=kernel.S?.mission;
-  if (!mission?.auth && !mission?.billing && !(mission?.release && (el===ui.missionScalePill || !ui.missionScalePill.offsetWidth))) return;
+const journalKicker = $('#project-kicker');
+const journalLocaleBtn = $('#project-locale-btn');
+const journalTabsBar = $('#project-tabs');
+const journalTabDossier = $('#project-tab-dossier');
+const journalTabWeek = $('#project-tab-week');
+const journalStamp = $('#project-stamp');
+const journalFooter = $('#project-footer');
+const journalFootHint = $('#project-foot-hint');
+const journalOkBtn = $('#project-ok-btn');
+
+function setJournalChrome(mode, opener) {
+  const isDossier = mode === 'dossier';
+  if (!journal.open || journalMode !== mode) {
+    if (opener instanceof HTMLElement) journalOpener = opener;
+  }
+  journalMode = mode;
+  journal.dataset.mode = mode || '';
+  if (journalKicker) journalKicker.hidden = !isDossier;
+  if (journalLocaleBtn) journalLocaleBtn.hidden = !isDossier;
+  if (journalTabsBar) journalTabsBar.hidden = !isDossier;
+  if (journalFooter) journalFooter.hidden = !isDossier;
+  const body = $('#project-body');
+  if (body) {
+    if (isDossier) body.setAttribute('role', 'tabpanel');
+    else {
+      body.removeAttribute('role');
+      body.removeAttribute('aria-labelledby');
+    }
+  }
+}
+
+function restoreJournalOpener(target) {
+  if (!target || !target.isConnected || target.hidden || target.offsetWidth <= 0) return;
+  const cur = document.activeElement;
+  if (!cur || cur === document.body || cur === document.documentElement || journal.contains(cur)) {
+    target.focus();
+  }
+}
+
+function closeProjectJournal() {
+  const target = journalOpener;
+  journalMode = null;
+  journalOpener = null;
+  journal.dataset.mode = '';
+  if (journal.open) journal.close();
+  restoreJournalOpener(target);
+}
+
+journal.addEventListener('close', () => {
+  const restoreEl = journalOpener;
+  journalMode = null;
+  journalOpener = null;
+  journal.dataset.mode = '';
+  restoreJournalOpener(restoreEl);
+});
+
+for (const el of [ui.missionScalePill, ui.missionDetails]) el.addEventListener('click', event => {
+  if (!kernel.S || !getModePolicy(kernel.S).projectHistory) return;
+  if (el === ui.missionDetails && ui.missionScalePill && ui.missionScalePill.offsetWidth > 0) return;
   event.stopImmediatePropagation();
-  openProjectDetails();
+  openProjectDetails({ opener: el });
 }, true);
-$('#project-close').onclick = () => journal.close();
-function openProjectDetails(title) {
+if (ui.missionBriefBtn) {
+  ui.missionBriefBtn.addEventListener('click', () => {
+    soundEngine.playClick();
+    openProjectDetails({ opener: ui.missionBriefBtn });
+  });
+}
+if (ui.missionSceneBtn) {
+  ui.missionSceneBtn.addEventListener('click', () => {
+    if (!kernel.S || !getModePolicy(kernel.S).projectHistory) return;
+    soundEngine.playClick();
+    const view = getViewModel(kernel.S, currentLocale);
+    const stageNum = view.campaign?.stageNum || kernel.S.mission?.num || 1;
+    const sceneIds = view.project?.dossier?.sceneIds || [];
+    openSceneReplay({ stageNum, sceneId: view.project?.openerScene?.id || sceneIds[0] || null, sceneIds, opener: ui.missionSceneBtn });
+  });
+}
+if (ui.sceneOkBtn) {
+  ui.sceneOkBtn.addEventListener('click', () => { soundEngine.playClick(); closeSceneModal(); });
+}
+if (ui.sceneCloseX) {
+  ui.sceneCloseX.addEventListener('click', () => { soundEngine.playClick(); closeSceneModal(); });
+}
+if (ui.sceneLocaleBtn) {
+  ui.sceneLocaleBtn.addEventListener('click', () => { switchLocale(); });
+}
+$('#project-close').onclick = () => closeProjectJournal();
+if (journalOkBtn) journalOkBtn.onclick = () => closeProjectJournal();
+if (journalLocaleBtn) {
+  journalLocaleBtn.onclick = () => switchLocale();
+}
+function activateDossierTab(tab, { focusTab = false } = {}) {
+  const nextTab = tab === 'week' ? 'week' : 'dossier';
+  journalActiveTab = nextTab;
+  openProjectDetails({ tab: nextTab, preserveTab: true });
+  if (focusTab) {
+    const targetBtn = nextTab === 'week' ? journalTabWeek : journalTabDossier;
+    if (targetBtn) targetBtn.focus();
+  }
+}
+for (const tabBtn of [journalTabDossier, journalTabWeek].filter(Boolean)) {
+  tabBtn.addEventListener('click', () => activateDossierTab(tabBtn.dataset.dossierTab));
+}
+if (journalTabsBar) {
+  journalTabsBar.addEventListener('keydown', (e) => {
+    const tabs = [journalTabDossier, journalTabWeek].filter(Boolean);
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx === -1) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      let nextIdx = idx;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      activateDossierTab(tabs[nextIdx].dataset.dossierTab, { focusTab: true });
+    }
+  });
+}
+
+function resolveDossierGoals(view) {
+  const m = view && view.mission;
+  if (!m) return [];
+  if (m.stageGoals && Array.isArray(m.stageGoals.steps) && m.stageGoals.steps.length) {
+    return m.stageGoals.steps.map((s) => ({
+      id: s.id,
+      label: s.label,
+      status: s.status || (s.done ? 'done' : (s.active ? 'active' : 'pending')),
+    }));
+  }
+  if (m.shelfTrack && Array.isArray(m.shelfTrack.steps) && m.shelfTrack.steps.length) {
+    let activeAssigned = false;
+    return m.shelfTrack.steps.map((s) => {
+      const done = Boolean(s.done);
+      let status = 'pending';
+      if (done) status = 'done';
+      else if (!activeAssigned) {
+        status = 'active';
+        activeAssigned = true;
+      }
+      return { id: s.id, label: s.label || s.code, status };
+    });
+  }
+  if (m.stage10Milestones && Array.isArray(m.stage10Milestones.steps) && m.stage10Milestones.steps.length) {
+    return m.stage10Milestones.steps.map((item) => ({
+      id: item.id,
+      label: item.code ? `${item.code}. ${item.label}` : item.label,
+      status: item.done ? 'done' : (item.active ? 'active' : 'pending'),
+    }));
+  }
+  if (Array.isArray(m.prepItems) && m.prepItems.length) {
+    let activeAssigned = false;
+    return m.prepItems.map((item) => {
+      const done = Boolean(item.done);
+      let status = 'pending';
+      if (done) status = 'done';
+      else if (!activeAssigned) {
+        status = 'active';
+        activeAssigned = true;
+      }
+      return { id: item.id, label: item.label, status };
+    });
+  }
+  return [];
+}
+
+function triggerDossierSceneReplay({ stageNum, sceneIds = [], fallbackStatusEl = null } = {}) {
+  const sceneId = sceneIds[0] || null;
+  const ev = new CustomEvent('ga:replay-scene', {
+    detail: { stageNum, sceneId, sceneIds },
+    cancelable: true,
+  });
+  window.dispatchEvent(ev);
+  if (ev.defaultPrevented) return;
+  if (typeof window.__GA_REPLAY_SCENE__ === 'function') {
+    const handled = window.__GA_REPLAY_SCENE__({ stageNum, sceneId, sceneIds });
+    if (handled !== false) return;
+  }
+  if (journalActiveTab !== 'dossier') {
+    activateDossierTab('dossier');
+  }
+  const targetDetails = journal.querySelector(`details[data-scene-stage="${stageNum}"]`);
+  if (targetDetails) {
+    targetDetails.open = true;
+    targetDetails.scrollIntoView?.({ block: 'nearest' });
+  } else if (fallbackStatusEl) {
+    fallbackStatusEl.textContent = t('dossierReplayFallback');
+    fallbackStatusEl.hidden = false;
+  }
+}
+
+function openProjectDetails({ tab, opener, preserveTab = false } = {}) {
   hideCardInfo();
   const view = getViewModel(kernel.S, currentLocale);
-  $('#project-title').textContent = title || (view.project?.readiness ? t('relReady') : view.mission.taskCode || view.mission.title);
+  const resolvedOpener = opener || (!journal.open ? document.activeElement : null);
+  const activeTab = tab ? (tab === 'week' ? 'week' : 'dossier') : (preserveTab ? journalActiveTab : 'dossier');
+  journalActiveTab = activeTab;
+
+  const dossier = view.project?.dossier || null;
+  setJournalChrome(dossier ? 'dossier' : 'picker', resolvedOpener);
+
   const box = $('#project-body');
   const add = (tag, text, parent = box) => {
     const el = document.createElement(tag);
@@ -13037,158 +13588,406 @@ function openProjectDetails(title) {
     return el;
   };
   box.replaceChildren();
-  add('strong',view.campaign.day + ' · ' + t('workBudget') + ' · ' + view.resources.hoursLabel);
-  if (!view.project) {
-    add('p',t('projectOld'));
-    return journal.showModal();
+
+  if (!view.project || !dossier) {
+    $('#project-title').textContent = view.mission.taskCode || view.mission.title;
+    add('strong', view.campaign.day + ' · ' + t('workBudget') + ' · ' + view.resources.hoursLabel);
+    add('p', t('projectOld'));
+    if (!journal.open) journal.showModal();
+    journal.scrollTop = 0;
+    return;
   }
-  const {materials,scenes}=view.project;
-  const byId=new Map(materials.map(item=>[item.id,item]));
-  const name=item=>item.label+' v'+item.version;
-  const reference=id=>{
-    const item=byId.get(id);
-    return item ? item.title+' · '+name(item)+' · '+item.authorName : t('relMissing');
-  };
-  if (view.mission.release?.candidate) releaseResult(box,view.mission.release,view.project.materials,t);
-  if (view.mission.release?.mapView) {
-    decisionMap(box,view.mission.release.mapView,t,reference,action=>{
-      journal.close();
-      if (activeModal==='pause') setModal(null);
-      stepAction(action);
-    });
+
+  // Header, tabs, stamp & footer copy
+  if (journalKicker) journalKicker.textContent = dossier.kicker;
+  $('#project-title').textContent = dossier.title;
+  if (journalLocaleBtn) {
+    journalLocaleBtn.textContent = currentLocale === 'ru' ? 'EN' : 'RU';
+    journalLocaleBtn.setAttribute('aria-label', t('langSwitchTitle'));
   }
-  if (view.project.readiness) {
-    const board=add('section','');
-    board.id='readiness';
-    add('h3',t('relReady'),board);
-    if (view.mission.release) {
-      const r=view.mission.release;
-      add('p',t('relEpic'),board);
-      add('p',t(r.api?'relFacts':'relBrief'),board);
-      for (const item of view.project.materials.filter(x=>x.answers && x.stage===10)) add('p',item.detail,board);
-      if (r.pending || !r.permissions.audience) add('b',t(r.pending?'relWaiting':'relUnknown'),board);
-    }
-    for (const result of view.project.readiness) {
-      const row=add('details','',board);
-      add('summary',result.stage+' · '+result.title,row);
-      if (result.limit) add('b',result.limit,row);
-      if (!result.records.length) add('p',t('relMissing'),row);
-      for (const item of result.records) {
-        add('strong',[item.label+' v'+item.version,item.authorName,item.stateLabel || item.statusLabel].join(' · '),row);
-        add('p',item.detail,row);
-        if (item.source) add('small',t('projectSource')+' · '+reference(item.source),row);
-        if (item.checks.length) add('p',item.checks.join(' · '),row);
-        if (item.limits.length) add('p',item.limits.join(' · '),row);
+  if (journalStamp) journalStamp.textContent = dossier.stamp;
+  if (journalTabDossier) {
+    journalTabDossier.textContent = t('dossierTabStage');
+    journalTabDossier.classList.toggle('is-active', activeTab === 'dossier');
+    journalTabDossier.setAttribute('aria-selected', String(activeTab === 'dossier'));
+    journalTabDossier.tabIndex = activeTab === 'dossier' ? 0 : -1;
+  }
+  if (journalTabWeek) {
+    journalTabWeek.textContent = t('dossierTabWeek', { n: dossier.stageNum });
+    journalTabWeek.classList.toggle('is-active', activeTab === 'week');
+    journalTabWeek.setAttribute('aria-selected', String(activeTab === 'week'));
+    journalTabWeek.tabIndex = activeTab === 'week' ? 0 : -1;
+  }
+  box.setAttribute('aria-labelledby', activeTab === 'week' ? 'project-tab-week' : 'project-tab-dossier');
+  if (journalFootHint) journalFootHint.textContent = t('dossierFootHint');
+  if (journalOkBtn) journalOkBtn.textContent = t('dossierBackBtn');
+
+  if (activeTab === 'week') {
+    const grid = add('div', '', box);
+    grid.className = 'week-grid';
+    for (const node of dossier.weekMap) {
+      const card = add('article', '', grid);
+      card.className = `week-node is-${node.status}`;
+      card.dataset.stage = String(node.num);
+
+      const head = add('div', '', card);
+      head.className = 'wn-head';
+      const dayEl = add('span', t('dossierWeekStage', { n: node.num, day: node.day }), head);
+      dayEl.className = 'wn-day';
+      const stampKey = node.status === 'done'
+        ? 'dossierWeekDone'
+        : (node.status === 'current' ? 'dossierWeekCurrent' : 'dossierWeekLocked');
+      const stampEl = add('span', t(stampKey), head);
+      stampEl.className = 'wn-stamp';
+
+      const titleEl = add('h3', node.title, card);
+      titleEl.className = 'wn-title';
+      const outEl = add('p', node.summary, card);
+      outEl.className = 'wn-outcome';
+
+      const foot = add('div', '', card);
+      foot.className = 'wn-foot';
+      const artEl = add('span', node.artifact, foot);
+      artEl.className = 'wn-artifact';
+
+      if (node.status !== 'future' && node.hasScene) {
+        const sceneBtn = add('button', t('dossierReplaySceneShort'), foot);
+        sceneBtn.type = 'button';
+        sceneBtn.className = 'wn-scene-btn';
+        sceneBtn.dataset.dossierReplayScene = String(node.num);
+        if (node.sceneIds[0]) sceneBtn.dataset.sceneId = node.sceneIds[0];
+        sceneBtn.onclick = () => triggerDossierSceneReplay({ stageNum: node.num, sceneIds: node.sceneIds });
       }
-      add('p',result.checkedOn || t('relCheck'),row);
+    }
+    if (!journal.open) journal.showModal();
+    journal.scrollTop = 0;
+    return;
+  }
+
+  // --- TAB 1: Stage Dossier ("Дело этапа") ---
+  const board = add('div', '', box);
+  board.className = 'dossier-board';
+
+  // 1. Cast strip ("Кто в деле") + Replay stage scene button
+  const castSection = add('section', '', board);
+  castSection.className = 'dossier-section dossier-cast';
+  const castHead = add('div', '', castSection);
+  castHead.className = 'dossier-block-label';
+  add('span', t('dossierCastTitle'), castHead);
+  const replayFallbackNote = add('p', '', castSection);
+  replayFallbackNote.className = 'dossier-replay-note';
+  replayFallbackNote.setAttribute('role', 'status');
+  replayFallbackNote.hidden = true;
+  const replayBtn = add('button', t('dossierReplayScene'), castHead);
+  replayBtn.type = 'button';
+  replayBtn.className = 'wn-scene-btn';
+  replayBtn.dataset.dossierReplayScene = String(dossier.stageNum);
+  if (dossier.sceneIds[0]) replayBtn.dataset.sceneId = dossier.sceneIds[0];
+  replayBtn.onclick = () => triggerDossierSceneReplay({
+    stageNum: dossier.stageNum,
+    sceneIds: dossier.sceneIds,
+    fallbackStatusEl: replayFallbackNote,
+  });
+  const stagePayoffs = (view.project.scenes || []).filter((sc) => sc.stage === dossier.stageNum && !sc.isOpener && sc.id !== dossier.sceneIds[0]);
+  if (stagePayoffs.length) {
+    const payoffBar = add('div', '', castSection);
+    payoffBar.className = 'dossier-payoff-bar';
+    for (const sc of stagePayoffs) {
+      const pBtn = add('button', `💬 ${sc.title}`, payoffBar);
+      pBtn.type = 'button';
+      pBtn.className = 'wn-scene-btn is-payoff';
+      pBtn.dataset.dossierReplayScene = String(dossier.stageNum);
+      pBtn.dataset.sceneId = sc.id;
+      pBtn.onclick = () => triggerDossierSceneReplay({
+        stageNum: dossier.stageNum,
+        sceneIds: [sc.id],
+        fallbackStatusEl: replayFallbackNote,
+      });
     }
   }
-  if (view.mission.billing?.id) {
-    decisionMap(box,view.mission.billing,t,reference,action => {
+
+  const castGrid = add('div', '', castSection);
+  castGrid.className = 'cast-grid';
+  for (const person of dossier.cast) {
+    const card = add('div', '', castGrid);
+    card.className = 'cast-card';
+    const ava = add('div', '', card);
+    ava.className = person.avatar ? 'cast-ava' : 'cast-ava cast-ava-initials';
+    if (person.avatar) {
+      const img = document.createElement('img');
+      img.src = person.avatar;
+      img.alt = person.name;
+      img.width = 46;
+      img.height = 46;
+      ava.append(img);
+    } else {
+      ava.textContent = person.initials || '•';
+    }
+    const info = add('div', '', card);
+    info.className = 'cast-info';
+    const nameEl = add('div', person.name, info);
+    nameEl.className = 'cast-name';
+    const roleEl = add('div', person.role, info);
+    roleEl.className = 'cast-role';
+    const stanceEl = add('div', person.stance, info);
+    stanceEl.className = 'cast-stance';
+  }
+
+  // 2. Two-column Evidence & Goals Board
+  const split = add('div', '', board);
+  split.className = 'board-split';
+
+  const cluesPanel = add('section', '', split);
+  cluesPanel.className = 'pin-board is-alert dossier-clues';
+  const cluesLabel = add('div', '', cluesPanel);
+  cluesLabel.className = 'dossier-block-label';
+  add('span', t('dossierCluesTitle'), cluesLabel);
+  for (const clue of dossier.clues) {
+    const cCard = add('div', '', cluesPanel);
+    cCard.className = `clue-card is-${clue.tone}`;
+    const ico = add('div', clue.icon, cCard);
+    ico.className = 'clue-ico';
+    ico.setAttribute('aria-hidden', 'true');
+    const cBody = add('div', '', cCard);
+    cBody.className = 'clue-body';
+    const cHead = add('div', '', cBody);
+    cHead.className = 'clue-head';
+    add('span', clue.title, cHead);
+    const metricEl = add('span', clue.metric, cHead);
+    metricEl.className = 'clue-metric';
+    const descEl = add('div', clue.desc, cBody);
+    descEl.className = 'clue-desc';
+  }
+
+  const goalsList = resolveDossierGoals(view);
+  const doneGoals = goalsList.filter((g) => g.status === 'done').length;
+  const goalsPanel = add('section', '', split);
+  goalsPanel.className = 'pin-board is-goals dossier-goals';
+  const goalsLabel = add('div', '', goalsPanel);
+  goalsLabel.className = 'dossier-block-label';
+  add('span', t('dossierGoalsTitle', { done: doneGoals, total: goalsList.length }), goalsLabel);
+  for (const g of goalsList) {
+    const goalMeta = getGoalStatusMeta(g, { dossier: true });
+    const tile = add('div', '', goalsPanel);
+    tile.className = `goal-tile${goalMeta.status === 'done' ? ' is-done' : (goalMeta.status === 'active' ? ' is-active' : '')}`;
+    add('span', `${goalMeta.glyph} ${g.label}`, tile);
+    const tag = add('span', goalMeta.label, tile);
+    tag.className = 'goal-status-tag';
+  }
+
+  // 3. Stack X-Ray ("Рентген Стека Бота")
+  const tokensK = Math.max(0, Number(view.resources.contextK) || 0);
+  const smartMax = Math.max(1, Number(view.resources.smartMax) || 100);
+  const barScale = Math.max(smartMax, tokensK);
+  const freeK = Math.max(0, smartMax - tokensK);
+
+  const xray = add('section', '', board);
+  xray.className = 'stack-xray';
+  const xrayHead = add('div', '', xray);
+  xrayHead.className = 'dossier-block-label';
+  add('span', t('dossierXrayTitle', { tokens: tokensK, max: smartMax }), xrayHead);
+  add('span', t('dossierXraySub'), xrayHead);
+
+  const xrayBar = add('div', '', xray);
+  xrayBar.className = 'xray-bar';
+  if (!view.stack.length) {
+    const emptySeg = add('div', t('dossierXrayEmpty', { max: smartMax }), xrayBar);
+    emptySeg.className = 'xray-seg kind-free';
+    emptySeg.style.flex = '1';
+  } else {
+    for (const blk of view.stack) {
+      const kNum = Math.max(1, Number(blk.tokensK) || 0);
+      const isJargon = Boolean(blk.jargon && !blk.clarified);
+      const kind = isJargon ? 'jargon' : (blk.noise ? 'noise' : 'brief');
+      const tagText = isJargon ? t('dossierXrayTagJargon') : (blk.noise ? t('dossierXrayTagNoise') : '');
+      const seg = add('div', `${kNum}k${tagText ? ' · ' + tagText : ''}`, xrayBar);
+      seg.className = `xray-seg kind-${kind}`;
+      seg.style.width = `${Math.max(10, Math.round((kNum / barScale) * 100))}%`;
+      seg.title = `${blk.label} (${kNum}k)`;
+    }
+    if (freeK > 0) {
+      const freeSeg = add('div', t('dossierXrayFree', { k: freeK }), xrayBar);
+      freeSeg.className = 'xray-seg kind-free';
+      freeSeg.style.flex = '1';
+    }
+  }
+
+  const xrayLegend = add('div', '', xray);
+  xrayLegend.className = 'xray-legend';
+  if (!view.stack.length) {
+    add('span', t('dossierXrayEmpty', { max: smartMax }), xrayLegend);
+  } else {
+    for (const blk of view.stack) {
+      const item = add('div', '', xrayLegend);
+      item.className = 'xray-legend-item';
+      const isJargon = Boolean(blk.jargon && !blk.clarified);
+      const tagText = isJargon ? t('dossierXrayTagJargon') : (blk.noise ? t('dossierXrayTagNoise') : '');
+      add('strong', `${blk.label} (${blk.tokensK}k)${tagText ? ' · ' + tagText : ''}`, item);
+      if (blk.story) add('span', blk.story, item);
+    }
+  }
+
+  // --- Preserved special-stage interactive panels & searchable archive ---
+  const { materials, scenes } = view.project;
+  const byId = new Map(materials.map(item => [item.id, item]));
+  const name = item => item.label + ' v' + item.version;
+  const reference = id => {
+    const item = byId.get(id);
+    return item ? item.title + ' · ' + name(item) + ' · ' + item.authorName : t('relMissing');
+  };
+  if (view.mission.release?.candidate) releaseResult(box, view.mission.release, view.project.materials, t);
+  if (view.mission.release?.mapView || view.mission.billing?.id) {
+    const link = add('button', 'wayfinder:map · ' + t('openWayfinderMap'));
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.onclick = () => {
+      journalOpener = null;
       journal.close();
       if (activeModal === 'pause') setModal(null);
-      stepAction(action);
-    });
+      openWayfinderMap(kernel.S, t, stepAction, buildActionForecast, G.legalActions);
+    };
   }
-  if (view.mission.taskCode === 'ANALYTICS-108') add('p',t('churnNeed'));
-  if (view.project.access || view.project.churn) renderGuest(box,view.project.access || kernel.S.project.reportAccess,()=>{
-    addScenes(getViewModel(kernel.S,currentLocale).project.scenes);
+  if (view.project.readiness) {
+    const rBoard = add('section', '');
+    rBoard.id = 'readiness';
+    add('h3', t('relReady'), rBoard);
+    if (view.mission.release) {
+      const r = view.mission.release;
+      add('p', t('relEpic'), rBoard);
+      add('p', t(r.api ? 'relFacts' : 'relBrief'), rBoard);
+      for (const item of view.project.materials.filter(x => x.answers && x.stage === 10)) add('p', item.detail, rBoard);
+      if (r.pending || !r.permissions.audience) add('b', t(r.pending ? 'relWaiting' : 'relUnknown'), rBoard);
+    }
+    for (const result of view.project.readiness) {
+      const row = add('details', '', rBoard);
+      add('summary', result.stage + ' · ' + result.title, row);
+      if (result.limit) add('b', result.limit, row);
+      if (!result.records.length) add('p', t('relMissing'), row);
+      for (const item of result.records) {
+        add('strong', [item.label + ' v' + item.version, item.authorName, item.stateLabel || item.statusLabel].join(' · '), row);
+        add('p', item.detail, row);
+        if (item.source) add('small', t('projectSource') + ' · ' + reference(item.source), row);
+        if (item.checks.length) add('p', item.checks.join(' · '), row);
+        if (item.limits.length) add('p', item.limits.join(' · '), row);
+      }
+      add('p', result.checkedOn || t('relCheck'), row);
+    }
+  }
+  if (view.mission.taskCode === 'ANALYTICS-108') add('p', t('churnNeed'));
+  if (view.project.access || view.project.churn) renderGuest(box, view.project.access || kernel.S.project.reportAccess, () => {
+    addScenes(getViewModel(kernel.S, currentLocale).project.scenes);
     search.oninput();
   });
   if (view.mission.auth) {
     const auth = view.mission.auth;
-    add('h3','AUTH-42 · '+t('authTitle'));
-    add('strong',t('speaker_denis')+' · '+t('authReady'));
-    add('p',t('authCriteria'));
-    add('p',t(auth.research ? 'authFacts' : 'authQuestion'));
+    const authBox = add('section', '', box);
+    authBox.className = 'dossier-special-panel';
+    add('h3', 'AUTH-42 · ' + t('authTitle'), authBox);
+    add('strong', t('speaker_denis') + ' · ' + t('authReady'), authBox);
+    add('p', t('authCriteria'), authBox);
+    add('p', t(auth.research ? 'authFacts' : 'authQuestion'), authBox);
     if (auth.report) {
-      add('strong','arch-report.html · '+t('authAlternatives'));
+      add('strong', 'arch-report.html · ' + t('authAlternatives'), authBox);
       for (const site of view.project.materials.find(x => x.id === auth.report).sites) {
-        const row = add('details','');
-        add('summary',site+'.js',row);
-        add('p',t('auth_'+site),row);
+        const row = add('details', '', authBox);
+        add('summary', site + '.js', row);
+        add('p', t('auth_' + site), row);
       }
-      add('p',t('authCompare'));
-      if (auth.adr) add('p',t('authADR'));
+      add('p', t('authCompare'), authBox);
+      if (auth.adr) add('p', t('authADR'), authBox);
     }
   }
-  add('p',t('projectInspect'));
-  const search = add('input','');
+
+  const archiveWrap = add('section', '', box);
+  archiveWrap.className = 'dossier-archive-wrap';
+  add('h3', t('dossierArchiveHeading'), archiveWrap);
+  add('p', t('projectInspect'), archiveWrap);
+  const search = add('input', '', archiveWrap);
   search.type = 'search';
   search.id = 'project-search';
   search.placeholder = t('projectSearch');
-  search.setAttribute('aria-label',search.placeholder);
-  const empty = add('p',t('projectNoMatch'));
-  empty.setAttribute('role','status');
+  search.setAttribute('aria-label', search.placeholder);
+  const empty = add('p', t('projectNoMatch'), archiveWrap);
+  empty.setAttribute('role', 'status');
   empty.hidden = true;
-  const archive = add('div','');
+  const archive = add('div', '', archiveWrap);
   archive.className = 'project-archive';
-  const stack = add('details','',archive);
-  add('summary',t('projectStack') + ' · ' + view.resources.tokensLabel,stack);
-  for (const b of view.stack) add('p',b.label + ' · ' + b.tokensK + 'k',stack);
-  for (const [loc,key] of Object.entries({link:'projectLinks',repo:'shelfTitle',tracker:'projectTracker',history:'projectTitle'})) {
-    const group = add('section','',archive);
-    add('h3', t(key),group);
+  const stack = add('details', '', archive);
+  add('summary', t('projectStack') + ' · ' + view.resources.tokensLabel, stack);
+  for (const b of view.stack) add('p', b.label + ' · ' + b.tokensK + 'k', stack);
+  for (const [loc, key] of Object.entries({ link: 'projectLinks', repo: 'shelfTitle', tracker: 'projectTracker', history: 'projectTitle' })) {
+    const group = add('section', '', archive);
+    add('h3', t(key), group);
     const records = materials.filter(item => item.location === loc).reverse();
-    if (!records.length) add('p',t('projectEmpty'),group);
+    if (!records.length) add('p', t('projectEmpty'), group);
     for (const item of records) {
-      const row = add('details','',group);
+      const row = add('details', '', group);
       const source = byId.get(item.source);
-      const summary = add('summary','',row);
-      add('code',name(item),summary);
-      add('small',t('debriefStageBadge',{n:item.stage}) + ' · ' + item.authorName + ' · ' + item.statusLabel + (item.tokensK ? ' · ' + item.tokensK + 'k' : ''),summary);
+      const summary = add('summary', '', row);
+      add('code', name(item), summary);
+      add('small', t('debriefStageBadge', { n: item.stage }) + ' · ' + item.authorName + ' · ' + item.statusLabel + (item.tokensK ? ' · ' + item.tokensK + 'k' : ''), summary);
       add('b', item.title, row);
       if (item.order) {
-        diagnosisTrace(row,view.project,item,t);
+        diagnosisTrace(row, view.project, item, t);
       }
-      if (item.job) add('p',jobLine(item.job,t),row);
-      if (item.jobs) for (const job of item.jobs) add('p',jobLine(job,t),row);
-      if (item.needs?.length) add('p',t('graphWait')+' '+item.needs.join(' + '),row);
-      for (const ref of item.references || []) add('p',reference(ref),row);
-      if (item.reports) add('p',item.reports.join(' · '),row);
-      if (item.stateLabel) add('b', ' · '+item.stateLabel, row);
+      if (item.job) add('p', jobLine(item.job, t), row);
+      if (item.jobs) for (const job of item.jobs) add('p', jobLine(job, t), row);
+      if (item.needs?.length) add('p', t('graphWait') + ' ' + item.needs.join(' + '), row);
+      for (const ref of item.references || []) add('p', reference(ref), row);
+      if (item.reports) add('p', item.reports.join(' · '), row);
+      if (item.stateLabel) add('b', ' · ' + item.stateLabel, row);
       if (!item.order) add('p', item.detail, row);
-      if (source) add('p',t('projectSource') + ' · ' + name(source) + ' · ' + source.authorName,row);
-      if (item.checks.length) add('p',item.checks.join(' → '),row);
-      if (item.limits.length) add('p','⚠ ' + item.limits.join(' · '),row);
+      if (source) add('p', t('projectSource') + ' · ' + name(source) + ' · ' + source.authorName, row);
+      if (item.checks.length) add('p', item.checks.join(' → '), row);
+      if (item.limits.length) add('p', '⚠ ' + item.limits.join(' · '), row);
     }
   }
-  const sceneGroup=add('section','',archive);
-  add('h3',t('projectDialogs'),sceneGroup);
-  const displayed=new Set();
+  const sceneGroup = add('section', '', archive);
+  add('h3', t('projectDialogs'), sceneGroup);
+  const displayed = new Set();
   function addScenes(list) {
     for (const scene of list) {
       if (displayed.has(scene.id)) continue;
       displayed.add(scene.id);
-      const row = add('details','',sceneGroup);
-      add('summary',t('debriefStageBadge',{n:scene.stage}),row);
-      for (const line of scene.lines) add('p',line.speaker + ' · ' + line.text,row);
+      const row = add('details', '', sceneGroup);
+      row.dataset.sceneId = scene.id;
+      row.dataset.sceneStage = String(scene.stage);
+      const summaryText = scene.title
+        ? `${t('debriefStageBadge', { n: scene.stage })} · ${scene.title}`
+        : t('debriefStageBadge', { n: scene.stage });
+      add('summary', summaryText, row);
+      for (const line of scene.lines) add('p', line.speaker + ' · ' + line.text, row);
+      const openBtn = add('button', t('dossierReplaySceneShort'), row);
+      openBtn.type = 'button';
+      openBtn.className = 'wn-scene-btn archive-scene-replay';
+      openBtn.dataset.dossierReplayScene = String(scene.stage);
+      openBtn.dataset.sceneId = scene.id;
+      openBtn.onclick = () => triggerDossierSceneReplay({ stageNum: scene.stage, sceneIds: [scene.id] });
     }
   }
   addScenes(scenes);
-  sceneGroup.hidden=!scenes.length;
-  const compare = add('details','',archive);
-  add('summary',t('projectCompare'),compare);
-  add('p',t('projectContinue') + ' · ' + view.resources.tokensLabel,compare);
-  for (const id of ['clear','compact','handoff']) {
+  sceneGroup.hidden = !scenes.length;
+  const compare = add('details', '', archive);
+  add('summary', t('projectCompare'), compare);
+  add('p', t('projectContinue') + ' · ' + view.resources.tokensLabel, compare);
+  for (const id of ['clear', 'compact', 'handoff']) {
     const forecast = view.actions.all.some(a => a.id === id) && buildActionForecast(id);
-    add('b','/' + id,compare);
-    add('p',forecast ? forecast.text : t('projectUnavailable'),compare);
-    if (forecast?.lossWarning) add('p',forecast.lossWarning,compare);
+    add('b', '/' + id, compare);
+    add('p', forecast ? forecast.text : t('projectUnavailable'), compare);
+    if (forecast?.lossWarning) add('p', forecast.lossWarning, compare);
   }
-  if (!view.assignments.length) add('p', t('projectNoJob'),compare);
+  if (!view.assignments.length) add('p', t('projectNoJob'), compare);
   // Filter only the reading archive, leaving any current task controls intact.
-  const normalize = value => value.toLowerCase().replace(/\s+/g,' ').trim();
+  const normalize = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
   search.oninput = () => {
     const query = normalize(search.value);
     const entries = [...archive.querySelectorAll(':scope > details, :scope > section > details')];
     for (const row of entries) row.hidden = !normalize(row.textContent).includes(query);
     for (const group of archive.querySelectorAll('section')) {
-      group.hidden = (group===sceneGroup || !!query) && !group.querySelector(':scope > details:not([hidden])');
+      group.hidden = (group === sceneGroup || !!query) && !group.querySelector(':scope > details:not([hidden])');
     }
-    empty.hidden = entries.some(row=>!row.hidden);
+    empty.hidden = entries.some(row => !row.hidden);
   };
-  journal.showModal();
+  if (!journal.open) journal.showModal();
   journal.scrollTop = 0;
 }
 
@@ -13219,7 +14018,7 @@ const weekDesk = $('#week-desk');
 const openWeekDesk = createDesk(weekDesk, t, escapeHtml, () => soundEngine.playClick());
 function showWeekDesk(button, item) {
   const S = kernel.S;
-  if (!isMainCampaignState(S) || activeDuelChallenge) return;
+  if (!isMainCampaignState(S) || S.campaignStart > 1 || activeDuelChallenge) return;
   hideCardInfo();
   openWeekDesk(S, formatUnit(currentLocale, 'hour', S.hoursLeft), button, item);
 }
@@ -13389,6 +14188,9 @@ window.addEventListener('resize', () => {
   syncArtStageSnapshot();
   updateEndScrollHint();
   updateGuideScrollHint();
+  if (ui.cardInfo && !ui.cardInfo.hidden && infoOwner) {
+    positionCardInfo(infoOwner, infoAnchorMeta);
+  }
 });
 if (typeof ResizeObserver !== 'undefined' && ui.flaskTube) {
   const flaskRO = new ResizeObserver(() => {
@@ -13414,9 +14216,18 @@ ui.modalBackdrop.addEventListener('click', () => {
 });
 
 document.addEventListener('pointermove', (e) => {
+  const wasSuppressed = suppressHoverUntilMove;
   maybeReleaseSuppressHover(e);
   lastPointerX = e.clientX;
   lastPointerY = e.clientY;
+  if (wasSuppressed && !suppressHoverUntilMove && canUseHoverTooltip(e)) {
+    const hoveredCard = e.target?.closest?.('.playing-card[data-ga-action]');
+    if (hoveredCard && !hoveredCard.disabled) {
+      const actId = hoveredCard.dataset.gaAction;
+      showStackHoverPreview(actId);
+      showCardInfo(actId, hoveredCard, { pin: false });
+    }
+  }
 }, { capture: true });
 
 let pointerDownResetTimer = 0;
@@ -13578,6 +14389,21 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (activeModal === 'scene') {
+    if (e.repeat) {
+      if (e.key === ' ' || e.code === 'Space' || e.key === 'Escape') e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault(); closeSceneModal(); return; }
+    if (e.key === ' ' || e.code === 'Space') {
+      if (e.target && e.target.closest && e.target.closest('[data-ga-locale-switch]')) return;
+      e.preventDefault();
+      closeSceneModal();
+      return;
+    }
+    return;
+  }
+
   const blockingModal = hasBlockingModalOpen();
 
   if (e.key === 'Escape') {
@@ -13592,7 +14418,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     if (blockingModal) return;
-    if (infoPinned && !ui.cardInfo.hidden) { hideCardInfo({ restoreFocus: true }); return; }
+    if (infoPinned && !ui.cardInfo.hidden) { e.preventDefault(); hideCardInfo({ restoreFocus: true }); return; }
     if (moreDrawerOpen && !activeModal) {
       e.preventDefault();
       moreDrawerOpen = false;

@@ -152,13 +152,28 @@ export function receiveReleaseAnswers(S,prior,elapsed) {
 }
 
 export function releaseLesson(id,field) {
-  const pair={
-    'to-spec':['relSpec','relLinks'],'wayfinder_pick_visibility':['relVisibility','rel_6'],
-    'wayfinder_pick_confirmation':['relConfirm','relNoRepeat'],'wayfinder_pick_audience':['relMonitor','relGate'],
-    questionnaire:['relOwners','relWaiting'],'await-reply':['relWaiting','relOwners'],
-    wizard:['relGrantAsk','relGrant'],research:['relDocs','relFacts'],wayfinder:['relMap','relLinks'],prototype:['relConfirm','relNoRepeat'],
-  }[id];
-  return pair?.[Number(field!=='when')];
+  if (field === 'not') {
+    return {
+      'await-reply': 'relAwaitNot',
+      prototype: 'relPrototypeNot',
+      wayfinder_pick_audience: 'relAudienceNot',
+    }[id] || null;
+  }
+  if (field === 'stage') {
+    return {
+      'to-spec': 'relSpec',
+      wayfinder_pick_visibility: 'relVisibility',
+      wayfinder_pick_confirmation: 'relConfirmStage',
+      wayfinder_pick_audience: 'relMonitor',
+      questionnaire: 'relOwners',
+      'await-reply': 'relWaiting',
+      wizard: 'relGrantAsk',
+      research: 'relDocs',
+      wayfinder: 'relMap',
+      prototype: 'relConfirmStage',
+    }[id] || null;
+  }
+  return null;
 }
 
 function scopes(S) {
@@ -191,9 +206,15 @@ function questions(S) {
 export function releaseMapView(S,t) {
   const r=S.mission.release;
   if (!r.map) return null;
-  return {release:true,id:r.map,nodes:questions(S).map(n=>({
-    ...n,title:t(n.topic),...(n.answerKey && {answer:t(n.answerKey)}),
-  }))};
+  const {billing,access}=S.project;
+  return {release:true,id:r.map,nodes:questions(S).map(n=>{
+    let title=t(n.topic);
+    if (n.id==='billing' && billing.history) {
+      title='BILLING-70 · '+t(billing.history==='archive'?'routeHistory_archive':'routeHistory_recent');
+    }
+    if (n.id==='access') title='AUTH-42 · '+(access.policy==='local'?t('routeLocal'):'AccessGuard');
+    return {...n,title,...(n.answerKey && {answer:t(n.answerKey)})};
+  })};
 }
 
 function updateMap(S) {

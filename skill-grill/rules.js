@@ -6,7 +6,7 @@ import { analyticsHand, defineChurn, reportInputs, transferReport, verifyReport,
 import { actOneTargets, checkoutRetest, currentTickets, manualBuild, nextTicket } from './act-one.js';
 import { isAnalytics, askIrina, deliverAnswer, connectDemo, explainPitch, isPitch, pitchDraft, sharePitch, ambiguousCoupon, couponRule, writeCouponSpec, cartPacket, transferCart, isCart, recordCouponTrial, workshopTargets } from './workshops.js';
 import { projectSavings, enterProject, projectView, recordProjectMove } from './project.js';
-import {prepareSources,sourceJobs,requiredInputs as projectInputs} from './sources.js';
+import {prepareSources,sourceJobs,sourceReady,requiredInputs as projectInputs} from './sources.js';
 // Pure deterministic rules engine for «Скилл-Гриль» (Skill Grill) — Round 06.
 // Zero DOM dependencies — runs identically in browser (ES module + window.GAME_RULES) and Node.
 
@@ -1086,6 +1086,56 @@ function resolveMidEventForView(ev, loc) {
       ? resolveMsg(loc, { key: ev.barkKey, params: ev.barkParams }, ev.bark || '')
       : (inferredKey ? i18nT(loc, `midEvent_${inferredKey}_bark`) : (ev.bark || '')),
   };
+}
+
+const SHIP_WEEK_STACK_BLOCK_STORY_KEYS = {
+  'sc_pay-checkout-setup_b1': 'stackStory_pay-checkout-setup_b1',
+  'sc_wh-storm-triage_b2': 'stackStory_wh-storm-triage_b2',
+  'sc_wh-flaky-bug_b2': 'stackStory_wh-flaky-bug_b2',
+  projectLog: 'stackStory_projectLog',
+  'sc_cart-oneclick-ui_b1': 'stackStory_cart-oneclick-ui_b1',
+  'sc_cart-oneclick-ui_b2': 'stackStory_cart-oneclick-ui_b2',
+  'sc_cart-oneclick-ui_b3': 'stackStory_cart-oneclick-ui_b3',
+  'sc_lena-pitch-offrepo_b1': 'stackStory_lena-pitch-offrepo_b1',
+  'sc_lena-pitch-offrepo_b2': 'stackStory_lena-pitch-offrepo_b2',
+  'sc_lena-pitch-offrepo_b3': 'stackStory_lena-pitch-offrepo_b3',
+  'sc_auth-middleware-debt_b1': 'stackStory_auth-middleware-debt_b1',
+  'sc_auth-middleware-debt_b2': 'stackStory_auth-middleware-debt_b2',
+  'sc_db-zero-downtime-map_b1': 'stackStory_db-zero-downtime-map_b1',
+  'sc_db-zero-downtime-map_b2': 'stackStory_db-zero-downtime-map_b2',
+  'sc_ana-oauth-wall_b1': 'stackStory_ana-oauth-wall_b1',
+  'sc_ana-oauth-wall_b2': 'stackStory_ana-oauth-wall_b2',
+  'sc_pay-nightshift-pack_b2': 'stackStory_pay-nightshift-pack_b2',
+  'sc_pay-nightshift-pack_b3': 'stackStory_pay-nightshift-pack_b3',
+  projectArchive: 'stackStory_projectArchive',
+  'sc_pay-friday-boss_b1': 'stackStory_pay-friday-boss_b1',
+  'sc_pay-friday-boss_b2': 'stackStory_pay-friday-boss_b2',
+  'sc_pay-friday-boss_b3': 'stackStory_pay-friday-boss_b3',
+};
+
+const SHIP_WEEK_BRIEF_STORY_BY_SCENARIO = {
+  'pay-checkout-setup': 'stackStory_pay-checkout-setup_b1',
+  'wh-storm-triage': 'stackStory_wh-storm-triage_b2',
+  'wh-flaky-bug': 'stackStory_wh-flaky-bug_b2',
+  'cart-oneclick-ui': 'stackStory_cart-oneclick-ui_b3',
+  'lena-pitch-offrepo': 'stackStory_lena-pitch-offrepo_b3',
+  'auth-middleware-debt': 'stackStory_auth-middleware-debt_b2',
+  'db-zero-downtime-map': 'stackStory_db-zero-downtime-map_b2',
+  'ana-oauth-wall': 'stackStory_ana-oauth-wall_b2',
+  'pay-nightshift-pack': 'stackStory_pay-nightshift-pack_b3',
+  'pay-friday-boss': 'stackStory_pay-friday-boss_b3',
+};
+
+export function resolveStackBlockStory(blk, loc, scenarioId = null, policy = null) {
+  if (!blk || !policy || !policy.projectHistory) return '';
+  if (blk.compacted || blk.kind === 'tornado') return '';
+  const msgKey = blk.msgKey || resolveLegacyStackBlockMsgKey(blk, scenarioId);
+  let storyKey = msgKey ? SHIP_WEEK_STACK_BLOCK_STORY_KEYS[msgKey] : null;
+  if (!storyKey && (msgKey === 'projectBriefLabel' || msgKey === 'pitchRestore') && scenarioId) {
+    storyKey = SHIP_WEEK_BRIEF_STORY_BY_SCENARIO[scenarioId] || null;
+  }
+  if (!storyKey || typeof getLocaleEntry(loc, storyKey) !== 'string') return '';
+  return i18nT(loc, storyKey);
 }
 
 function resolveStackBlockLabel(blk, loc, scenarioId = null) {
@@ -3257,27 +3307,148 @@ const V2_LEARN_COPY_KEYS = {
 };
 
 export function resolveLearnCopyKey(S, actId, field, loc = 'en') {
-  if (getModePolicy(S).projectHistory) {
-    if (S.mission.release && releaseLesson(actId,field)) return releaseLesson(actId,field);
-    if (isAnalytics(S) && actId === 'wizard') return field === 'when' ? 'wizardScope' : 'wizardPrivate';
-    if (isAnalytics(S) && actId === 'questionnaire') return field === 'when' ? 'surveyGoal' : 'surveyWrong';
-    if (actId === 'grill-me' && isPitch(S)) return field === 'when' ? 'pitchBrief' : 'pitchNoDocs';
-    if (isAnalytics(S) && actId === 'handoff') return field === 'when' ? 'churnNeed' : 'churnExclude';
-    if (S.mission.billing && actId === 'wayfinder') return field === 'when' ? 'billIntro' : 'billCodex';
-    if (actId === 'handoff' && isCart(S)) return field === 'when' ? 'kitWhen' : 'kitSession';
-    if (actId === 'prototype' && isCart(S)) return field === 'when' ? 'couponTry' : 'couponSandbox';
-    if (actId === 'implement' && manualBuild(S)) return field === 'when' ? 'manualAdvice' : 'manualAvoid';
-    if (actId === 'subagent') return field === 'when' ? 'projectWhen' : 'projectAvoid';
-    if (actId==='review_fix' && S.mission.graph && field==='when') return 'reviewChoiceHelpBodyV2';
-    if (actId === 'implement-spec') return field === 'when' ? 'graphRun' : 'graphTime';
-    if (actId === 'diagnose' && field === 'when') return 'projectDiagnostic';
+  const rawId = String(actId || '');
+  const isWfPick = rawId.startsWith('wayfinder_pick_');
+  const fallbackId = isWfPick ? 'wayfinder' : rawId;
+
+  if (field === 'stage') {
+    if (!S || !getModePolicy(S).projectHistory) return null;
+    if (S.mission?.release) {
+      const relKey = releaseLesson(rawId, 'stage');
+      if (relKey) return relKey;
+    }
+    if (isAnalytics(S) && rawId === 'wizard') return 'stageCtx_ana_wizard';
+    if (isAnalytics(S) && rawId === 'questionnaire') return 'stageCtx_ana_questionnaire';
+    if (rawId === 'grill-me' && isPitch(S)) return 'pitchBrief';
+    if (isAnalytics(S) && rawId === 'handoff') return 'churnNeed';
+    if (S.mission?.billing && isWfPick) return 'billBranchCtx';
+    if (S.mission?.billing && rawId === 'wayfinder') return 'billIntro';
+    if (rawId === 'handoff' && isCart(S)) return 'kitWhen';
+    if (rawId === 'prototype' && isCart(S)) return 'couponTry';
+    if (rawId === 'implement' && manualBuild(S)) return 'manualAdvice';
+    if (rawId === 'subagent') return 'projectWhen';
+    if (rawId === 'review_fix' && S.mission?.graph) return 'reviewChoiceHelpBodyV2';
+    if (rawId === 'implement-spec') return 'graphRun';
+    if (rawId === 'diagnose') return 'projectDiagnostic';
+    if (rawId === 'triage' && S.mission?.scenarioId === 'wh-storm-triage') return 'inboxWhen';
+    return null;
   }
-  const baseKey = `learn_${actId}_${field}`;
+
+  if (field === 'not' && S && getModePolicy(S).projectHistory) {
+    if (S.mission?.release) {
+      const relNot = releaseLesson(rawId, 'not');
+      if (relNot) return relNot;
+    }
+    if (rawId === 'implement' && manualBuild(S)) return 'manualAvoid';
+    if (rawId === 'subagent') return 'projectSubagentNot';
+    if (rawId === 'triage') return 'inboxAvoid';
+  }
+
+  const baseKey = `learn_${fallbackId}_${field}`;
   if (S && getModePolicy(S).focusedTable) {
-    const v2Key = V2_LEARN_COPY_KEYS[actId] && V2_LEARN_COPY_KEYS[actId][field];
+    const v2Key = V2_LEARN_COPY_KEYS[fallbackId] && V2_LEARN_COPY_KEYS[fallbackId][field];
     if (v2Key && typeof getLocaleEntry(loc, v2Key) === 'string') return v2Key;
   }
   return baseKey;
+}
+
+const STAGE_CARD_EFFECT_KEYS = {
+  'wh-storm-triage': {
+    triage: 'cardStageFx_s2_triage',
+    implement: 'cardStageFx_s2_implement',
+  },
+  'wh-flaky-bug': {
+    diagnose: 'cardStageFx_s3_diagnose',
+    subagent: 'cardStageFx_s3_subagent',
+  },
+  'cart-oneclick-ui': {
+    prototype: 'cardStageFx_s4_prototype',
+    grill: 'cardStageFx_s4_grill',
+  },
+  'lena-pitch-offrepo': {
+    'grill-me': 'cardStageFx_s5_grill-me',
+    grill: 'cardStageFx_s5_grill',
+    'deliver-plan': 'cardStageFx_s5_deliver-plan',
+  },
+  'auth-middleware-debt': {
+    research: 'cardStageFx_s6_research',
+    arch: 'cardStageFx_s6_arch',
+    implement: 'cardStageFx_s6_implement',
+  },
+  'db-zero-downtime-map': {
+    wayfinder: 'cardStageFx_s7_wayfinder',
+    'to-spec': 'cardStageFx_s7_to-spec',
+  },
+  'ana-oauth-wall': {
+    questionnaire: 'cardStageFx_s8_questionnaire',
+    wizard: 'cardStageFx_s8_wizard',
+    'await-reply': 'cardStageFx_s8_await',
+    handoff: 'cardStageFx_s8_handoff',
+  },
+  'pay-nightshift-pack': {
+    subagent: 'cardStageFx_s9_subagent',
+    'implement-spec': 'cardStageFx_s9_implement-spec',
+  },
+  'pay-friday-boss': {
+    research: 'cardStageFx_s10_research',
+    questionnaire: 'cardStageFx_s10_questionnaire',
+    'await-reply': 'cardStageFx_s10_await',
+    wayfinder: 'cardStageFx_s10_wayfinder',
+    wayfinder_pick_visibility: 'cardStageFx_s10_wf_visibility',
+    wayfinder_pick_confirmation: 'cardStageFx_s10_wf_confirmation',
+    wayfinder_pick_audience: 'cardStageFx_s10_wf_audience',
+    prototype: 'cardStageFx_s10_prototype',
+    wizard: 'cardStageFx_s10_wizard',
+    'begin-demo': 'cardStageFx_s10_begin-demo',
+  },
+};
+
+const DEFAULT_CARD_EFFECT_KEYS = {
+  setup: 'cardStageFx_setup',
+  grill: 'cardStageFx_grill',
+  'grill-me': 'cardStageFx_grill-me',
+  'to-spec': 'cardStageFx_to-spec',
+  'to-tickets': 'cardStageFx_to-tickets',
+  implement: 'cardStageFx_implement',
+  'implement-spec': 'cardStageFx_implement-spec',
+  triage: 'cardStageFx_triage',
+  diagnose: 'cardStageFx_diagnose',
+  arch: 'cardStageFx_arch',
+  research: 'cardStageFx_research',
+  prototype: 'cardStageFx_prototype',
+  wayfinder: 'cardStageFx_wayfinder',
+  questionnaire: 'cardStageFx_questionnaire',
+  wizard: 'cardStageFx_wizard',
+  'wait-what': 'cardStageFx_wait-what',
+  handoff: 'cardStageFx_handoff',
+  clear: 'cardStageFx_clear',
+  compact: 'cardStageFx_compact',
+  subagent: 'cardStageFx_subagent',
+  'await-reply': 'cardStageFx_await-reply',
+  'deliver-plan': 'cardStageFx_deliver-plan',
+  'begin-demo': 'cardStageFx_begin-demo',
+  review_fix: 'cardStageFx_review_fix',
+  wait: 'cardStageFx_wait',
+};
+
+export function resolveCardStageEffectKey(S, actId) {
+  if (!S || !getModePolicy(S).projectHistory) return null;
+  const m = S.mission;
+  if (!m || m.tutorial || m.retroWindow || Number(m.num || 1) < 2) return null;
+  const rawId = String(actId || '');
+  if (!rawId || rawId.startsWith('retro-') || rawId === 'retro_skip') return null;
+  const isWfPick = rawId.startsWith('wayfinder_pick_');
+  const fallbackId = isWfPick ? 'wayfinder' : rawId;
+
+  if (m.scenarioId === 'cart-oneclick-ui' && rawId === 'handoff') {
+    return isReadyForHandoffBack(m) ? 'cardStageFx_s4_handoff_back' : 'cardStageFx_s4_handoff_out';
+  }
+  if (m.scenarioId === 'db-zero-downtime-map' && isWfPick) {
+    return 'cardStageFx_s7_branch';
+  }
+  const stageMap = STAGE_CARD_EFFECT_KEYS[m.scenarioId];
+  if (stageMap && stageMap[rawId]) return stageMap[rawId];
+  return DEFAULT_CARD_EFFECT_KEYS[fallbackId] || null;
 }
 
 function isSingleTicketFanoutBlockedV2(S, actId) {
@@ -4613,7 +4784,7 @@ export function requestHint(S, locale = DEFAULT_LOCALE, opts = {}) {
               : (actionId && actionId.startsWith('wayfinder_pick_'))
                 ? 'hint_wayfinder_pick'
                 : `hint_${actionId}`;
-  const releaseHint=S.mission.release && releaseLesson(actionId,'when');
+  const releaseHint=S.mission.release && releaseLesson(actionId,'stage');
   const reasonEntry = getLocaleEntry(loc, releaseHint || (getModePolicy(S).projectHistory && actionId === 'subagent'
     ? (canNightSubagentPrecheck(S) ? 'projectContracts' : 'projectWhen') : hintKey));
   const text = typeof reasonEntry === 'string' ? reasonEntry : i18nT(loc, 'hint_default');
@@ -5039,6 +5210,12 @@ function enterMissionStage(S, nextMission, tookRetro) {
       || (prevMission.directHintsUsed || 0) > 0
       || S.levelLog.some((e) => !e.ok),
     );
+    const captureCloseBark = Boolean(
+      getModePolicy(S).projectHistory
+      && !tookRetro
+      && S.lastBark
+      && ['stageTransitionClean', 'grillMeOffRepo', 'bugFixedRetro'].includes(S.lastNotice),
+    );
     S.lastStageDebrief = {
       stageNum: Number(prevMission.num || S.stage || 1),
       couponVerified: prevMission.glossaryChoiceId === 'cart_coupon_replace' && prevMission.glossaryProofResult === 'clean',
@@ -5052,6 +5229,7 @@ function enterMissionStage(S, nextMission, tookRetro) {
           : msg(prevMission.publishPr ? 'stageResultPr' : 'stageResultBranch', {
             count: { unit: 'ticket', n: prevMission.ticketsTotal },
           }),
+      closeBark: captureCloseBark ? clone(S.lastBark) : null,
       entries: clone(S.levelLog),
       hadEvents: hadDebriefEvents,
       withoutRetro: !tookRetro,
@@ -7783,7 +7961,7 @@ export function evaluateOutcomeTrophies(view, { dailyWins = 0, dailyLiveWins, da
   const isBoss = Boolean(view.boss && view.boss.active);
   const isDaily = Boolean(view.daily && view.daily.active);
   const isRun = Boolean(view.run && view.run.active);
-  const fullWeek = !(view.campaign?.startStage > 1 || view.campaign?.practiceMode);
+  const fullWeek = !(view.campaign?.startStage > 1);
   const runVictoryLocked = isRun && (view.status === 'won' || isFreeRunVictoryLocked(view));
   const isWonOrLocked = view.status === 'won' || runVictoryLocked;
   const eligibleForSRank = (view.status === 'won' && isDaily) || runVictoryLocked;
@@ -9982,7 +10160,7 @@ function applyAction(S, act) {
     const result = writing ? 'churnFormula' : 'churnOral';
     pushStackBlock(S,{kind:'grill',msgKey:result,tokensK:cost});
     recordOutcome(S,id,true,writing ? 'grillDone' : 'grillMeStackOnly',msg(writing ? 'churnSaved' : 'stamp_grill_me_done'),{
-      consequence:msg(writing ? 'churnNeed' : result),speaker:'bot',emotion:'smart',bark:msg('churnShow'),
+      consequence:msg(writing ? 'churnNeed' : result),speaker:'bot',emotion:'smart',bark:msg(writing ? 'churnBotSaved' : 'churnBotOral'),
       cascade:writing ? ['grilling','domain-modeling'] : ['grilling'],
     });
     checkLossCause(S);
@@ -11635,6 +11813,264 @@ function formatDebriefEntries(rawLog, loc, state = null) {
   });
 }
 
+function buildStageGoals(S, loc) {
+  const m = S && S.mission;
+  const policy = getModePolicy(S);
+  if (
+    !m
+    || !policy.projectHistory
+    || m.retroWindow
+    || m.tutorial
+    || (Array.isArray(m.milestones) && m.milestones.length >= 3)
+    || (S.run && S.run.active)
+    || (S.daily && S.daily.active)
+    || (S.boss && S.boss.active)
+  ) {
+    return null;
+  }
+  const num = Number(m.num || 0);
+  if (num < 2 || num > 9) return null;
+
+  const mkStep = (id, label, done, active, detail) => {
+    const isDone = Boolean(done);
+    const isActive = !isDone && Boolean(active);
+    const status = isDone ? 'done' : (isActive ? 'active' : 'pending');
+    return {
+      id,
+      label,
+      status,
+      done: isDone,
+      active: isActive,
+      detail: detail || '',
+    };
+  };
+
+  let steps = null;
+  const scId = m.scenarioId;
+
+  if (num === 2) {
+    const isCurated = scId === 'wh-storm-triage';
+    const triaged = Boolean(m.triaged);
+    const totalTickets = Math.max(2, Number(m.ticketsTotal) || 2);
+    const rem = Number.isFinite(Number(m.ticketsRemaining)) ? Number(m.ticketsRemaining) : totalTickets;
+    const t1Done = Boolean(m.prMerged || rem < totalTickets);
+    const t2Done = Boolean(m.prMerged || rem === 0);
+    steps = [
+      mkStep(
+        'triage_inbox',
+        i18nT(loc, isCurated ? 'stageGoal_s2_triage' : 'stageGoal_s2_triage_generic'),
+        triaged,
+        !triaged,
+        i18nT(loc, 'stageGoal_s2_triage_detail'),
+      ),
+      mkStep(
+        'build_ticket_1',
+        i18nT(loc, isCurated ? 'stageGoal_s2_t1' : 'stageGoal_s2_t1_generic'),
+        t1Done,
+        triaged && !t1Done,
+        i18nT(loc, 'stageGoal_s2_t1_detail'),
+      ),
+      mkStep(
+        'build_ticket_2',
+        i18nT(loc, isCurated ? 'stageGoal_s2_t2' : 'stageGoal_s2_t2_generic'),
+        t2Done,
+        triaged && t1Done && !t2Done,
+        i18nT(loc, 'stageGoal_s2_t2_detail'),
+      ),
+    ];
+  } else if (num === 3) {
+    const isCurated = scId === 'wh-flaky-bug';
+    const src = Array.isArray(m.sources) ? m.sources[0] : null;
+    const logsDone = Boolean(m.bugFixed || (src && sourceReady(S, src)) || m.pendingReviewChoice);
+    const fixDone = Boolean(m.bugFixed);
+    steps = [
+      mkStep(
+        'study_logs',
+        i18nT(loc, isCurated ? 'stageGoal_s3_logs' : 'stageGoal_s3_logs_generic'),
+        logsDone,
+        !logsDone,
+        i18nT(loc, 'stageGoal_s3_logs_detail'),
+      ),
+      mkStep(
+        'fix_bug',
+        i18nT(loc, isCurated ? 'stageGoal_s3_fix' : 'stageGoal_s3_fix_generic'),
+        fixDone,
+        logsDone && !fixDone,
+        i18nT(loc, 'stageGoal_s3_fix_detail'),
+      ),
+    ];
+  } else if (num === 4) {
+    const isCurated = scId === 'cart-oneclick-ui';
+    const protoReturned = Boolean(m.prototypeReturned);
+    const protoWaitingReturn = Boolean(m.prototyped && !m.prototypeReturned);
+    const ruleDone = Boolean(m.grilled);
+    const planDone = Boolean(m.specDone && m.ticketsDone);
+    const shipDone = Boolean(m.prMerged || (m.ticketsDone && Number(m.ticketsRemaining) === 0));
+    const protoLabel = protoWaitingReturn
+      ? i18nT(loc, 'stageGoal_s4_proto_return')
+      : i18nT(loc, isCurated ? 'stageGoal_s4_proto' : 'stageGoal_s4_proto_generic');
+    const planLabel = (m.specDone && !m.ticketsDone && isCurated)
+      ? i18nT(loc, 'stageGoal_s4_plan_tickets')
+      : i18nT(loc, isCurated ? 'stageGoal_s4_plan' : 'stageGoal_s4_plan_generic');
+    steps = [
+      mkStep('proto_coupon', protoLabel, protoReturned, !protoReturned, i18nT(loc, 'stageGoal_s4_proto_detail')),
+      mkStep(
+        'rule_coupon',
+        i18nT(loc, isCurated ? 'stageGoal_s4_rule' : 'stageGoal_s4_rule_generic'),
+        ruleDone,
+        protoReturned && !ruleDone,
+        i18nT(loc, 'stageGoal_s4_rule_detail'),
+      ),
+      mkStep('plan_cart', planLabel, planDone, protoReturned && ruleDone && !planDone, i18nT(loc, 'stageGoal_s4_plan_detail')),
+      mkStep(
+        'ship_cart',
+        i18nT(loc, isCurated ? 'stageGoal_s4_ship' : 'stageGoal_s4_ship_generic'),
+        shipDone,
+        planDone && !shipDone,
+        i18nT(loc, 'stageGoal_s4_ship_detail'),
+      ),
+    ];
+  } else if (num === 5) {
+    const jargonDone = Boolean(m.jargonCleared);
+    const pitchDone = Boolean(m.pitch || m.grilled);
+    const deliverDone = Boolean(m.prMerged || (S.project && S.project.pilot && S.project.pilot.id && m.pitch));
+    steps = [
+      mkStep('clear_jargon', i18nT(loc, 'stageGoal_s5_jargon'), jargonDone, !jargonDone, i18nT(loc, 'stageGoal_s5_jargon_detail')),
+      mkStep('draft_pitch', i18nT(loc, 'stageGoal_s5_pitch'), pitchDone, jargonDone && !pitchDone, i18nT(loc, 'stageGoal_s5_pitch_detail')),
+      mkStep('deliver_pitch', i18nT(loc, 'stageGoal_s5_deliver'), deliverDone, pitchDone && !deliverDone, i18nT(loc, 'stageGoal_s5_deliver_detail')),
+    ];
+  } else if (num === 6) {
+    const isCurated = scId === 'auth-middleware-debt';
+    const researchDone = Boolean(m.researched);
+    const archDone = Boolean(m.archPlanned || m.archRefactored);
+    const archWaitingAgree = Boolean(m.archSurveyed && !archDone);
+    const shipDone = Boolean(m.prMerged || (m.auth && S.project && S.project.access));
+    const archLabel = archWaitingAgree
+      ? i18nT(loc, 'stageGoal_s6_arch_agree')
+      : i18nT(loc, 'stageGoal_s6_arch');
+    steps = [
+      mkStep('check_api', i18nT(loc, 'stageGoal_s6_research'), researchDone, !researchDone, i18nT(loc, 'stageGoal_s6_research_detail')),
+      mkStep('shared_access', archLabel, archDone, (researchDone || archWaitingAgree) && !archDone, i18nT(loc, 'stageGoal_s6_arch_detail')),
+      mkStep(
+        'ship_auth',
+        i18nT(loc, isCurated ? 'stageGoal_s6_ship' : 'stageGoal_s6_ship_generic'),
+        shipDone,
+        researchDone && archDone && !shipDone,
+        i18nT(loc, 'stageGoal_s6_ship_detail'),
+      ),
+    ];
+  } else if (num === 7) {
+    const isCurated = scId === 'db-zero-downtime-map';
+    const wfMap = S.shelf && S.shelf.wayfinderMap;
+    const mapDone = Boolean(m.billing ? m.billing.map : (wfMap || m.wayfound));
+    const branchesDone = Boolean(m.wayfound);
+    const planDone = Boolean(m.specDone || m.prMerged);
+    const branchLabel = (mapDone && !branchesDone && wfMap && Number(wfMap.total) > 0)
+      ? i18nT(loc, 'stageGoal_s7_branches_count', { done: Number(wfMap.resolved || 0), total: Number(wfMap.total) })
+      : i18nT(loc, 'stageGoal_s7_branches');
+    steps = [
+      mkStep(
+        'map_billing',
+        i18nT(loc, isCurated ? 'stageGoal_s7_map' : 'stageGoal_s7_map_generic'),
+        mapDone,
+        !mapDone,
+        i18nT(loc, 'stageGoal_s7_map_detail'),
+      ),
+      mkStep('resolve_branches', branchLabel, branchesDone, mapDone && !branchesDone, i18nT(loc, 'stageGoal_s7_branches_detail')),
+      mkStep(
+        'lock_plan',
+        i18nT(loc, isCurated ? 'stageGoal_s7_plan' : 'stageGoal_s7_plan_generic'),
+        planDone,
+        branchesDone && !planDone,
+        i18nT(loc, 'stageGoal_s7_plan_detail'),
+      ),
+    ];
+  } else if (num === 8) {
+    const isCurated = scId === 'ana-oauth-wall';
+    const ownerDone = Boolean(m.questionnaireDone);
+    const ownerWaiting = Boolean(!ownerDone && m.questionnaire && m.questionnaire.status === 'waiting');
+    const waitHours = ownerWaiting ? Math.max(1, Number(m.questionnaire.remaining) || 1) : 1;
+    const accessDone = Boolean(m.wizardDone);
+    const formulaDone = isAnalytics(S) ? Boolean(m.definition) : Boolean(m.definition || m.grilled);
+    const packetSent = Boolean(m.handoffExternalDone);
+    const shipDone = Boolean(m.prMerged);
+    const ownerLabel = ownerWaiting
+      ? i18nT(loc, isCurated ? 'stageGoal_s8_owner_wait' : 'stageGoal_s8_owner_wait_generic', { h: waitHours })
+      : i18nT(loc, isCurated ? 'stageGoal_s8_owner' : 'stageGoal_s8_owner_generic');
+    const packetLabel = (packetSent && !shipDone)
+      ? i18nT(loc, 'stageGoal_s8_packet_build')
+      : i18nT(loc, isCurated ? 'stageGoal_s8_packet' : 'stageGoal_s8_packet_generic');
+    steps = [
+      mkStep('churn_owner', ownerLabel, ownerDone, !ownerDone, i18nT(loc, 'stageGoal_s8_owner_detail')),
+      mkStep(
+        'demo_access',
+        i18nT(loc, isCurated ? 'stageGoal_s8_access' : 'stageGoal_s8_access_generic'),
+        accessDone,
+        !accessDone && (ownerWaiting || ownerDone),
+        i18nT(loc, 'stageGoal_s8_access_detail'),
+      ),
+      mkStep(
+        'churn_formula',
+        i18nT(loc, isCurated ? 'stageGoal_s8_formula' : 'stageGoal_s8_formula_generic'),
+        formulaDone,
+        !formulaDone && ownerDone,
+        i18nT(loc, 'stageGoal_s8_formula_detail'),
+      ),
+      mkStep(
+        'denis_packet',
+        packetLabel,
+        shipDone,
+        !shipDone && ((accessDone && formulaDone) || packetSent),
+        i18nT(loc, 'stageGoal_s8_packet_detail'),
+      ),
+    ];
+  } else if (num === 9) {
+    const isCurated = scId === 'pay-nightshift-pack';
+    const jargonDone = Boolean(m.jargonCleared);
+    const ruleDone = Boolean(m.grilled);
+    const planDone = Boolean(m.specDone && m.ticketsDone);
+    const shipDone = Boolean(m.prMerged || (m.ticketsDone && Number(m.ticketsRemaining) === 0));
+    const planLabel = (m.specDone && !m.ticketsDone && isCurated)
+      ? i18nT(loc, 'stageGoal_s9_plan_tickets')
+      : i18nT(loc, isCurated ? 'stageGoal_s9_plan' : 'stageGoal_s9_plan_generic');
+    const graphDone = Array.isArray(m.graph?.jobs) ? m.graph.jobs.length : 0;
+    const graphTotal = Array.isArray(m.graph?.nodes) ? m.graph.nodes.length : 0;
+    const shipLabel = (m.ticketsDone && !shipDone && graphDone > 0 && graphTotal > 0 && isCurated)
+      ? i18nT(loc, 'stageGoal_s9_ship_count', { done: graphDone, total: graphTotal })
+      : i18nT(loc, isCurated ? 'stageGoal_s9_ship' : 'stageGoal_s9_ship_generic');
+    steps = [
+      mkStep(
+        'clear_jargon',
+        i18nT(loc, isCurated ? 'stageGoal_s9_jargon' : 'stageGoal_s9_jargon_generic'),
+        jargonDone,
+        !jargonDone,
+        i18nT(loc, 'stageGoal_s9_jargon_detail'),
+      ),
+      mkStep(
+        'refund_rule',
+        i18nT(loc, isCurated ? 'stageGoal_s9_rule' : 'stageGoal_s9_rule_generic'),
+        ruleDone,
+        jargonDone && !ruleDone,
+        i18nT(loc, 'stageGoal_s9_rule_detail'),
+      ),
+      mkStep('plan_receipts', planLabel, planDone, jargonDone && ruleDone && !planDone, i18nT(loc, 'stageGoal_s9_plan_detail')),
+      mkStep('ship_receipts', shipLabel, shipDone, planDone && !shipDone, i18nT(loc, 'stageGoal_s9_ship_detail')),
+    ];
+  }
+
+  if (!steps || !steps.length) return null;
+  const done = steps.filter((stp) => stp.done).length;
+  const total = steps.length;
+  return {
+    lead: i18nT(loc, 'stageGoalsLead'),
+    ariaLabel: i18nT(loc, 'stageGoalsAria'),
+    badgeLabel: i18nT(loc, done >= total ? 'stageGoalsBadgeDone' : 'stageGoalsBadge', { done, total }),
+    done,
+    total,
+    steps,
+  };
+}
+
 function buildStage10Milestones(S, loc) {
   const m = S && S.mission;
   const policy = getModePolicy(S);
@@ -11659,6 +12095,34 @@ function buildStage10Milestones(S, loc) {
       { id: 'ship_pr_to_prod', code: '3', label: i18nT(loc, m.release?'relVersion':'stage10Milestone_3'), done: m3Done, active: activeIndex === 2 },
     ],
   };
+}
+
+const STAGE_SUMMARY_KEYS = {
+  'pay-checkout-setup': ['stage_summary_pay-checkout-setup_situation', 'stage_summary_pay-checkout-setup_goal'],
+  'wh-storm-triage': ['stage_summary_wh-storm-triage_situation', 'stage_summary_wh-storm-triage_goal'],
+  'wh-flaky-bug': ['stage_summary_wh-flaky-bug_situation', 'stage_summary_wh-flaky-bug_goal'],
+  'cart-oneclick-ui': ['stage_summary_cart-oneclick-ui_situation', 'stage_summary_cart-oneclick-ui_goal'],
+  'lena-pitch-offrepo': ['stage_summary_lena-pitch-offrepo_situation', 'stage_summary_lena-pitch-offrepo_goal'],
+  'auth-middleware-debt': ['stage_summary_auth-middleware-debt_situation', 'stage_summary_auth-middleware-debt_goal'],
+  'db-zero-downtime-map': ['stage_summary_db-zero-downtime-map_situation', 'stage_summary_db-zero-downtime-map_goal'],
+  'ana-oauth-wall': ['stage_summary_ana-oauth-wall_situation', 'stage_summary_ana-oauth-wall_goal'],
+  'pay-nightshift-pack': ['stage_summary_pay-nightshift-pack_situation', 'stage_summary_pay-nightshift-pack_goal'],
+  'pay-friday-boss': ['stage_summary_pay-friday-boss_situation', 'stage_summary_pay-friday-boss_goal'],
+};
+
+function buildStageSummary(S, loc) {
+  const m = S && S.mission;
+  const policy = getModePolicy(S);
+  if (!m || !policy.projectHistory || m.retroWindow || (S.run && S.run.active) || (S.daily && S.daily.active) || (S.boss && S.boss.active)) {
+    return null;
+  }
+  const keys = m.scenarioId && STAGE_SUMMARY_KEYS[m.scenarioId];
+  if (!keys) return null;
+  const [sitKey, goalKey] = keys;
+  const situation = i18nT(loc, sitKey);
+  const goal = i18nT(loc, goalKey);
+  if (!situation || situation === sitKey || !goal || goal === goalKey) return null;
+  return { situation, goal };
 }
 
 function buildTutorialShelfTrack(S, loc) {
@@ -11730,10 +12194,14 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
     const shortEntry = getLocaleEntry(loc, `act_${baseId}_short`);
     const labelEntry = getLocaleEntry(loc, `act_${baseId}_ru`);
     const focusEntry = getLocaleEntry(loc, `act_${baseId}_focus`);
-    const whenKey = resolveLearnCopyKey(S, baseId, 'when', loc);
-    const notKey = resolveLearnCopyKey(S, baseId, 'not', loc);
+    const stageKey = resolveLearnCopyKey(S, id, 'stage', loc);
+    const whenKey = resolveLearnCopyKey(S, id, 'when', loc);
+    const notKey = resolveLearnCopyKey(S, id, 'not', loc);
+    const cardEffectKey = resolveCardStageEffectKey(S, id);
+    const stageEntry = stageKey ? getLocaleEntry(loc, stageKey) : null;
     const whenEntry = getLocaleEntry(loc, whenKey);
     const notEntry = getLocaleEntry(loc, notKey);
+    const cardEffectEntry = cardEffectKey ? getLocaleEntry(loc, cardEffectKey) : null;
     let dynamicLabel = typeof labelEntry === 'string' ? labelEntry : meta.label;
     let dynamicFocusLabel = typeof focusEntry === 'string' ? focusEntry : dynamicLabel;
     let wfBranchMeta = null;
@@ -11822,6 +12290,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
     const isRetroOption = id === 'retro-a' || id === 'retro-b' || id === 'retro-c';
     const isRetroPick = isRetroOption || id === 'retro-log';
     const effectiveRetroCount = retroOfferCount > 0 ? retroOfferCount : 2;
+    let resolvedStageContext = typeof stageEntry === 'string' ? stageEntry : '';
     let resolvedWhen = typeof whenEntry === 'string' ? whenEntry : (meta.when || '');
     let resolvedNotWhen = typeof notEntry === 'string' ? notEntry : (meta.notWhen || '');
     const compactMinK = getCompactMinK(S);
@@ -11840,14 +12309,6 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       const healPct = getRetroSalvageHealPct(S);
       resolvedWhen = typeof whenEntry === 'string' ? i18nT(loc, 'learn_retro-salvage-heal_when', { pct: healPct }) : resolvedWhen;
     }
-    if (policy.projectHistory && id === 'diagnose') {
-      resolvedWhen = i18nT(loc,'raceHint');
-      resolvedNotWhen = i18nT(loc,'raceWarning');
-    }
-    if (policy.projectHistory && id === 'triage') {
-      resolvedWhen = i18nT(loc,'inboxWhen');
-      resolvedNotWhen = i18nT(loc,'inboxAvoid');
-    }
     const subagentPreview = id === 'subagent'
       ? (() => {
         const netAfterK = getSubagentNetAfterK(S);
@@ -11863,6 +12324,8 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       shortCmd: resolvedShortCmd,
       label: dynamicLabel,
       focusLabel: dynamicFocusLabel,
+      cardEffect: typeof cardEffectEntry === 'string' ? cardEffectEntry : '',
+      stageContext: resolvedStageContext,
       when: resolvedWhen,
       notWhen: resolvedNotWhen,
       tokenCost: tokenCost(S, id),
@@ -12122,6 +12585,7 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
     stack: (Array.isArray(S.stack) ? S.stack : []).map((b) => ({
       ...b,
       label: resolveStackBlockLabel(b, loc, m ? m.scenarioId : null),
+      story: resolveStackBlockStory(b, loc, m ? m.scenarioId : null, getModePolicy(S)),
     })),
     shelf: getShelfItems(S, loc),
     synergies: getActiveSynergies(S, loc),
@@ -12143,7 +12607,9 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       tutorialShieldUsed: Boolean(m.tutorialShieldUsed || (Array.isArray(m.tutorialShieldedNotices) && m.tutorialShieldedNotices.length > 0)),
       tutorialShieldedNotices: Array.isArray(m.tutorialShieldedNotices) ? Array.from(m.tutorialShieldedNotices) : [],
       shelfTrack: buildTutorialShelfTrack(S, loc),
+      stageGoals: buildStageGoals(S, loc),
       stage10Milestones: buildStage10Milestones(S, loc),
+      stageSummary: buildStageSummary(S, loc),
       offRepo: Boolean(m.offRepo),
       multiTicket: m.multiTicket,
       epicScale: Boolean(m.epicScale),
@@ -12326,11 +12792,16 @@ export function getViewModel(S, locale = DEFAULT_LOCALE) {
       const last = S.lastStageDebrief;
       if (!last || !Array.isArray(last.entries) || last.entries.length === 0) return null;
       const entries = formatDebriefEntries(last.entries, loc, S);
+      const resolvedCloseBark = last.closeBark ? resolveBark(loc, last.closeBark) : null;
+      const closeBark = resolvedCloseBark && resolvedCloseBark.text
+        ? { ...resolvedCloseBark, speakerName: i18nT(loc, `speaker_${resolvedCloseBark.speaker}`) }
+        : null;
       return {
         stageNum: last.stageNum,
         couponVerified: Boolean(last.couponVerified),
         title: i18nT(loc, 'debriefTitle', { n: last.stageNum }),
         result: resolveMsg(loc, last.result),
+        closeBark,
         hoursLeft: last.hoursLeft,
         hoursLimit: last.hoursLimit,
         count: entries.length,

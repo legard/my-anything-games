@@ -2888,7 +2888,7 @@ function toEpilogueDescriptor(base, { noTornado = false } = {}) {
 export function computeEpilogueArchetype(S) {
   const trail = (S && S.trail) || {};
   const shelf = (S && S.shelf) || {};
-  const isShipWeekV2 = Boolean(S && (S.mode === 'campaign' || S.mode === 'practice'));
+  const isShipWeekV2 = Boolean(S && S.mode === 'campaign');
 
   if (isShipWeekV2) {
     const stageRetries = Number((S && S.stageRetries) || 0);
@@ -3318,7 +3318,7 @@ function buildCampaignStartStack(slot, scenario, random, { variedEnv = false } =
     };
   });
 
-  // Token jitter is strictly 0k in Ship Week & Practice Mode; bounded safe jitter applies ONLY in headless VariedEnv.
+  // Token jitter is strictly 0k in Ship Week; bounded safe jitter applies ONLY in headless VariedEnv.
   if (variedEnv && blocks.length > 0 && typeof random === 'function') {
     if (slot.num === 6) {
       const delta = Math.floor(random() * 5) - 2; // [-2k, +2k] -> 74..78k
@@ -3342,9 +3342,9 @@ export function pickCampaignScenarioForSlot(slot, random, opts = {}) {
 }
 
 /**
- * Build a ship_week_v2 campaign/practice/env mission from CAMPAIGN_STAGE_SLOTS + SCENARIO_POOL.
+ * Build a ship_week_v2 campaign/env mission from CAMPAIGN_STAGE_SLOTS + SCENARIO_POOL.
  * Applies slot mechanical invariants uniformly to any rotated scenario with 0 COMPLICATIONS
- * and 0k jitter in campaign/practice (bounded safe jitter in variedEnv only).
+ * and 0k jitter in campaign (bounded safe jitter in variedEnv only).
  */
 export function buildCampaignStage(slot, scenario, tierCfg, random, {
   campaignRunCount = 0,

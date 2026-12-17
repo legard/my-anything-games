@@ -4,6 +4,254 @@ import { recordReceipt } from './receipts.js';
 import { recordGraph } from './build-graph.js';
 import { recordActOne } from './act-one.js';
 import { t } from './i18n/index.js';
+import { formatHours } from './i18n/plural.js';
+
+const DOSSIER_STAGES = [
+  {
+    num: 1,
+    code: '',
+    dayKey: 'dossierS1Day',
+    titleKey: 'dossierS1Title',
+    currentKey: 'dossierS1Current',
+    doneKey: 'dossierS1Done',
+    artifact: 'GLOSSARY.md + PAY-101',
+    cast: [
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS1Cast1', avatar: 'assets/characters/lena-pitch.webp' },
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS1Cast2', avatar: 'assets/characters/denis-rush.webp' },
+      { id: 'matt', nameKey: 'speaker_matt', roleKey: 'dossierRoleMentor', stanceKey: 'dossierS1Cast3', avatar: 'assets/characters/matt-calm.webp' },
+    ],
+    clues: [
+      { id: 's1-rules', tone: 'warn', icon: '📄', titleKey: 'dossierS1Clue1Title', metricKey: 'dossierS1Clue1Metric', descKey: 'dossierS1Clue1Desc' },
+      { id: 's1-charge', tone: 'danger', icon: '💳', titleKey: 'dossierS1Clue2Title', metricKey: 'dossierS1Clue2Metric', descKey: 'dossierS1Clue2Desc' },
+    ],
+  },
+  {
+    num: 2,
+    code: 'HOOKS-201',
+    dayKey: 'dossierS2Day',
+    titleKey: 'dossierS2Title',
+    currentKey: 'dossierS2Current',
+    doneKey: 'dossierS2Done',
+    artifact: 'HOOKS-201 / 202',
+    cast: [
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS2Cast1', avatar: 'assets/characters/denis-rush.webp' },
+      { id: 'bot', nameKey: 'speaker_bot', roleKey: 'dossierRoleAgent', stanceKey: 'dossierS2Cast2', avatar: 'assets/characters/bot-smart.webp' },
+      { id: 'support', nameKey: 'dossierActorSupport', roleKey: 'dossierRoleSupport', stanceKey: 'dossierS2Cast3', initialsKey: 'dossierInitialsSupport' },
+    ],
+    clues: [
+      { id: 's2-inbox', tone: 'warn', icon: '📬', titleKey: 'dossierS2Clue1Title', metric: '16k', descKey: 'dossierS2Clue1Desc' },
+      { id: 's2-ticket', tone: 'danger', icon: '🎟', titleKey: 'dossierS2Clue2Title', metric: '1/2', descKey: 'dossierS2Clue2Desc' },
+    ],
+  },
+  {
+    num: 3,
+    code: 'HOOKS-203',
+    dayKey: 'dossierS3Day',
+    titleKey: 'dossierS3Title',
+    currentKey: 'dossierS3Current',
+    doneKey: 'dossierS3Done',
+    artifact: 'regression.test',
+    cast: [
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS3Cast1', avatar: 'assets/characters/denis-panic.webp' },
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS3Cast2', avatar: 'assets/characters/lena-skeptic.webp' },
+      { id: 'bot', nameKey: 'speaker_bot', roleKey: 'dossierRoleAgent', stanceKey: 'dossierS3Cast3', avatar: 'assets/characters/bot-focus.webp' },
+    ],
+    clues: [
+      { id: 's3-dup', tone: 'danger', icon: '🔁', titleKey: 'dossierS3Clue1Title', metric: 'HOOKS-203', descKey: 'dossierS3Clue1Desc' },
+      { id: 's3-log', tone: 'warn', icon: '📦', titleKey: 'dossierS3Clue2Title', metric: '56k', descKey: 'dossierS3Clue2Desc' },
+    ],
+  },
+  {
+    num: 4,
+    code: 'CART-41/42',
+    dayKey: 'dossierS4Day',
+    titleKey: 'dossierS4Title',
+    currentKey: 'dossierS4Current',
+    doneKey: 'dossierS4Done',
+    artifactKey: 'dossierS4Artifact',
+    cast: [
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS4Cast1', avatar: 'assets/characters/lena-pitch.webp' },
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS4Cast2', avatar: 'assets/characters/denis-cocky.webp' },
+      { id: 'bot', nameKey: 'speaker_bot', roleKey: 'dossierRoleAgent', stanceKey: 'dossierS4Cast3', avatar: 'assets/characters/bot-strained.webp' },
+    ],
+    clues: [
+      { id: 's4-stack', tone: 'warn', icon: '🧹', titleKey: 'dossierS4Clue1Title', metric: '96k / 100k', descKey: 'dossierS4Clue1Desc' },
+      { id: 's4-coupon', tone: 'danger', icon: '🏷', titleKey: 'dossierS4Clue2Title', metric: 'CART-41/42', descKey: 'dossierS4Clue2Desc' },
+    ],
+  },
+  {
+    num: 5,
+    code: 'PILOT',
+    dayKey: 'dossierS5Day',
+    titleKey: 'dossierS5Title',
+    currentKey: 'dossierS5Current',
+    doneKey: 'dossierS5Done',
+    artifactKey: 'dossierS5Artifact',
+    cast: [
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS5Cast1', avatar: 'assets/characters/lena-urgent.webp' },
+      { id: 'board', nameKey: 'dossierActorBoard', roleKey: 'dossierRoleBoard', stanceKey: 'dossierS5Cast2', initialsKey: 'dossierInitialsBoard' },
+      { id: 'bot', nameKey: 'speaker_bot', roleKey: 'dossierRoleAgent', stanceKey: 'dossierS5Cast3', avatar: 'assets/characters/bot-strained.webp' },
+    ],
+    clues: [
+      { id: 's5-jargon', tone: 'jargon', icon: '🌫', titleKey: 'dossierS5Clue1Title', metric: '58k', descKey: 'dossierS5Clue1Desc' },
+      { id: 's5-offrepo', tone: 'warn', icon: '🎯', titleKey: 'dossierS5Clue2Title', metricKey: 'dossierS5Clue2Metric', descKey: 'dossierS5Clue2Desc' },
+    ],
+  },
+  {
+    num: 6,
+    code: 'AUTH-42',
+    dayKey: 'dossierS6Day',
+    titleKey: 'dossierS6Title',
+    currentKey: 'dossierS6Current',
+    doneKey: 'dossierS6Done',
+    artifact: 'AUTH-42 + ADR',
+    cast: [
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS6Cast1', avatar: 'assets/characters/lena-skeptic.webp' },
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS6Cast2', avatar: 'assets/characters/denis-rush.webp' },
+      { id: 'matt', nameKey: 'speaker_matt', roleKey: 'dossierRoleMentor', stanceKey: 'dossierS6Cast3', avatar: 'assets/characters/matt-explain.webp' },
+    ],
+    clues: [
+      { id: 's6-copies', tone: 'danger', icon: '🧩', titleKey: 'dossierS6Clue1Title', metricKey: 'dossierS6Clue1Metric', descKey: 'dossierS6Clue1Desc' },
+      { id: 's6-guest', tone: 'warn', icon: '🛡', titleKey: 'dossierS6Clue2Title', metric: 'AUTH-42', descKey: 'dossierS6Clue2Desc' },
+    ],
+  },
+  {
+    num: 7,
+    code: 'BILLING-70',
+    dayKey: 'dossierS7Day',
+    titleKey: 'dossierS7Title',
+    currentKey: 'dossierS7Current',
+    doneKey: 'dossierS7Done',
+    artifactKey: 'dossierS7Artifact',
+    cast: [
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS7Cast1', avatar: 'assets/characters/lena-urgent.webp' },
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS7Cast2', avatar: 'assets/characters/denis-panic.webp' },
+      { id: 'matt', nameKey: 'speaker_matt', roleKey: 'dossierRoleMentor', stanceKey: 'dossierS7Cast3', avatar: 'assets/characters/matt-explain.webp' },
+    ],
+    clues: [
+      { id: 's7-map', tone: 'warn', icon: '🗺', titleKey: 'dossierS7Clue1Title', metric: 'BILLING-70', descKey: 'dossierS7Clue1Desc' },
+      { id: 's7-noise', tone: 'danger', icon: '🧱', titleKey: 'dossierS7Clue2Title', metric: '42k', descKey: 'dossierS7Clue2Desc' },
+    ],
+  },
+  {
+    num: 8,
+    code: 'ANALYTICS-108',
+    dayKey: 'dossierS8Day',
+    titleKey: 'dossierS8Title',
+    currentKey: 'dossierS8Current',
+    doneKey: 'dossierS8Done',
+    artifact: 'ANALYTICS-108',
+    cast: [
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS8Cast1', avatar: 'assets/characters/lena-skeptic.webp' },
+      { id: 'irina', nameKey: 'surveyIrina', roleKey: 'dossierRoleAnalytics', stanceKey: 'dossierS8Cast2', initialsKey: 'dossierInitialsIrina' },
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS8Cast3', avatar: 'assets/characters/denis-cocky.webp' },
+    ],
+    clues: [
+      { id: 's8-churn', tone: 'danger', icon: '📊', titleKey: 'dossierS8Clue1Title', metricKey: 'dossierS8Clue1Metric', descKey: 'dossierS8Clue1Desc' },
+      { id: 's8-oauth', tone: 'warn', icon: '🔐', titleKey: 'dossierS8Clue2Title', metric: '48k', descKey: 'dossierS8Clue2Desc' },
+    ],
+  },
+  {
+    num: 9,
+    code: 'PAY-301…304',
+    dayKey: 'dossierS9Day',
+    titleKey: 'dossierS9Title',
+    currentKey: 'dossierS9Current',
+    doneKey: 'dossierS9Done',
+    artifact: 'PAY-301…304',
+    cast: [
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS9Cast1', avatar: 'assets/characters/lena-urgent.webp' },
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS9Cast2', avatar: 'assets/characters/denis-rush.webp' },
+      { id: 'bot', nameKey: 'speaker_bot', roleKey: 'dossierRoleAgent', stanceKey: 'dossierS9Cast3', avatar: 'assets/characters/bot-focus.webp' },
+    ],
+    clues: [
+      { id: 's9-jargon', tone: 'jargon', icon: '🧾', titleKey: 'dossierS9Clue1Title', metric: '18k', descKey: 'dossierS9Clue1Desc' },
+      { id: 's9-archive', tone: 'warn', icon: '🗂', titleKey: 'dossierS9Clue2Title', metric: '64k', descKey: 'dossierS9Clue2Desc' },
+    ],
+  },
+  {
+    num: 10,
+    code: 'RELEASE-100',
+    dayKey: 'dossierS10Day',
+    titleKey: 'dossierS10Title',
+    currentKey: 'dossierS10Current',
+    doneKey: 'dossierS10Done',
+    artifact: 'RELEASE-100',
+    cast: [
+      { id: 'lena', nameKey: 'speaker_lena', roleKey: 'dossierRolePM', stanceKey: 'dossierS10Cast1', avatar: 'assets/characters/lena-urgent.webp' },
+      { id: 'denis', nameKey: 'speaker_denis', roleKey: 'dossierRoleCoder', stanceKey: 'dossierS10Cast2', avatar: 'assets/characters/denis-rush.webp' },
+      { id: 'legal', nameKey: 'dossierActorLegal', roleKey: 'dossierRoleLegal', stanceKey: 'dossierS10Cast3', initialsKey: 'dossierInitialsLegal' },
+    ],
+    clues: [
+      { id: 's10-api', tone: 'danger', icon: '⚡', titleKey: 'dossierS10Clue1Title', metricKey: 'dossierS10Clue1Metric', descKey: 'dossierS10Clue1Desc' },
+      { id: 's10-stack', tone: 'jargon', icon: '🌫', titleKey: 'dossierS10Clue2Title', metric: '96k / 100k', descKey: 'dossierS10Clue2Desc' },
+    ],
+  },
+];
+
+function buildProjectDossier(S, scenes, loc) {
+  const m = S && S.mission;
+  if (!m) return null;
+  const stageNum = Math.max(1, Math.min(10, Number(m.num) || 1));
+  const spec = DOSSIER_STAGES[stageNum - 1] || DOSSIER_STAGES[0];
+  const actNum = stageNum <= 3 ? 1 : (stageNum <= 7 ? 2 : 3);
+  const shiftLabel = t(loc, S.shift === 'night' ? 'shiftNight' : 'shiftDay');
+  const hoursLabel = formatHours(Math.max(0, Number(S.hoursLeft) || 0), { locale: loc });
+  const stageTitle = t(loc, spec.titleKey);
+  const fullTitle = spec.code && !stageTitle.includes(spec.code) ? `${spec.code} · ${stageTitle}` : stageTitle;
+  const stageScenes = scenes.filter((sc) => sc.stage === stageNum);
+
+  const cast = spec.cast.map((c) => ({
+    id: c.id,
+    name: t(loc, c.nameKey),
+    role: t(loc, c.roleKey),
+    stance: t(loc, c.stanceKey),
+    avatar: c.avatar || null,
+    initials: c.initialsKey ? t(loc, c.initialsKey) : (c.initials || null),
+  }));
+
+  const clues = spec.clues.map((cl) => ({
+    id: cl.id,
+    tone: cl.tone,
+    icon: cl.icon,
+    title: t(loc, cl.titleKey),
+    metric: cl.metricKey ? t(loc, cl.metricKey) : cl.metric,
+    desc: t(loc, cl.descKey),
+  }));
+
+  const weekMap = DOSSIER_STAGES.map((item) => {
+    const status = item.num < stageNum ? 'done' : (item.num === stageNum ? 'current' : 'future');
+    const itemScenes = status === 'future' ? [] : scenes.filter((sc) => sc.stage === item.num);
+    const summary = status === 'future'
+      ? t(loc, 'dossierWeekFuture')
+      : (status === 'current' ? t(loc, item.currentKey) : t(loc, item.doneKey));
+    const artifact = status === 'future'
+      ? t(loc, 'dossierWeekUpcomingArtifact')
+      : (item.artifactKey ? t(loc, item.artifactKey) : item.artifact);
+    return {
+      num: item.num,
+      status,
+      day: t(loc, item.dayKey),
+      title: t(loc, item.titleKey),
+      summary,
+      artifact,
+      sceneIds: itemScenes.map((sc) => sc.id),
+      hasScene: status !== 'future' && itemScenes.length > 0,
+    };
+  });
+
+  return {
+    stageNum,
+    kicker: t(loc, 'dossierKicker', { n: stageNum }),
+    title: fullTitle,
+    stamp: t(loc, 'dossierStamp', { act: actNum, shift: shiftLabel, hours: hoursLabel }),
+    sceneIds: stageScenes.map((sc) => sc.id),
+    hasScene: stageScenes.length > 0,
+    cast,
+    clues,
+    weekMap,
+  };
+}
 
 export const checkoutSamples = {triage:6, diagnose:14};
 
@@ -22,6 +270,73 @@ const stateKeys = {
 };
 const statusKeys = { 'ready-for-agent':'authReady', proposed:'projectProposed', agreed:'projectAgreed', implemented:'projectImplemented', verified:'projectVerified' };
 const authorKeys = { irina:'surveyIrina', platform:'inboxPlatform', team:'projectTeam', lena:'speaker_lena', bot:'speaker_bot', denis:'speaker_denis', matt:'speaker_matt', helper:'projectHelper' };
+
+const SCENE_AUTHOR_DEFAULT_PORTRAITS = {
+  lena: 'assets/characters/lena-pitch.webp',
+  denis: 'assets/characters/denis-rush.webp',
+  matt: 'assets/characters/matt-calm.webp',
+  bot: 'assets/characters/bot-smart.webp',
+};
+
+const SCENE_AUTHOR_INITIALS = {
+  irina: { key: 'dossierInitialsIrina' },
+  support: { key: 'dossierInitialsSupport' },
+  board: { key: 'dossierInitialsBoard' },
+  legal: { key: 'dossierInitialsLegal' },
+};
+
+const OPENER_SCENE_IDS_BY_STAGE = {
+  2: 'hooks-mail',
+  3: 'flaky-intro',
+  5: 'pitch-intro',
+  6: 'auth-intro',
+  8: 'churn-intro',
+  9: 'next-friday',
+};
+
+const OPENER_SCENE_ID_SET = new Set(Object.values(OPENER_SCENE_IDS_BY_STAGE));
+
+const SCENE_META = {
+  'hooks-mail': { titleKey: 'sceneTitleHooksMail', isOpener: true },
+  'flaky-intro': { titleKey: 'sceneTitleFlakyIntro', isOpener: true },
+  'pitch-intro': { titleKey: 'sceneTitlePitchIntro', isOpener: true },
+  'auth-intro': { titleKey: 'sceneTitleAuthIntro', isOpener: true },
+  'churn-intro': { titleKey: 'sceneTitleChurnIntro', isOpener: true },
+  'next-friday': { titleKey: 'sceneTitleNextFriday', isOpener: true },
+  'release-plans': { titleKey: 'sceneTitleReleasePlans', isOpener: false },
+  'bot-back': { titleKey: 'sceneTitleBotBack', isOpener: false },
+  'six-copies': { titleKey: 'sceneTitleSixCopies', isOpener: false },
+  'guest-99': { titleKey: 'sceneTitleGuest99', isOpener: false },
+  'third-coupon': { titleKey: 'sceneTitleThirdCoupon', isOpener: false },
+  'receipt-mismatch': { titleKey: 'sceneTitleReceiptMismatch', isOpener: false },
+  'receipt-saved': { titleKey: 'sceneTitleReceiptSaved', isOpener: false },
+  'receipt-fixed': { titleKey: 'sceneTitleReceiptFixed', isOpener: false },
+  'receipt-zeros': { titleKey: 'sceneTitleReceiptZeros', isOpener: false },
+  'checkout-clicks': { titleKey: 'sceneTitleCheckoutClicks', isOpener: false },
+  'checkout-orchestration': { titleKey: 'sceneTitleCheckoutOrch', isOpener: false },
+  'denis-fraction': { titleKey: 'sceneTitleDenisFraction', isOpener: false },
+};
+
+function resolveSceneLineAvatar(author, emotion, visual) {
+  if (visual === 'bot-back') return null;
+  if (emotion && SCENE_AUTHOR_DEFAULT_PORTRAITS[author]) {
+    return `assets/characters/${author}-${emotion}.webp`;
+  }
+  return SCENE_AUTHOR_DEFAULT_PORTRAITS[author] || null;
+}
+
+function resolveSceneLineInitials(author, speaker, loc) {
+  const entry = SCENE_AUTHOR_INITIALS[author];
+  if (entry) return entry.key ? t(loc, entry.key) : entry.literal;
+  const clean = String(speaker || author || '').replace(/[^A-Za-zА-Яа-яЁё0-9]/g, '');
+  return clean.slice(0, 2).toUpperCase() || '•';
+}
+
+function stripSpeakerPrefix(speaker, text) {
+  if (!speaker || !text) return text;
+  const prefix = `${speaker} · `;
+  return text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
 
 export function appendMaterial(S, mission, item) {
   const { materials } = S.project;
@@ -72,13 +387,42 @@ export function enterProject(S) {
     Object.assign(brief, {author:'lena',detailKey:'raceBrief'});
     appendMaterial(S,m,{name:'HOOKS-203',location:'tracker',status:'proposed',author:'lena',
       state:'investigating',source:brief.id,detailKey:'raceBrief'});
+    archiveScene(S,'flaky-intro',[
+      {author:'lena',emotion:'skeptic',key:'sceneS3Lena'},
+      {author:'denis',emotion:'panic',right:true,key:'sceneS3Denis'},
+      {author:'bot',emotion:'focus',key:'sceneS3Bot'},
+    ]);
+  }
+  if (m.scenarioId === 'lena-pitch-offrepo') {
+    archiveScene(S,'pitch-intro',[
+      {author:'lena',emotion:'urgent',key:'pitchProposal'},
+      {author:'bot',emotion:'strained',right:true,key:'pitchJargon'},
+      {author:'matt',emotion:'calm',key:'sceneS5Matt'},
+    ]);
+  }
+  if (m.scenarioId === 'auth-middleware-debt') {
+    archiveScene(S,'auth-intro',[
+      {author:'lena',emotion:'skeptic',key:'sceneS6Lena'},
+      {author:'denis',emotion:'rush',right:true,key:'sceneS6Denis'},
+      {author:'matt',emotion:'explain',key:'sceneS6Matt'},
+    ]);
+  }
+  if (m.scenarioId === 'ana-oauth-wall') {
+    archiveScene(S,'churn-intro',[
+      {author:'lena',emotion:'skeptic',key:'sceneS8Lena'},
+      {author:'irina',key:'sceneS8Irina'},
+      {author:'denis',emotion:'cocky',right:true,key:'sceneS8Denis'},
+      {author:'matt',emotion:'skeptic',key:'sceneS8Matt'},
+    ]);
   }
   if (m.scenarioId === 'pay-nightshift-pack') {
     brief.author = 'lena';
     m.publishPr = true;
     archiveScene(S,'next-friday',[
-      {author:'lena',key:'receiptBrief'},{author:'denis',key:'receiptDelay'},
-      {author:'lena',key:'receiptNo'},{author:'denis',key:'receiptAsking'},
+      {author:'lena',emotion:'urgent',key:'receiptBrief'},
+      {author:'denis',emotion:'cocky',right:true,key:'receiptDelay'},
+      {author:'lena',emotion:'skeptic',key:'receiptNo'},
+      {author:'denis',emotion:'rush',right:true,key:'receiptAsking'},
     ]);
   }
   if (m.scenarioId==='pay-friday-boss') {
@@ -92,7 +436,11 @@ export function enterProject(S) {
     Object.assign(archive,{state:'needs-triage',detailKey:'inboxExamples'});
     appendMaterial(S,m,{name:'HOOKS-201',location:'tracker',status:'agreed',author:'platform',
       state:'ready-for-agent',source:brief.id,detailKey:'inboxQueue'});
-    archiveScene(S,'hooks-mail',[{author:'denis',key:'inboxBugs'},{author:'bot',key:'inboxMail'}]);
+    archiveScene(S,'hooks-mail',[
+      {author:'denis',emotion:'rush',key:'inboxBugs'},
+      {author:'bot',emotion:'smart',right:true,key:'inboxMail'},
+      {author:'matt',emotion:'calm',key:'sceneS2Matt'},
+    ]);
   }
   for (const block of S.stack) if (block.kind === 'task') block.materialId = brief.id;
 }
@@ -208,10 +556,40 @@ export function projectView(S, loc) {
     }),
     limits:item.limits.map(key => t(loc,key)),
   }));
-  const scenes = S.project.scenes.map(scene => ({
-    ...scene, lines:scene.lines.map(line => ({speaker:authorName(line.author),text:t(loc,line.key,line.params)})),
-  }));
-  return {materials, scenes,...(S.mission.release && {readiness:readiness(S,materials,loc)}),...(S.project.churn && {churn:S.project.churn}),...(S.project.access && {access:S.project.access})};
+  const scenes = S.project.scenes.map(scene => {
+    const meta = SCENE_META[scene.id] || null;
+    const isOpener = Boolean(meta ? meta.isOpener : OPENER_SCENE_ID_SET.has(scene.id));
+    const stageSpec = DOSSIER_STAGES[Math.max(0, Math.min(9, (Number(scene.stage) || 1) - 1))];
+    const title = meta && meta.titleKey
+      ? t(loc, meta.titleKey)
+      : (stageSpec ? t(loc, stageSpec.titleKey) : scene.id);
+    const kicker = t(loc, isOpener ? 'sceneKickerOpener' : 'sceneKickerStage', { n: scene.stage });
+    const cta = t(loc, isOpener ? 'sceneCtaBoard' : 'sceneCtaBack');
+    const lines = scene.lines.map((line, idx) => {
+      const speaker = authorName(line.author);
+      const rawText = t(loc, line.key, line.params);
+      const text = stripSpeakerPrefix(speaker, rawText);
+      const visual = line.visual || (scene.id === 'bot-back' && line.author === 'bot' ? 'bot-back' : null);
+      const avatar = resolveSceneLineAvatar(line.author, line.emotion, visual);
+      const initials = avatar || visual ? null : resolveSceneLineInitials(line.author, speaker, loc);
+      const right = typeof line.right === 'boolean' ? line.right : (idx % 2 === 1);
+      return {
+        author: line.author,
+        speaker,
+        text,
+        avatar,
+        initials,
+        ...(visual && { visual }),
+        right,
+      };
+    });
+    return { ...scene, isOpener, kicker, title, cta, lines };
+  });
+  const curStageNum = Number(S.mission?.num) || 1;
+  const openerId = OPENER_SCENE_IDS_BY_STAGE[curStageNum] || null;
+  const openerScene = openerId ? (scenes.find(sc => sc.id === openerId && sc.stage === curStageNum) || null) : null;
+  const dossier = buildProjectDossier(S, scenes, loc);
+  return {materials, scenes, openerScene, ...(dossier && {dossier}), ...(S.mission.release && {readiness:readiness(S,materials,loc)}),...(S.project.churn && {churn:S.project.churn}),...(S.project.access && {access:S.project.access})};
 }
 
 // Evidence from earlier versions stays inspectable. A new release check

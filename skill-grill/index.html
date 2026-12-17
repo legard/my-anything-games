@@ -160,6 +160,8 @@
               <span class="mission-domain" id="mission-domain"></span>
               <span class="mission-speaker" id="mission-speaker"></span>
               <button type="button" class="mission-scale-pill info-disclosure-btn" id="mission-scale-pill" hidden aria-expanded="false" aria-controls="card-info"></button>
+              <button type="button" class="mission-brief-btn info-disclosure-btn" id="mission-brief-btn" hidden aria-haspopup="dialog" aria-controls="project-journal"></button>
+              <button type="button" class="mission-scene-btn info-disclosure-btn" id="mission-scene-btn" hidden aria-haspopup="dialog" aria-controls="scene-modal"></button>
               <button type="button" class="mission-check-shift-pill info-disclosure-btn" id="mission-check-shift-pill" hidden aria-expanded="false" aria-controls="card-info"></button>
               <button type="button" class="mission-persona-pill info-disclosure-btn" id="mission-persona-pill" hidden aria-expanded="false" aria-controls="card-info"></button>
               <button type="button" class="mission-rank-pill info-disclosure-btn" id="mission-rank-pill" hidden aria-expanded="false" aria-controls="card-info"></button>
@@ -737,6 +739,25 @@
       <button type="button" class="ga-button" data-primary id="debrief-close" data-i18n="debriefCloseBtn">Next: pick a /retro guardrail</button>
     </section>
 
+    <!-- Office Scene Modal -->
+    <section id="scene-modal" class="ga-menu modal-card scene-modal" hidden role="dialog" aria-modal="true" aria-labelledby="scene-title">
+      <header class="scene-header">
+        <div class="scene-head-titles">
+          <div class="scene-kicker" id="scene-kicker"></div>
+          <h2 id="scene-title"></h2>
+        </div>
+        <div class="scene-head-actions">
+          <button type="button" class="ga-button scene-locale-btn" id="scene-locale-btn" data-ga-locale-switch>EN</button>
+          <button type="button" class="ga-button scene-close-x" id="scene-close-x" data-i18n-aria="closeBtn" aria-label="Close">×</button>
+        </div>
+      </header>
+      <div class="scene-body" id="scene-body"></div>
+      <footer class="scene-footer">
+        <span class="scene-foot-hint" id="scene-foot-hint"></span>
+        <button type="button" class="ga-button scene-ok-btn" data-primary id="scene-ok-btn"></button>
+      </footer>
+    </section>
+
     <!-- Confirm Fresh Campaign Modal -->
     <section id="confirm-modal" class="ga-menu modal-card confirm-modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
       <h2 id="confirm-title" data-i18n="confirmTitle">Restart Ship Week?</h2>
@@ -992,10 +1013,28 @@
       </div>
     </section>
     <dialog id="project-journal" aria-labelledby="project-title">
-      <header><h2 id="project-title" data-i18n="projectTitle">Week history</h2>
-        <button type="button" class="ga-button" id="project-close" autofocus data-i18n="closeBtn">Close</button>
+      <header class="project-header">
+        <div class="project-head-titles">
+          <div id="project-kicker" class="project-kicker" hidden></div>
+          <h2 id="project-title" data-i18n="projectTitle">Week history</h2>
+        </div>
+        <div class="project-head-actions">
+          <button type="button" class="ga-button project-locale-btn" id="project-locale-btn" hidden>RU / EN</button>
+          <button type="button" class="ga-button" id="project-close" autofocus data-i18n="closeBtn">Close</button>
+        </div>
       </header>
-      <div id="project-body"></div>
+      <div id="project-tabs" class="dossier-tabs-bar" hidden>
+        <div class="dossier-tab-list" role="tablist" data-i18n-aria="dossierTabsAria">
+          <button type="button" class="dossier-tab is-active" id="project-tab-dossier" data-dossier-tab="dossier" role="tab" aria-selected="true" aria-controls="project-body" tabindex="0">Stage Dossier</button>
+          <button type="button" class="dossier-tab" id="project-tab-week" data-dossier-tab="week" role="tab" aria-selected="false" aria-controls="project-body" tabindex="-1">Ship Week Map</button>
+        </div>
+        <span id="project-stamp" class="dossier-stamp"></span>
+      </div>
+      <div id="project-body" role="tabpanel" aria-labelledby="project-tab-dossier"></div>
+      <footer id="project-footer" class="dossier-footer" hidden>
+        <span id="project-foot-hint" class="dossier-foot-hint"></span>
+        <button type="button" class="ga-button dossier-back-btn" id="project-ok-btn">Back to board</button>
+      </footer>
     </dialog>
     <dialog id="week-desk" aria-labelledby="desk-title">
       <header>
