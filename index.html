@@ -3,554 +3,71 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My Browser Games</title>
-  <link rel="icon" href="data:,">
-  <script async src="https://telegram.org/js/telegram-web-app.js" onload="window.__TG_BRIDGE_INIT__&&window.__TG_BRIDGE_INIT__();window.__PORTAL_I18N__&&window.__PORTAL_I18N__.syncFromTelegram()"></script>
-  <link rel="stylesheet" href="./skill-grill/style-pack/tokens.css">
+  <title>Skill Grill — Redirecting…</title>
+  <meta name="description" content="Skill Grill moved to its standalone home at legard.github.io/skill-grill — practice mattpocock/skills in a zero-install browser card game (EN / 中文 / RU).">
+  <link rel="canonical" href="https://legard.github.io/skill-grill/">
+  <meta http-equiv="refresh" content="0; url=https://legard.github.io/skill-grill/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Skill Grill — Practice mattpocock/skills. Five days to ship.">
+  <meta property="og:description" content="Your AI forgets. You ship on Friday. Practice 20 AI engineering skills from mattpocock/skills in your browser (EN / 中文 / RU).">
+  <meta property="og:url" content="https://legard.github.io/skill-grill/">
+  <meta property="og:image" content="https://legard.github.io/skill-grill/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Skill Grill — Practice mattpocock/skills. Five days to ship.">
+  <meta name="twitter:description" content="Your AI forgets. You ship on Friday. Practice mattpocock/skills in your browser (EN / 中文 / RU).">
+  <meta name="twitter:image" content="https://legard.github.io/skill-grill/social-preview.png">
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var gameKeys = ['mode', 'codex', 'challenge', 'duel', 'level', 'seed', 'date', 'fast'];
+      var isGameLink = gameKeys.some(function (k) { return params.has(k); });
+      var dest = isGameLink ? 'https://legard.github.io/skill-grill/play/' : 'https://legard.github.io/skill-grill/';
+      location.replace(dest + location.search + location.hash);
+    })();
+  </script>
   <style>
-    :root {
-      --ink:#241f3a;
-      --wine:#922548;
-      --gold:#ffe174;
-      --paper:#fffaf0;
-      --mono:"JetBrains Mono",monospace;
-      --display:Oswald,Impact,sans-serif;
-      color:var(--ink);
-      font-family:Onest,system-ui,sans-serif;
-      background:#fff1cd;
-    }
-    * { box-sizing:border-box }
     body {
-      margin:0;
-      background:radial-gradient(#a0713926 .85px, transparent 1px) center / 6px 6px;
-      min-height:100vh;
-      min-height:100svh;
-      padding:0 max(4vw,16px) max(16px,var(--tg-safe-bottom,0px));
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #fff1cd;
+      color: #241f3a;
+      font-family: system-ui, -apple-system, sans-serif;
     }
-    h1,h2,p { margin:0 }
-    .wrap { max-width:1140px; margin:auto }
-    header,footer,.branding,.lang-switch,.btn,.genre { display:flex; align-items:center }
-    header,footer { justify-content:space-between; gap:12px }
-    header { padding:clamp(18px,4vh,42px) 0; }
-    .branding { gap:14px }
-    .controller { width:54px; transform:rotate(-8deg) }
-    h1 { font:700 26px/1.12 var(--display); letter-spacing:-.025em; text-transform:uppercase }
-    .lang-switch { flex-shrink:0; border:2px solid; background:var(--paper); overflow:hidden; border-radius:7px }
-    .lang-btn { color:inherit; appearance:none; font:700 15px var(--mono); min-width:48px; min-height:44px; padding:0 10px; background:none; border:none; cursor:pointer }
-    .lang-btn:hover { background:var(--gold) }
-    .lang-btn[aria-pressed=true] { background:var(--ink); color:white }
-    :focus-visible { outline:3px solid #006856; outline-offset:5px }
-    .lang-btn:focus-visible { outline-offset:-5px; outline-color:currentColor }
-    .grid { display:grid; gap:32px; grid-template-columns:minmax(0,1fr) }
-    .sources { display:grid; gap:8px }
-    .card.plain { display:block; overflow-wrap:anywhere }
-    .plain .copy { padding-right:4.2cqw }
-    .plain h2 { font-size:clamp(28px,5cqw,54px); transform:none }
-    .plain .sub, .plain .desc { max-width:50em }
-    .card {
-      display:grid;
-      position:relative;
-      grid-template-columns:53% 47%;
-      background:var(--paper);
-      border:3px solid var(--ink);
-      border-radius:12px;
-      isolation:isolate;
-      overflow:hidden;
-      container-type:inline-size;
+    main {
+      max-width: 480px;
+      background: #fffaf0;
+      border: 3px solid #241f3a;
+      border-radius: 12px;
+      padding: 24px 28px;
+      box-shadow: 4px 5px 0 #241f3a;
+      text-align: center;
     }
-    .art {
-      --cut:13%;
-      position:absolute;
-      inset:0 0 0 46%;
-      z-index:-1;
-      clip-path:polygon(var(--cut) 0,100% 0,100% 100%,0 100%);
-      background:var(--ink);
+    h1 { margin: 0 0 10px; font-size: 24px; }
+    p { margin: 0 0 16px; line-height: 1.45; color: #4c4356; }
+    a {
+      display: inline-block;
+      background: #922548;
+      color: #fffaf0;
+      text-decoration: none;
+      font-weight: 700;
+      padding: 10px 18px;
+      border: 2px solid #241f3a;
+      border-radius: 8px;
+      box-shadow: 2px 3px 0 #241f3a;
     }
-    .scene {
-      position:absolute;
-      inset:0 0 0 3px; overflow:hidden;
-      clip-path:inherit;
-      background:#f1b440;
-    }
-    .bot {
-      width:100%; position:absolute; inset:0;
-      object-fit:cover; object-position:50% 100%; top:-8%; height:108%;
-    }
-    .fan {
-      position:absolute; bottom:4.8%; left:9%; width:87%; aspect-ratio:2.25;
-    }
-    .skill {
-      position:absolute; left:33%; bottom:0%; width:34%;
-      background:#fff8dc; border:max(2px,.3cqw) solid; border-radius:6%;
-      text-align:center; padding:.35cqw;
-      font:700 1.78cqw/1.8 var(--display);
-      box-shadow:.38cqw .4cqw 0 var(--ink);
-      transform:rotate(-3deg);
-    }
-    .skill img { display:block; width:100%; border:2px solid; aspect-ratio:4/3; object-fit:cover }
-    .skill:first-child { left:2%; bottom:1%; transform:rotate(-13deg); text-indent:-.92em; font-size:1.65cqw; line-height:1.95 }
-    .skill:nth-child(2) { left:63%; bottom:1%; transform:rotate(13deg) }
-    .copy { padding:4.5cqw 0 4.1cqw 4.2cqw; align-self:center }
-    .genre {
-      color:#19574c;
-      font:700 clamp(13px,1.32cqw,16px)/1.3 var(--mono);
-      text-transform:uppercase; letter-spacing:.11em; gap:.65em;
-    }
-    .genre::before { content:''; width:1.65em; height:.95em; background:repeating-linear-gradient(110deg, currentColor 0 .29em, transparent .29em .53em) }
-    h2 {
-      font:700 7.8cqw/1.1 var(--display); letter-spacing:-.038em;
-      text-transform:uppercase; margin:1.05cqw 0 2.2cqw -.05em;
-      transform:skew(-6deg) rotate(-2deg); transform-origin:0 50%;
-      text-shadow:.035em .045em 0 var(--gold);
-    }
-    h2 span { color:var(--wine) }
-    .sub { max-width:19em; font-size:2.18cqw; line-height:1.16; font-weight:700; letter-spacing:-.02em; text-wrap:balance }
-    .desc { max-width:22.3em; margin-top:1cqw; font-size:max(16px,1.6cqw); line-height:1.38; color:#4c4356; text-wrap:pretty }
-    .about { font-size:14px; line-height:1.35; max-width:32em }
-    .about p { margin-top:8px }
-    .actions {
-      display:grid; grid-template-columns:1.25fr 1fr;
-      gap:1.35cqw; max-width:40cqw; margin-top:2.8cqw;
-    }
-    .btn {
-      justify-content:center; gap:.55em;
-      color:var(--ink); background:#fff; border:2px solid var(--ink);
-      min-height:max(48px,4.7cqw); padding:6px; border-radius:7px;
-      font-weight:700; font-size:max(14px,1.55cqw); text-decoration:none;
-      box-shadow:2px 3px 0 var(--ink);
-    }
-    .btn svg { width:1.38em; height:1.38em; flex-shrink:0 }
-    .primary {
-      grid-column:1/-1; min-height:max(58px,6cqw); background:var(--wine); color:white;
-      font:700 max(21px,2.35cqw)/1.2 var(--display);
-      border-width:3px; box-shadow:3px 4px 0 var(--ink);
-      text-transform:uppercase; letter-spacing:.02em;
-    }
-    .primary svg { width:1em; height:1em; color:var(--gold) }
-    .codex { grid-column:1/-1; min-height:44px; justify-self:center; color:var(--ink); background:transparent; box-shadow:none; border:none; border-radius:0 }
-    .btn:hover { background:var(--gold); transform:translateY(-2px) }
-    .btn.primary:hover { background:#751638 }
-    .btn:active { transform:translate(2px,3px); box-shadow:none }
-    .btn.codex:is(:hover,:active) { color:var(--wine); background:transparent; text-decoration:underline; text-underline-offset:.25em; transform:none }
-    footer { padding:20px 0; font-size:14px; color:#534055; flex-wrap:wrap }
-    footer a { color:var(--ink); font-weight:600; text-underline-offset:3px; }
-    footer a:hover { color:var(--wine) }
-    footer a::after { content:' ↗'; font-family:var(--mono) }
-    @media(max-width:900px) {
-      .actions { max-width:42cqw }
-      .copy { padding-left:3.2cqw }
-      .desc { max-width:41cqw }
-      .btn { gap:.35em }
-      .art { left:47% }
-      .sub { font-size:max(18px,2.18cqw) }
-    }
-    @media(min-width:761px) and (max-width:820px) {
-      .actions { grid-template-columns:1.38fr 1fr }
-      .btn { padding-inline:3px }
-    }
-    @media(max-width:760px) {
-      .wrap { max-width:540px }
-      header { padding:16px 0 }
-      .branding { gap:8px }
-      .controller { width:36px }
-      h1 { font-size:clamp(15px,4.5vw,22px) }
-      .lang-btn { min-width:44px; font-size:14px; padding:0 }
-      .card { display:block }
-      .art { position:relative; inset:auto; width:100%; height:clamp(164px,51cqw,250px); clip-path:none; border-bottom:3px solid var(--ink) }
-      .scene { inset:0; background:radial-gradient(#fff6d42a 1px,transparent 1.3px) 0 0 / 5px 5px, #902846 }
-      .scene::before { content:''; position:absolute; inset:0; background:var(--ink); clip-path:polygon(0 0, 58% 0, 48% 100%, 0 100%) }
-      .bot { width:62%; height:110%; top:-7%; left:-4%; clip-path:polygon(0 0,100% 0,82% 100%,0 100%); object-position:50% 30% }
-      .fan { width:40%; bottom:8%; left:54%; aspect-ratio:1.5 }
-      .skill { font-size:3.1cqw; width:72%; padding:.6cqw; left:12%; border-width:2px; box-shadow:2px 3px 0; border-radius:6px; bottom:0 }
-      .skill:not(:last-child) { font-size:0; width:56% }
-      .skill:first-child { left:-5%; bottom:65% }
-      .skill:nth-child(2) { left:44%; bottom:52% }
-      .skill img { border-width:1.5px }
-      .copy { padding:20px 5cqw 10px }
-      .genre { font-size:12px }
-      h2 { font-size:15cqw; margin:6px 0 12px -.04em }
-      .sub { font-size:clamp(18px,5cqw,22px); max-width:none }
-      .desc { margin-top:8px; font-size:15px; max-width:none }
-      .actions { margin-top:18px; max-width:none; gap:12px 10px }
-      .btn { gap:5px; font-size:clamp(13px,4cqw,16px); padding:6px 2px }
-      .primary { gap:10px; font-size:21px; min-height:54px }
-      footer { font-size:12px; gap:9px; justify-content:center; padding:12px 0 0 }
-    }
-    @media(max-width:370px) {
-      body { padding-inline:10px }
-      .controller { width:28px }
-      .copy { padding-inline:12px }
-      .btn:not(.primary) svg { width:16px }
-    }
+    a:hover { background: #751638; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <div class="branding">
-        <svg class="controller" viewBox="0 0 56 46" aria-hidden="true">
-          <path fill="currentColor" d="M18 7c-7-2-12 1-14 10L1 33c-1 10 7 13 13 7l7-7h14l7 7c6 6 14 3 13-7l-3-16C50 8 45 5 38 7L32 8h-8Z"/>
-          <path fill="#ffe174" d="M13 14h5v5h5v5h-5v5h-5v-5H8v-5h5z"/>
-          <circle cx="37" cy="24" r="3.3" fill="#faf1d2"/><circle cx="44" cy="17" r="3.3" fill="#ff6576"/>
-        </svg>
-        <h1 id="portal-title">My Browser Games</h1>
-      </div>
-      <div class="lang-switch" id="lang-switch" role="group" aria-label="Language switcher">
-        <button type="button" class="lang-btn" data-lang="ru" aria-pressed="false">RU</button>
-        <button type="button" class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
-      </div>
-    </header>
-
-    <main id="games" class="grid" aria-live="polite"></main>
-
-    <footer>
-      <div class="sources" id="sources"></div>
-      <div><span id="footer-prefix">Collection source: </span><a href="https://github.com/legard/my-anything-games" target="_blank" rel="noopener noreferrer">GitHub</a></div>
-    </footer>
-  </div>
-
-  <template id="skill-grill-art">
-    <div class="art" aria-hidden="true">
-      <div class="scene">
-        <img class="bot" src="./skill-grill/assets/characters/bot-smart.webp" alt="" fetchpriority="high">
-        <div class="fan">
-          <div class="skill"><img src="./skill-grill/assets/cards/diagnose.webp" alt="">/diagnosing-bugs</div>
-          <div class="skill"><img src="./skill-grill/assets/cards/retro.webp" alt="">/retro</div>
-          <div class="skill"><img src="./skill-grill/assets/cards/grill.webp" alt="">/grill-with-docs</div>
-        </div>
-      </div>
-    </div>
-  </template>
-  <template id="icon-campaign">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z" fill="currentColor"/></svg>
-  </template>
-  <template id="icon-run">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h10l-7 8h6L6 23l4-10H4Z" fill="#ffce3e" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/></svg>
-  </template>
-  <template id="icon-daily">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 1C17 4 16 9 16 11Q19 10 19 7C26 20 15 22 12 22C4 22 1 15 6 8Q6 11 8 12C8 9 13 7 10 1Z" fill="#ff7443" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/><path fill="#ffe174" d="M12 12q7 8 0 8q-4-1 0-8"/></svg>
-  </template>
-  <template id="icon-codex">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 4V19Q8 18 12 21Q16 18 22 19V4Q16 3 12 6V21" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/></svg>
-  </template>
-
-  <script>
-    (() => {
-      const LANG_STORAGE_KEY = 'skill-grill-lang-v1';
-      const DEFAULT_LOCALE = 'en';
-      const RU_REGION_LANGS = new Set(['ru', 'uk', 'be', 'kk']);
-
-      const UI_COPY = {
-        ru: {
-          pageTitle: 'Мои браузерные игры',
-          heading: 'Мои браузерные игры',
-          switchAria: 'Выбор языка',
-          playFallback: 'Играть',
-          sourcePrefix: 'Первоисточник правил: ',
-          footerPrefix: 'Исходники коллекции: ',
-        },
-        en: {
-          pageTitle: 'My Browser Games',
-          heading: 'My Browser Games',
-          switchAria: 'Language switcher',
-          playFallback: 'Play',
-          sourcePrefix: 'Rules source: ',
-          footerPrefix: 'Collection source: ',
-        },
-      };
-
-      const FALLBACK = [{"id":"skill-grill","title":"Skill Grill","subtitle":"Build with AI. Five days to ship.","description":"Ship two-click checkout by Friday. Bot forgets details, the team is rushing you and every move costs time. Can you get it live?","genre":"Card strategy","tags":["Ship Week · Free Run · Daily Grill","25-card Skill Codex","mattpocock/skills"],"quickLinks":[{"label":"Ship Week","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Free Run","url":"./skill-grill/?mode=run"},{"label":"Daily Grill","url":"./skill-grill/?mode=daily"},{"label":"Skill Codex","url":"./skill-grill/?codex=1"}],"url":"./skill-grill/","source":{"label":"mattpocock/skills","url":"https://github.com/mattpocock/skills"},"i18n":{"ru":{"title":"Скилл-Гриль","subtitle":"Разработка с ИИ. До релиза пять дней.","description":"До пятницы нужно запустить оплату в два клика. Бот забывает детали, коллеги торопят, а каждый ход стоит времени. Сможешь довести проект до релиза?","genre":"Карточная стратегия","tags":["Неделя до прода · Свободный забег · Гриль дня","Кодекс скиллов (25)","mattpocock/skills"],"quickLinks":[{"label":"Неделя до прода","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Свободный забег","url":"./skill-grill/?mode=run"},{"label":"Гриль дня","url":"./skill-grill/?mode=daily"},{"label":"Кодекс скиллов","url":"./skill-grill/?codex=1"}]},"en":{"title":"Skill Grill","subtitle":"Build with AI. Five days to ship.","description":"Ship two-click checkout by Friday. Bot forgets details, the team is rushing you and every move costs time. Can you get it live?","genre":"Card strategy","tags":["Ship Week · Free Run · Daily Grill","25-card Skill Codex","mattpocock/skills"],"quickLinks":[{"label":"Ship Week","url":"./skill-grill/?mode=campaign","primary":true},{"label":"Free Run","url":"./skill-grill/?mode=run"},{"label":"Daily Grill","url":"./skill-grill/?mode=daily"},{"label":"Skill Codex","url":"./skill-grill/?codex=1"}]}}}];
-
-      function normalizeLocale(code) {
-        if (typeof code !== 'string') return null;
-        const norm = code.trim().toLowerCase();
-        if (norm === 'ru' || norm === 'en') return norm;
-        return null;
-      }
-
-      function mapLanguageTag(tag) {
-        if (typeof tag !== 'string') return null;
-        const primary = tag.trim().toLowerCase().split(/[-_]/)[0];
-        if (!primary) return null;
-        return RU_REGION_LANGS.has(primary) ? 'ru' : 'en';
-      }
-
-      function readQueryLang(search) {
-        if (typeof search !== 'string' || !search) return null;
-        try {
-          const params = new URLSearchParams(search.startsWith('?') ? search : '?' + search);
-          return normalizeLocale(params.get('lang'));
-        } catch (_) {
-          return null;
-        }
-      }
-
-      function readStorageLang(storage) {
-        if (!storage || typeof storage.getItem !== 'function') return null;
-        try {
-          return normalizeLocale(storage.getItem(LANG_STORAGE_KEY));
-        } catch (_) {
-          return null;
-        }
-      }
-
-      function defaultBrowserSources() {
-        const search = typeof location !== 'undefined' ? location.search : '';
-        let storage = null;
-        try {
-          storage = typeof localStorage !== 'undefined' ? localStorage : null;
-        } catch (_) {
-          storage = null;
-        }
-        const telegramLang = window.Telegram
-          && window.Telegram.WebApp
-          && window.Telegram.WebApp.initDataUnsafe
-          && window.Telegram.WebApp.initDataUnsafe.user
-          ? window.Telegram.WebApp.initDataUnsafe.user.language_code
-          : '';
-        const hasNav = typeof navigator !== 'undefined';
-        const navigatorLanguages = hasNav && Array.isArray(navigator.languages) ? navigator.languages : [];
-        const navigatorLanguage = hasNav && typeof navigator.language === 'string' ? navigator.language : '';
-        return { search, storage, telegramLang, navigatorLanguages, navigatorLanguage };
-      }
-
-      function resolveLocale(sources) {
-        const src = sources === undefined ? defaultBrowserSources() : (sources || {});
-
-        const fromQuery = readQueryLang(src.search);
-        if (fromQuery) return fromQuery;
-
-        const fromStorage = readStorageLang(src.storage);
-        if (fromStorage) return fromStorage;
-
-        const fromTg = mapLanguageTag(src.telegramLang);
-        if (fromTg) return fromTg;
-
-        if (Array.isArray(src.navigatorLanguages)) {
-          for (const lang of src.navigatorLanguages) {
-            const mapped = mapLanguageTag(lang);
-            if (mapped) return mapped;
-          }
-        }
-
-        const fromNav = mapLanguageTag(src.navigatorLanguage);
-        if (fromNav) return fromNav;
-
-        return DEFAULT_LOCALE;
-      }
-
-      function saveLocalePreference(locale) {
-        const norm = normalizeLocale(locale);
-        if (!norm) return false;
-        try {
-          if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
-            localStorage.setItem(LANG_STORAGE_KEY, norm);
-            return true;
-          }
-        } catch (_) {}
-        return false;
-      }
-
-      function withLangParam(rawUrl, locale) {
-        if (typeof rawUrl !== 'string' || !rawUrl) return rawUrl;
-        const loc = normalizeLocale(locale) || DEFAULT_LOCALE;
-        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(rawUrl)) return rawUrl;
-
-        const hashIdx = rawUrl.indexOf('#');
-        const beforeHash = hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
-        const hash = hashIdx >= 0 ? rawUrl.slice(hashIdx) : '';
-
-        const qIdx = beforeHash.indexOf('?');
-        const base = qIdx >= 0 ? beforeHash.slice(0, qIdx) : beforeHash;
-        const query = qIdx >= 0 ? beforeHash.slice(qIdx + 1) : '';
-
-        const params = new URLSearchParams(query);
-        params.set('lang', loc);
-        return `${base}?${params.toString()}${hash}`;
-      }
-
-      function resolveCardForLocale(card, locale) {
-        const loc = normalizeLocale(locale) || DEFAULT_LOCALE;
-        const localized = card && card.i18n && (card.i18n[loc] || card.i18n[DEFAULT_LOCALE] || card.i18n.ru);
-        return {
-          id: card.id,
-          title: (localized && localized.title) || card.title || '',
-          subtitle: (localized && localized.subtitle) || card.subtitle || '',
-          description: (localized && localized.description) || card.description || '',
-          genre: (localized && localized.genre) || card.genre || 'HTML5',
-          url: card.url || '',
-          quickLinks: (localized && Array.isArray(localized.quickLinks) ? localized.quickLinks : card.quickLinks) || [],
-          source: card.source || null,
-        };
-      }
-
-      let activeLocale = resolveLocale();
-      let userPinned = false;
-      let currentGames = FALLBACK;
-
-      function applyChrome(locale) {
-        const ui = UI_COPY[locale] || UI_COPY[DEFAULT_LOCALE];
-        document.documentElement.lang = locale;
-        document.title = ui.pageTitle;
-
-        const titleEl = document.getElementById('portal-title');
-        if (titleEl) titleEl.textContent = ui.heading;
-
-        const footerPrefixEl = document.getElementById('footer-prefix');
-        if (footerPrefixEl) footerPrefixEl.textContent = ui.footerPrefix;
-
-        const switchEl = document.getElementById('lang-switch');
-        if (switchEl) {
-          switchEl.setAttribute('aria-label', ui.switchAria);
-          for (const btn of switchEl.querySelectorAll('button[data-lang]')) {
-            const isCurrent = btn.getAttribute('data-lang') === locale;
-            btn.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
-          }
-        }
-      }
-
-      function element(tag, className, text) {
-        const el = document.createElement(tag);
-        el.className = className;
-        if (text) el.textContent = text;
-        return el;
-      }
-
-      function render(list) {
-        const root = document.getElementById('games');
-        const sources = document.getElementById('sources');
-        const ui = UI_COPY[activeLocale];
-        root.replaceChildren();
-        sources.replaceChildren();
-        for (const rawCard of list) {
-          const g = resolveCardForLocale(rawCard, activeLocale);
-          const isGrill = g.id === 'skill-grill';
-          const card = element('article', isGrill ? 'card' : 'card plain');
-          if (isGrill) card.append(document.getElementById('skill-grill-art').content.cloneNode(true));
-
-          const copy = element('div', 'copy');
-          const title = element('h2', 'title');
-          const accent = isGrill && g.title.match(/^(.*[- ])([^ -]+)$/);
-          if (accent) title.append(accent[1], element('span', '', accent[2]));
-          else title.textContent = g.title;
-          copy.append(element('p', 'genre', g.genre), title);
-          if (g.subtitle) copy.append(element('p', 'sub', g.subtitle));
-          if (g.description) copy.append(element('p', 'desc', g.description));
-
-          const actions = element('div', 'actions');
-          const links = g.quickLinks.length
-            ? g.quickLinks
-            : [{ label: ui.playFallback, url: g.url, primary: true }];
-          for (const link of links) {
-            const a = element('a', link.primary ? 'btn primary' : 'btn');
-            a.href = withLangParam(link.url, activeLocale);
-            const params = new URL(link.url, location.href).searchParams;
-            const icon = link.primary ? 'campaign'
-              : isGrill && params.has('codex') ? 'codex'
-              : isGrill ? params.get('mode') : null;
-            if (icon === 'codex') a.className += ' codex';
-            const template = icon && document.getElementById('icon-' + icon);
-            if (template) a.append(template.content.cloneNode(true));
-            a.append(link.label);
-            actions.append(a);
-          }
-          copy.append(actions);
-          if (isGrill) {
-            const about = element('div', 'about');
-            for (const line of activeLocale === 'ru' ? [
-              '10 этапов · Прогресс сохраняется в браузере. Опыт работы с ИИ не нужен.',
-              'Учись уточнять требования, сохранять решения в файлах и освобождать память Бота.',
-              'В забеге выбирай свой путь на пять дней. В Гриле дня у всех одна задача с особым условием.',
-            ] : [
-              '10 stages · Progress saved in this browser. No AI experience needed.',
-              'Learn to clarify requirements, save decisions to files and free up Bot’s memory.',
-              'Choose a five-day route in Free Run. Daily Grill gives everyone the same challenge with a twist.',
-            ]) about.append(element('p', '', line));
-            copy.append(about);
-          }
-          card.append(copy);
-          root.append(card);
-
-          if (g.source) {
-            const meta = element('div', 'source', (list.length > 1 ? g.title + ' · ' : '') + ui.sourcePrefix);
-            const sa = element('a', '', g.source.label);
-            sa.href = g.source.url;
-            sa.target = '_blank';
-            sa.rel = 'noopener noreferrer';
-            meta.append(sa);
-            sources.append(meta);
-          }
-        }
-      }
-
-      function setLocale(nextLocale, { persist = true } = {}) {
-        const norm = normalizeLocale(nextLocale);
-        if (!norm) return;
-        activeLocale = norm;
-        if (persist) {
-          userPinned = true;
-          saveLocalePreference(norm);
-          try {
-            if (typeof location !== 'undefined' && typeof history !== 'undefined' && history.replaceState) {
-              const params = new URLSearchParams(location.search);
-              if (params.has('lang')) {
-                params.set('lang', norm);
-                const nextSearch = params.toString();
-                history.replaceState(null, '', `${location.pathname}${nextSearch ? '?' + nextSearch : ''}${location.hash || ''}`);
-              }
-            }
-          } catch (_) {}
-        }
-        applyChrome(activeLocale);
-        render(currentGames);
-      }
-
-      function syncFromTelegram() {
-        if (userPinned) return;
-        const detected = resolveLocale();
-        if (detected !== activeLocale) {
-          setLocale(detected, { persist: false });
-        }
-      }
-
-      const switchEl = document.getElementById('lang-switch');
-      if (switchEl) {
-        switchEl.addEventListener('click', (e) => {
-          const btn = e.target && typeof e.target.closest === 'function'
-            ? e.target.closest('button[data-lang]')
-            : null;
-          if (!btn) return;
-          const targetLang = btn.getAttribute('data-lang');
-          if (targetLang) setLocale(targetLang, { persist: true });
-        });
-      }
-
-      applyChrome(activeLocale);
-
-      window.__PORTAL_I18N__ = {
-        LANG_STORAGE_KEY,
-        DEFAULT_LOCALE,
-        normalizeLocale,
-        resolveLocale,
-        resolveCardForLocale,
-        withLangParam,
-        setLocale,
-        syncFromTelegram,
-        getLocale: () => activeLocale,
-      };
-
-      render(currentGames);
-      fetch('./games.json')
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null)
-        .then((list) => {
-          if (!Array.isArray(list) || !list.length || !list.every(g => g && g.url)) return;
-          if (JSON.stringify(list) === JSON.stringify(currentGames)) return;
-          currentGames = list;
-          render(currentGames);
-        });
-    })();
-  </script>
-  <script src="./tg-bridge.js"></script>
+  <main>
+    <h1>Skill Grill has moved</h1>
+    <p>Redirecting to the new standalone site&hellip;</p>
+    <a href="https://legard.github.io/skill-grill/">Open Skill Grill</a>
+  </main>
 </body>
 </html>

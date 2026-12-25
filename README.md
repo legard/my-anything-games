@@ -1,57 +1,17 @@
-# My Browser Games / Мои браузерные игры (`my-anything-games`)
+# Moved to `legard/skill-grill`
 
-## English
+**Skill Grill** has moved to its own standalone open-source repository with full **EN / 中文 / RU** support:
 
-Static HTML5 game collection published on GitHub Pages with live `RU / EN` language switching:
+- **Play in Browser:** https://legard.github.io/skill-grill/
+- **Repository:** https://github.com/legard/skill-grill
 
-- **Portal:** https://legard.github.io/my-anything-games/
-- **Language parameter:** append `?lang=en` or `?lang=ru` to the portal or any game link. The header switcher saves your choice in `localStorage` (`skill-grill-lang-v1`) and shares it with the games on the same origin.
-
-### Games
-
-#### Skill Grill (`skill-grill`)
-- **Play (Ship Week):** https://legard.github.io/my-anything-games/skill-grill/?mode=campaign&lang=en
-- **Free Run:** https://legard.github.io/my-anything-games/skill-grill/?mode=run&lang=en
-- **Daily Grill:** https://legard.github.io/my-anything-games/skill-grill/?mode=daily&lang=en
-- **Skill Codex:** https://legard.github.io/my-anything-games/skill-grill/?codex=1&lang=en
-- **About:** Card strategy game about AI-assisted development based on Matt Pocock's AI engineering workflow ([mattpocock/skills](https://github.com/mattpocock/skills)) featuring the 3-act **Ship Week** campaign, 5-day **Free Run** with **Overtime**, **Daily Grill**, and the 25-card **Skill Codex**. The legacy `/smart-zone-sprint/` path redirects automatically to `/skill-grill/` while preserving query parameters and URL hashes.
-
-### Adding a New Game
-
-1. Place the static build inside `<game-id>/` (with an `index.html` entry point).
-2. Add or update its catalog entry in `games.json` (include `i18n.en` and `i18n.ru` alongside backward-compatible top-level fields).
-3. Push to `main` — GitHub Pages publishes the updated portal automatically.
-
-### Attribution & Asset Licenses
-
-- **Skill Grill** domain methodology: [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock).
-- `Oswald`, `Onest` & `JetBrains Mono` fonts: OFL-1.1 (`skill-grill/assets/style-bold-comic/OFL.txt`).
+This repository is kept only to serve GitHub Pages redirects so legacy links under `https://legard.github.io/my-anything-games/` continue to work automatically (preserving query parameters, language, and saved progress in `localStorage` on the same `legard.github.io` origin).
 
 ---
 
-## Русский
+**Скилл-Гриль** переехал в отдельный открытый репозиторий с поддержкой **EN / 中文 / RU**:
 
-Коллекция статических HTML5-игр на GitHub Pages с живым переключателем `RU / EN`:
+- **Играть в браузере:** https://legard.github.io/skill-grill/
+- **Репозиторий:** https://github.com/legard/skill-grill
 
-- **Витрина:** https://legard.github.io/my-anything-games/
-- **Выбор языка:** можно передать `?lang=ru` или `?lang=en` в URL витрины или любой игры. Переключатель в шапке сохраняет выбор в `localStorage` (`skill-grill-lang-v1`) и разделяет его с играми на том же origin.
-
-### Игры
-
-#### Скилл-Гриль (`skill-grill`)
-- **Играть («Неделя до прода»):** https://legard.github.io/my-anything-games/skill-grill/?mode=campaign&lang=ru
-- **Свободный забег:** https://legard.github.io/my-anything-games/skill-grill/?mode=run&lang=ru
-- **Гриль дня:** https://legard.github.io/my-anything-games/skill-grill/?mode=daily&lang=ru
-- **Кодекс скиллов:** https://legard.github.io/my-anything-games/skill-grill/?codex=1&lang=ru
-- **О чём:** карточная стратегия про разработку с ИИ по инженерному процессу и скиллам Мэтта Покока ([mattpocock/skills](https://github.com/mattpocock/skills)): 3-актовая кампания **«Неделя до прода»**, 5-дневный **«Свободный забег»** с **Овертаймом**, **«Гриль дня»** и **«Кодекс скиллов»** (25 карточек). Старый путь `/smart-zone-sprint/` автоматически перенаправляет на `/skill-grill/` с сохранением параметров URL и якоря.
-
-### Как добавить новую игру
-
-1. Положить статическую сборку игры в папку `<game-id>/` (с `index.html` внутри).
-2. Добавить или обновить карточку игры в `games.json` (с блоком `i18n.ru` и `i18n.en` и обратно совместимыми полями верхнего уровня).
-3. Сделать `git push` в `main` — GitHub Pages обновит витрину автоматически.
-
-### Атрибуция и лицензии ассетов
-
-- Доменная методология **«Скилл-Гриля»**: [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock).
-- Шрифты `Oswald`, `Onest` и `JetBrains Mono`: OFL-1.1 (`skill-grill/assets/style-bold-comic/OFL.txt`).
+Этот репозиторий оставлен только для автоматического редиректа старых ссылок `https://legard.github.io/my-anything-games/` (с сохранением параметров URL, языка и прогресса в `localStorage`).
